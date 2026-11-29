@@ -9,10 +9,9 @@ if [[ ! "$tag" =~ ^XCode-([0-9]+)_([0-9]+)_([0-9]+)$ ]]; then
     exit 1
 fi
 version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
-make_version=$(sed -n 's/^VERSION[[:space:]]*=[[:space:]]*//p' GNUmakefile)
 file_version=$(sed -n 's/^VERSION_NUMBER=//p' Version)
-if [[ "$version" != "$make_version" || "$version" != "$file_version" ]]; then
-    echo "Tag version $version must match GNUmakefile ($make_version) and Version ($file_version)" >&2
+if [[ "$version" != "$file_version" ]]; then
+    echo "Tag version $version must match Version ($file_version)" >&2
     exit 1
 fi
 if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]]; then

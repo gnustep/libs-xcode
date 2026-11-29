@@ -50,11 +50,6 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo 'Missing or invalid VERSION_NUMBER in Version' >&2
     exit 1
 fi
-make_version=$(sed -n 's/^VERSION[[:space:]]*=[[:space:]]*//p' GNUmakefile)
-if [ "$version" != "$make_version" ]; then
-    echo 'Version and root GNUmakefile must specify the same release number.' >&2
-    exit 1
-fi
 tag="XCode-${version//./_}"
 head=$(git rev-parse HEAD)
 url=$(git remote get-url --push "$remote")

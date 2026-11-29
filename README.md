@@ -247,8 +247,8 @@ is required. Organization policies must allow that permission.
 
 For a release (using 0.6.0 as an example):
 
-1. Set `VERSION = 0.6.0` in the root `GNUmakefile` and
-   `VERSION_NUMBER=0.6.0` in the root `Version`. Add release notes to
+1. Set `VERSION_NUMBER=0.6.0` in the root `Version`; the root
+   `GNUmakefile` includes this file. Add release notes to
    `ChangeLog`. Component/framework versions are separate; review them when
    their compatibility or product version changes.
 2. Commit these changes and push the release commit. Wait for **Actions > CI**
@@ -262,7 +262,7 @@ For a release (using 0.6.0 as an example):
    ```
 
 4. Open **Actions > CI** and select the tag run. CI tests the tagged commit
-   again, checks that the tag matches both root version files, and creates
+   again, checks that the tag matches the root `Version` file, and creates
    the draft with generated release notes and source assets.
 5. Open the repository's **Releases**, edit the draft, review its notes and
    assets, and click **Publish release**. Alternatively, with an authenticated
@@ -276,8 +276,8 @@ For a release (using 0.6.0 as an example):
    Downloaders can verify the archive with
    `sha256sum -c libs-xcode-0.6.0.tar.gz.sha256`.
 
-The helper reads `Version`, verifies the root `GNUmakefile` version, creates
-an annotated tag at HEAD, and pushes only that tag to `origin`. It does not
+The helper reads `Version`, creates an annotated tag at HEAD, and pushes
+only that tag to `origin`. It does not
 bump versions, commit files, or push branches. Use `--remote NAME` for another
 remote and use that same option when publishing. An existing tag at HEAD can
 be reused after a failed push; conflicting tags are never force-updated.

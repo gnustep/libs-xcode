@@ -24,8 +24,8 @@ class ReleaseTests(unittest.TestCase):
         self.git('init', '-q')
         self.git('config', 'user.name', 'Release Test')
         self.git('config', 'user.email', 'test@example.invalid')
-        (self.repo / 'Version').write_text('VERSION_NUMBER=0.6.0\n')
-        (self.repo / 'GNUmakefile').write_text('VERSION = 0.6.0\n')
+        (self.repo / 'Version').write_text('VERSION_NUMBER=0.6.0\nVERSION=${VERSION_NUMBER}\n')
+        (self.repo / 'GNUmakefile').write_text('include Version\n')
         (self.repo / 'source.txt').write_text('committed source\n')
         self.git('add', '.')
         self.git('commit', '-qm', 'Fixture')
@@ -127,13 +127,14 @@ class ReleaseCommandTests(unittest.TestCase):
         self.assertIn('Missing or invalid', result.stderr)
         self.assertEqual(self.git('tag', '--list'), b'')
 
-    def test_makefile_version_mismatch_is_rejected(self):
+    def test_version_bump_only_needs_version_file(self):
         self.prepare()
-        (self.repo / 'GNUmakefile').write_text('VERSION = 0.7.0\n')
-        self.git('commit', '-qam', 'Mismatched version')
-        result = self.run_release()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('same release number', result.stderr)
+        (self.repo / 'Version').write_text(
+            'VERSION_NUMBER=0.7.0\nVERSION=${VERSION_NUMBER}\n')
+        self.git('commit', '-qam', 'Bump version')
+        result = self.run_release('--dry-run')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('XCode-0_7_0', result.stdout)
         self.assertEqual(self.git('tag', '--list'), b'')
 
     def fake_publish(self, ready, *args):
