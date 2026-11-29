@@ -67,6 +67,8 @@
 - (void) setFilePath: (NSString *)filePath;
 - (NSString *) fileName;
 - (NSString *) fileExtension;
+/** Encoding used to save text, or nil for non-text editors. */
+- (NSString *) fileEncodingName;
 
 /**
  * Content management

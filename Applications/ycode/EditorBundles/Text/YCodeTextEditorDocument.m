@@ -33,6 +33,7 @@
 {
   NSString *_content;
   NSString *_savedContent;
+  NSStringEncoding _fileEncoding;
   NSScrollView *_scrollView;
   NSTextView *_textView;
   NSRulerView *_lineNumberRuler;
@@ -67,6 +68,19 @@
   return YES;
 }
 
+- (NSString *) fileEncodingName
+{
+  switch (_fileEncoding)
+    {
+    case NSUTF8StringEncoding:
+      return @"UTF-8";
+    case NSISOLatin1StringEncoding:
+      return @"ISO-8859-1";
+    default:
+      return [NSString localizedNameOfStringEncoding: _fileEncoding];
+    }
+}
+
 - (id) initWithFilePath: (NSString *)filePath
 {
   self = [super initWithFilePath: filePath];
@@ -74,6 +88,7 @@
     {
       _content = [[NSString alloc] init];
       _savedContent = [[NSString alloc] init];
+      _fileEncoding = NSUTF8StringEncoding;
       _modified = NO;
 
       [self setupEditorView];
@@ -252,14 +267,34 @@
   return _scrollView;
 }
 
+/* Older GNUstep sources use Latin-1 for names in comments. Prefer UTF-8,
+   then retain the fallback encoding so saving does not transcode the file. */
+- (NSString *) readFileWithEncoding: (NSStringEncoding *)encoding
+                             error: (NSError **)error
+{
+  *encoding = NSUTF8StringEncoding;
+  NSString *content = [NSString stringWithContentsOfFile: _filePath
+                                                encoding: *encoding
+                                                   error: error];
+  if (!content)
+    {
+      *encoding = NSISOLatin1StringEncoding;
+      content = [NSString stringWithContentsOfFile: _filePath
+                                          encoding: *encoding
+                                             error: error];
+    }
+  return content;
+}
+
 - (void) checkForExternalChanges
 {
   // Text reloads are triggered by kernel events, never by a recurring timer.
   if (!_textView || ![_filePath isAbsolutePath])
     return;
-  NSString *disk = [NSString stringWithContentsOfFile: _filePath
-                                             encoding: NSUTF8StringEncoding
-                                                error: NULL];
+  NSStringEncoding encoding;
+  NSString *disk = [self readFileWithEncoding: &encoding error: NULL];
+  if (disk && !_modified)
+    _fileEncoding = encoding;
   BOOL changed = disk == nil || ![disk isEqual: _savedContent];
   if (changed && disk && !_modified)
     {
@@ -407,12 +442,12 @@
 - (BOOL) loadFromFile
 {
   NSError *error = nil;
-  NSString *content = [NSString stringWithContentsOfFile: _filePath
-                                                encoding: NSUTF8StringEncoding
-                                                   error: &error];
+  NSStringEncoding encoding;
+  NSString *content = [self readFileWithEncoding: &encoding error: &error];
 
   if (content)
     {
+      _fileEncoding = encoding;
       [self setContent: content];
       [self setModified: NO];
 
@@ -440,7 +475,7 @@
   NSError *error = nil;
   BOOL success = [[self content] writeToFile: _filePath
                                   atomically: YES
-                                    encoding: NSUTF8StringEncoding
+                                    encoding: _fileEncoding
                                        error: &error];
   if (!success)
     NSLog (@"Error saving file %@: %@", _filePath,

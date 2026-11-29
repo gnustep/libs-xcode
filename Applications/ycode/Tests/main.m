@@ -5444,14 +5444,14 @@ testEditorFiles (NSString *directory)
        atomically: YES
          encoding: NSUTF8StringEncoding
             error: NULL];
-  [@"// nested source\n" writeToFile: first
-                          atomically: YES
-                            encoding: NSUTF8StringEncoding
-                               error: NULL];
-  [@"// root source\n" writeToFile: second
-                        atomically: YES
-                          encoding: NSUTF8StringEncoding
-                             error: NULL];
+  [@"// Author: Stefan Böhringer\n" writeToFile: first
+                                     atomically: YES
+                                       encoding: NSISOLatin1StringEncoding
+                                          error: NULL];
+  [@"// UTF-8 source: 日本語\n" writeToFile: second
+                                 atomically: YES
+                                   encoding: NSUTF8StringEncoding
+                                      error: NULL];
 
   YCodeProject *document = [[YCodeProject alloc] init];
   NSError *error = nil;
@@ -5500,15 +5500,71 @@ testEditorFiles (NSString *directory)
   testAssert ([[navigator outlineView] rowForItem: nested] >= 0,
               @"Nested file is visible for selection");
   [navigator selectItem: nested];
-  testAssert (
-      [[[editor currentDocument] content] isEqual: @"// nested source\n"],
-      @"Selecting a nested source displays its contents");
+  testAssert ([[[editor currentDocument] content]
+                  isEqual: @"// Author: Stefan Böhringer\n"],
+              @"Selecting a nested source displays its contents");
   [navigator selectItem: root];
-  testAssert ([[[editor currentDocument] content] isEqual: @"// root source\n"],
+  testAssert ([[[editor currentDocument] content]
+                  isEqual: @"// UTF-8 source: 日本語\n"],
               @"Selecting another source displays its own contents");
   [navigator selectItem: nested];
   testAssert ([[editor openDocuments] count] == 2,
               @"Repeated selection reuses open tabs");
+  NSOutlineView *outline = [navigator outlineView];
+  for (index = 0; index < 4; index++)
+    {
+      YCodeProjectNavigatorItem *item = index % 2 ? nested : root;
+      NSInteger row = [outline rowForItem: item];
+      [outline scrollRowToVisible: row];
+      NSRect cell = [outline frameOfCellAtColumn: 0 row: row];
+      NSPoint point = NSMakePoint (NSMidX (cell), NSMidY (cell));
+      [NSApp postEvent: modelMouseEvent (outline, NSLeftMouseUp, point)
+               atStart: YES];
+      [outline mouseDown: modelMouseEvent (outline, NSLeftMouseDown, point)];
+      testAssert ([[[editor currentDocument] filePath]
+                      isEqual: index % 2 ? first : second],
+                  @"Mouse selection switches to the clicked source");
+      testAssert ([[[editor currentDocument] editorView] superview] ==
+                      [editor tabView],
+                  @"Mouse selection attaches the selected editor view");
+    }
+  YCodeEditorDocument *latinDocument = [editor currentDocument];
+  NSData *originalBytes = [NSData dataWithContentsOfFile: first];
+  testAssert (
+      [latinDocument saveToFile] &&
+          [[NSData dataWithContentsOfFile: first] isEqual: originalBytes],
+      @"Saving a Latin-1 source preserves its original bytes");
+  NSString *external = @"// External edit: Böhringer\n";
+  [external writeToFile: first
+             atomically: YES
+               encoding: NSISOLatin1StringEncoding
+                  error: NULL];
+  [latinDocument checkForExternalChanges];
+  testAssert ([[latinDocument content] isEqual: external]
+                  && ![latinDocument hasExternalChanges]
+                  && ![latinDocument isModified],
+              @"External Latin-1 edits reload without a spurious conflict");
+  NSString *edited =
+      [external stringByAppendingString: @"// Local edit: café\n"];
+  [latinDocument setContent: edited];
+  [latinDocument setModified: YES];
+  testAssert (
+      [latinDocument saveToFile] &&
+          [[NSData dataWithContentsOfFile: first]
+              isEqual: [edited dataUsingEncoding: NSISOLatin1StringEncoding]],
+      @"Edited Latin-1 sources retain their encoding on save");
+  testAssert ([latinDocument reloadFromFile] &&
+                  [[latinDocument content] isEqual: edited],
+              @"Explicit reload decodes Latin-1 sources");
+  [latinDocument setContent: @"// Not representable in Latin-1: 日本語\n"];
+  [latinDocument setModified: YES];
+  testAssert (
+      ![latinDocument saveToFile] && [latinDocument isModified] &&
+          [[NSData dataWithContentsOfFile: first]
+              isEqual: [edited dataUsingEncoding: NSISOLatin1StringEncoding]],
+      @"Unrepresentable edits fail without overwriting Latin-1 bytes");
+  [latinDocument setContent: edited];
+  [latinDocument setModified: NO];
   NSMutableString *longText = [NSMutableString string];
   for (index = 0; index < 200; index++)
     [longText
@@ -6778,7 +6834,7 @@ testArchitectureSelection (NSString *temporaryDirectory)
   [textView setSelectedRange: NSMakeRange (0, 0)];
   testAssert (
       [[statusField stringValue]
-          isEqual: @"Architecture Project - Col 1, Row 1 - Ready - —"],
+          isEqual: @"Architecture Project - UTF-8 - Col 1, Row 1 - Ready - —"],
       @"Status places one-based cursor coordinates between project and activity");
   [textView setSelectedRange: NSMakeRange (10, 0)];
   testAssert (
@@ -6796,10 +6852,29 @@ testArchitectureSelection (NSString *temporaryDirectory)
       [[statusField stringValue] rangeOfString: @"Col 4, Row 1"].location
           != NSNotFound,
       @"Unterminated line includes the caret at EOF");
+  NSString *latinPath =
+      [directory stringByAppendingPathComponent: @"encoding.txt"];
+  [@"café" writeToFile: latinPath
+            atomically: YES
+              encoding: NSISOLatin1StringEncoding
+                 error: NULL];
+  YCodeEditorDocument *latinDocument =
+      [[YCodeEditorDocument alloc] initWithFilePath: latinPath];
+  [latinDocument loadFromFile];
+  [editor setCurrentDocument: latinDocument];
+  testAssert (
+      [[statusField stringValue] rangeOfString: @" - ISO-8859-1 - "].location
+          != NSNotFound,
+      @"Switching files displays the current document's detected encoding");
+  [editor setCurrentDocument: document];
+  testAssert ([[statusField stringValue] rangeOfString: @" - UTF-8 - "].location
+                  != NSNotFound,
+              @"Switching back restores the UTF-8 encoding status");
+  [latinDocument release];
   [editor setCurrentDocument: nil];
   testAssert (
       [[statusField stringValue] isEqual: @"Architecture Project - Ready - —"],
-      @"Closing the text editor clears cursor coordinates");
+      @"Closing the text editor clears encoding and cursor coordinates");
   [document release];
   NSPopUpButton *selector
       = (NSPopUpButton *)[[[toolbar items] objectAtIndex: index] view];

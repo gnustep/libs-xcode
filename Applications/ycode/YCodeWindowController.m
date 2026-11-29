@@ -1423,7 +1423,11 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   NSString *time = (_hasBuildDuration || _buildStartedAt > 0)
                        ? [NSString stringWithFormat: @"%.1fs", duration]
                        : @"—";
-  NSTextView *view = [[_editorController currentDocument] textView];
+  YCodeEditorDocument *document = [_editorController currentDocument];
+  NSString *encoding = [document fileEncodingName];
+  if ([encoding length])
+    name = [NSString stringWithFormat: @"%@ - %@", name, encoding];
+  NSTextView *view = [document textView];
   if (view)
     {
       NSString *text = [view string];

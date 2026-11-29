@@ -129,6 +129,11 @@
   return nil;
 }
 
+- (NSString *) fileEncodingName
+{
+  return nil;
+}
+
 - (NSString *) content
 {
   return @"";
