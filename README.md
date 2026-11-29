@@ -206,7 +206,101 @@ the default build. It does not replace legacy-runtime linkage tests or native
 macOS/Windows builds. Formatting preserves source tokens and literal contents;
 long literals and existing comment text are retained intact.
 
-## 1.4 How can you help?
+### 1.4 Continuous integration
+
+[CI](.github/workflows/main.yml) runs on branch pushes, pull requests, release
+tag pushes, and manually from GitHub's **Actions > CI > Run workflow**. It
+follows apps-gorm's Linux setup: Ubuntu 24.04, GCC with the legacy Objective-C
+runtime, and Clang with libobjc2. GNUstep Make, Base, GUI, the Cairo backend,
+and libobjc2 are pinned in [.github/scripts/build-gnustep.sh](.github/scripts/build-gnustep.sh)
+and installed into an isolated prefix outside the source checkout.
+
+Each job builds and installs the framework, generators, tools, and Ycode,
+then runs `make check` and focused Ycode checks under Xvfb for debugger output,
+sound inspection, architecture selection, and AppKit resources.
+Both compiler jobs must pass before the release job runs. The full Ycode suite
+is excluded for now: local verification found a shell-resize assertion failure
+and a modal delete-confirmation dialog that blocks unattended execution.
+The standalone editor-bundle check also failed local bundle discovery and
+is not included in this baseline.
+This workflow also does not cover native macOS or Windows builds, interactive
+UI behavior, or the separate `make check-objc1` source audit.
+
+### 1.5 Releases
+
+Release CI prepares a **draft GitHub release** when a tag such as
+`XCode-0_6_0` is pushed. It attaches `libs-xcode-0.6.0.tar.gz` and its SHA-256
+checksum after both Linux build/test jobs pass. The archive contains only
+the tagged sources; it does not include GNUstep dependencies or prebuilt
+binaries. Publishing the draft is the final manual step.
+
+This is a combined source release of the library, generators, command-line
+tools, and Ycode (`Applications/ycode`). Ycode requires the library and is
+shipped in the same archive; its own application version is independent of
+the repository release number.
+
+To enable this, merge the workflow and scripts into the repository and ensure
+GitHub Actions is enabled under **Settings > Actions > General**, with
+`actions/checkout` allowed. The release job requests `contents: write` for
+the built-in `GITHUB_TOKEN`; no personal access token or additional secret
+is required. Organization policies must allow that permission.
+
+For a release (using 0.6.0 as an example):
+
+1. Set `VERSION = 0.6.0` in the root `GNUmakefile` and
+   `VERSION_NUMBER=0.6.0` in the root `Version`. Add release notes to
+   `ChangeLog`. Component/framework versions are separate; review them when
+   their compatibility or product version changes.
+2. Commit these changes and push the release commit. Wait for **Actions > CI**
+   to pass. Run the source audit and native macOS checks described above where
+   the corresponding toolchains are available.
+3. With a clean working tree at that commit, preview and start the release:
+
+   ```sh
+   Scripts/release.sh --dry-run
+   Scripts/release.sh
+   ```
+
+4. Open **Actions > CI** and select the tag run. CI tests the tagged commit
+   again, checks that the tag matches both root version files, and creates
+   the draft with generated release notes and source assets.
+5. Open the repository's **Releases**, edit the draft, review its notes and
+   assets, and click **Publish release**. Alternatively, with an authenticated
+   GitHub CLI (`gh`), publish the reviewed draft from the same checkout:
+
+   ```sh
+   Scripts/release.sh --publish --dry-run
+   Scripts/release.sh --publish
+   ```
+
+   Downloaders can verify the archive with
+   `sha256sum -c libs-xcode-0.6.0.tar.gz.sha256`.
+
+The helper reads `Version`, verifies the root `GNUmakefile` version, creates
+an annotated tag at HEAD, and pushes only that tag to `origin`. It does not
+bump versions, commit files, or push branches. Use `--remote NAME` for another
+remote and use that same option when publishing. An existing tag at HEAD can
+be reused after a failed push; conflicting tags are never force-updated.
+`--publish` requires an existing local tag at HEAD and a GitHub draft with
+both nonempty source assets. Its dry run queries GitHub but does not publish.
+
+For a Ycode version bump, review `Applications/ycode/GNUmakefile` and the
+`ApplicationRelease`, `FullVersionID`, and `NSBuildVersion` fields in
+`Applications/ycode/YcodeInfo.plist` before committing the release. Component
+version changes are not performed automatically by the helper.
+
+Run `python3 Scripts/Tests/test_release.py` to test the helper using disposable
+Git repositories and a simulated GitHub CLI, without publishing anything.
+
+Tags must use `XCode-MAJOR_MINOR_PATCH` with numeric components. A version
+mismatch or failed test prevents release creation. To retry a transient
+failure, use **Re-run failed jobs** on the tag run. A retry can replace assets
+on an existing draft, but deliberately fails if that release has already
+been published. Fix source failures in a new commit and use a new release
+tag; do not move published tags. **Run workflow** performs validation only
+and does not create a release, even when run against a tag.
+
+## 1.6 How can you help?
 
 * Give us feedback!  Tell us what you like; tell us what you think
 could be better.

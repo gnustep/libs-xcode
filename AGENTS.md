@@ -51,7 +51,9 @@ instead of invoking the test binary from an arbitrary directory: tests read
 - On macOS with full Xcode, use `sh Tests/run-macos.sh` to build the native
   framework and tools and run the shared tests without GNUstep. Set
   `CONFIGURATION=Release` to check the Release configuration.
-- `.github/workflows/main.yml` defines GCC and Clang GNUstep runtime variants.
+- `.github/workflows/main.yml` defines GCC and Clang GNUstep runtime variants
+  and creates draft source releases for `XCode-MAJOR_MINOR_PATCH` tag pushes
+  after both variants pass. See the release section in `README.md`.
   Preserve compatibility with both compilers and legacy/modern runtimes.
 - CI installs into its configured prefix before testing. Do not install into
   a system prefix merely to validate an ordinary source edit.

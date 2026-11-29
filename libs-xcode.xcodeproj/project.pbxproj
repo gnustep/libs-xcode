@@ -46,6 +46,7 @@
 		50AE50AEC30071D8A0AA02A9 /* XCBuildConfiguration.h in Headers */ = {isa = PBXBuildFile; fileRef = 3BF886FEBF44B4A54CD54998 /* XCBuildConfiguration.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		539D22DBDBC42EF7E77A96FA /* NSArray+Additions.m in Sources */ = {isa = PBXBuildFile; fileRef = C67232654D4C94FA225B7D1C /* NSArray+Additions.m */; };
 		57E4A26532C187C9679582E2 /* create-dummy-class.sh in Resources */ = {isa = PBXBuildFile; fileRef = 9968EE7EA2FC24C7A7C0BC16 /* create-dummy-class.sh */; };
+		5995AAA127F254F40F922632 /* PBXProject+Testing.h in Headers */ = {isa = PBXBuildFile; fileRef = 5F50728450B69B691D61CDE0 /* PBXProject+Testing.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		5AEA9169AE5B09E45492C5C5 /* PBXShellScriptBuildPhase.m in Sources */ = {isa = PBXBuildFile; fileRef = F3064199FD1068248F2D06F2 /* PBXShellScriptBuildPhase.m */; };
 		5B6EDBE8B10BDF5825D97701 /* GSXCBuildOperation.h in Headers */ = {isa = PBXBuildFile; fileRef = 48A8D0F7176FD3E20A6AAEB4 /* GSXCBuildOperation.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		5FAEEEEE9813534B90879FA6 /* Framework-mapping.plist in Resources */ = {isa = PBXBuildFile; fileRef = 8390CEAAFC1C268544A1584A /* Framework-mapping.plist */; };
@@ -72,6 +73,7 @@
 		961F517F3E75835C25A0ED2E /* PBXResourcesBuildPhase.h in Headers */ = {isa = PBXBuildFile; fileRef = DB5E6CFAFB927BE974BB21F3 /* PBXResourcesBuildPhase.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		965C0CDC5464E6520C809600 /* PBXLegacyTarget.m in Sources */ = {isa = PBXBuildFile; fileRef = 2DC45C2742F1F1369C6C78E0 /* PBXLegacyTarget.m */; };
 		99BA81DC77AE7E36AF081BFB /* NSObject+KeyExtraction.h in Headers */ = {isa = PBXBuildFile; fileRef = D0DF083DF504198F40627465 /* NSObject+KeyExtraction.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		9F0D283A2701BB9C577011F5 /* PBXProject+Testing.m in Sources */ = {isa = PBXBuildFile; fileRef = 36831620B722164C636B03AA /* PBXProject+Testing.m */; };
 		A0D311D4E849EEBB4BE2AF6D /* PBXHeadersBuildPhase.h in Headers */ = {isa = PBXBuildFile; fileRef = 688C900AFD19F27C4281A24B /* PBXHeadersBuildPhase.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		A63FC50B7459208156370336 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = A9429AFB28E23B4049419297 /* main.m */; };
 		A9B3611F801EEFE40AFA6DA1 /* PBXRezBuildPhase.m in Sources */ = {isa = PBXBuildFile; fileRef = 555B0EAB31CEDC04AFF29EA9 /* PBXRezBuildPhase.m */; };
@@ -154,7 +156,7 @@
 		10000000000000000000000C /* Tools */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Tools; sourceTree = "<group>"; };
 		10000000000000000000000D /* Applications */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Applications; sourceTree = "<group>"; };
 		10000000000000000000000E /* Documentation */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Documentation; sourceTree = "<group>"; };
-		10000000000000000000000F /* Extensions */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Extensions; sourceTree = "<group>"; };
+		100000000000000000000010 /* Tests */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Tests; sourceTree = "<group>"; };
 		100000000000000000000020 /* XCode.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = XCode.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000021 /* Generators */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.bundle"; includeInIndex = 0; path = Generators; sourceTree = BUILT_PRODUCTS_DIR; };
 		100000000000000000000022 /* Tools */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = Tools; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -180,6 +182,7 @@
 		2DCAE02A26CF552C1406DFB2 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = main.m; path = Tools/pcpg/main.m; sourceTree = "<group>"; };
 		2FA06B2AD14545E39A3C769B /* pcpg */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "compiled.mach-o.executable"; path = pcpg; sourceTree = BUILT_PRODUCTS_DIR; };
 		349324C45B18C9D095A13F39 /* PBXProject.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXProject.m; path = XCode/PBXProject.m; sourceTree = "<group>"; };
+		36831620B722164C636B03AA /* PBXProject+Testing.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = "PBXProject+Testing.m"; path = "XCode/PBXProject+Testing.m"; sourceTree = "<group>"; };
 		3691133287ED00AF7C717726 /* PBXGroup.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXGroup.m; path = XCode/PBXGroup.m; sourceTree = "<group>"; };
 		3B3502A33C59DCCBC466DC85 /* XCFileRef.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = XCFileRef.h; path = XCode/XCFileRef.h; sourceTree = "<group>"; };
 		3BF886FEBF44B4A54CD54998 /* XCBuildConfiguration.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = XCBuildConfiguration.h; path = XCode/XCBuildConfiguration.h; sourceTree = "<group>"; };
@@ -196,6 +199,7 @@
 		5DB0D8524B6E859261D57768 /* XCWorkspaceParser.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = XCWorkspaceParser.m; path = XCode/XCWorkspaceParser.m; sourceTree = "<group>"; };
 		5DB3BB8A054163FCF476B3BE /* PBXCommon.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXCommon.m; path = XCode/PBXCommon.m; sourceTree = "<group>"; };
 		5F28297F8674EE9CD4AC58AF /* PBXVariantGroup.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = PBXVariantGroup.h; path = XCode/PBXVariantGroup.h; sourceTree = "<group>"; };
+		5F50728450B69B691D61CDE0 /* PBXProject+Testing.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = "PBXProject+Testing.h"; path = "XCode/PBXProject+Testing.h"; sourceTree = "<group>"; };
 		60698F4466ED11F9BE88F845 /* pc2xc */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "compiled.mach-o.executable"; path = pc2xc; sourceTree = BUILT_PRODUCTS_DIR; };
 		631F0DB1448804605275E510 /* GSXCBuildOperation.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = GSXCBuildOperation.m; path = XCode/GSXCBuildOperation.m; sourceTree = "<group>"; };
 		636213E007E83484058210A3 /* PBXShellScriptBuildPhase.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = PBXShellScriptBuildPhase.h; path = XCode/PBXShellScriptBuildPhase.h; sourceTree = "<group>"; };
@@ -331,7 +335,7 @@
 				10000000000000000000000C /* Tools */,
 				10000000000000000000000D /* Applications */,
 				10000000000000000000000E /* Documentation */,
-				10000000000000000000000F /* Extensions */,
+				100000000000000000000010 /* Tests */,
 				200000000000000000000003 /* Products */,
 				109FEF61962EED60BD923823 /* Native Targets */,
 				8FF7CD90BBDA138A8DFDA2A5 /* Frameworks */,
@@ -443,6 +447,7 @@
 				2DC45C2742F1F1369C6C78E0 /* PBXLegacyTarget.m */,
 				156E0C9EE7C0ECAA03179F04 /* PBXNativeTarget.m */,
 				349324C45B18C9D095A13F39 /* PBXProject.m */,
+				36831620B722164C636B03AA /* PBXProject+Testing.m */,
 				B04BF16F4664CC7533930C57 /* PBXReferenceProxy.m */,
 				BC4D969DFC505167B06C70B4 /* PBXResourcesBuildPhase.m */,
 				555B0EAB31CEDC04AFF29EA9 /* PBXRezBuildPhase.m */,
@@ -490,6 +495,7 @@
 				EF16CB2DDDC63827A0E9CDC2 /* PBXLegacyTarget.h */,
 				CC7B8E3075F725AEA82C743D /* PBXNativeTarget.h */,
 				AFE3987F4448FE379DFE0FFD /* PBXProject.h */,
+				5F50728450B69B691D61CDE0 /* PBXProject+Testing.h */,
 				A53061C94B269A05F44D79FB /* PBXReferenceProxy.h */,
 				DB5E6CFAFB927BE974BB21F3 /* PBXResourcesBuildPhase.h */,
 				87A3FE55020CC0B609747FB3 /* PBXRezBuildPhase.h */,
@@ -549,6 +555,7 @@
 				4C1C8647C193F50F127144EA /* PBXLegacyTarget.h in Headers */,
 				009DA0D10AEC401391A38123 /* PBXNativeTarget.h in Headers */,
 				E0708F7A8CBABC7E74C9F102 /* PBXProject.h in Headers */,
+				5995AAA127F254F40F922632 /* PBXProject+Testing.h in Headers */,
 				3D3B0AE6FAE5E30FAB238F95 /* PBXReferenceProxy.h in Headers */,
 				961F517F3E75835C25A0ED2E /* PBXResourcesBuildPhase.h in Headers */,
 				3C7C5E81F730304509C4176B /* PBXRezBuildPhase.h in Headers */,
@@ -853,6 +860,7 @@
 				965C0CDC5464E6520C809600 /* PBXLegacyTarget.m in Sources */,
 				3C90AA107BB5C5DCC3B0D2D6 /* PBXNativeTarget.m in Sources */,
 				AD9A765B0064F71585F4754B /* PBXProject.m in Sources */,
+				9F0D283A2701BB9C577011F5 /* PBXProject+Testing.m in Sources */,
 				B4E57C457B5FCBBADCCE0A08 /* PBXReferenceProxy.m in Sources */,
 				48E03936F71F73F47908A1D7 /* PBXResourcesBuildPhase.m in Sources */,
 				A9B3611F801EEFE40AFA6DA1 /* PBXRezBuildPhase.m in Sources */,
