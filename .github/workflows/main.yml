@@ -46,7 +46,7 @@ jobs:
             libcairo2-dev libjpeg-dev libtiff-dev libpng-dev libicns-dev \
             libxt-dev libxmu-dev libxft-dev libxrandr-dev libxfixes-dev \
             libxcursor-dev \
-            libcups2-dev libsndfile1-dev python3 xvfb xauth fonts-dejavu-core
+            libcups2-dev libsndfile1-dev libao-dev python3 xvfb xauth fonts-dejavu-core
 
       - name: Test release command
         run: python3 Scripts/Tests/test_release.py
@@ -63,6 +63,8 @@ jobs:
       - name: Run tests
         run: |
           . "$GNUSTEP_PREFIX/share/GNUstep/Makefiles/GNUstep.sh"
+          # Exercise NSSound without requiring an audio device on the runner.
+          printf 'default_driver=null\n' > "$HOME/.libao"
           xvfb-run -a make check CC="$CC"
           # The full GUI suite currently blocks in a modal delete confirmation.
           for check in --check-output --check-sound \
