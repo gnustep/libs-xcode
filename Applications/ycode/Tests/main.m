@@ -6770,6 +6770,47 @@ testArchitectureSelection (NSString *temporaryDirectory)
   testAssert (
       [[statusField stringValue] isEqual: @"Architecture Project - Ready - —"],
       @"Status starts with the project name and Ready before any build");
+  NSUserDefaults *colorDefaults = [NSUserDefaults standardUserDefaults];
+  id savedColors = [[colorDefaults objectForKey: @"YCodeEditorColors"] retain];
+  NSColor *savedBackground = [[statusField backgroundColor] retain];
+  [colorDefaults removeObjectForKey: @"YCodeEditorColors"];
+  [statusField setBackgroundColor: [NSColor blackColor]];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: @"YCodeEditorColorsDidChange"
+                    object: nil];
+  testAssert (colorMatches ([statusField textColor], 1, 1, 1),
+              @"Status text inverts a dark background without a saved color");
+  [statusField setBackgroundColor: [NSColor whiteColor]];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: @"YCodeEditorColorsDidChange"
+                    object: nil];
+  testAssert (colorMatches ([statusField textColor], 0, 0, 0),
+              @"Status text inverts a light background without a saved color");
+  [colorDefaults
+      setObject: [NSDictionary
+                    dictionaryWithObject:
+                        [NSArray
+                            arrayWithObjects: [NSNumber numberWithDouble: 0.2],
+                                             [NSNumber numberWithDouble: 0.4],
+                                             [NSNumber numberWithDouble: 0.6],
+                                             nil]
+                                  forKey: @"text"]
+         forKey: @"YCodeEditorColors"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: @"YCodeEditorColorsDidChange"
+                    object: nil];
+  testAssert (colorMatches ([statusField textColor], 0.2, 0.4, 0.6),
+              @"Status text follows the saved editor text color");
+  if (savedColors)
+    [colorDefaults setObject: savedColors forKey: @"YCodeEditorColors"];
+  else
+    [colorDefaults removeObjectForKey: @"YCodeEditorColors"];
+  [statusField setBackgroundColor: savedBackground];
+  [savedBackground release];
+  [savedColors release];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: @"YCodeEditorColorsDidChange"
+                    object: nil];
   NSString *gitDirectory = [directory stringByAppendingPathComponent: @".git"];
   [manager createDirectoryAtPath: gitDirectory
       withIntermediateDirectories: YES
@@ -12380,6 +12421,15 @@ main (void)
       testHiddenRulersDebugGutter ();
       testDebuggerRecords ();
       NSLog (@"Ycode debugger gutter checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
+  if ([arguments containsObject: @"--check-architecture-status"])
+    {
+      testArchitectureSelection (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode architecture and status checks: %lu failures",
              (unsigned long)failures);
       [pool drain];
       return failures ? 1 : 0;

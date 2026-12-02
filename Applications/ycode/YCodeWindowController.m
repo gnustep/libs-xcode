@@ -23,6 +23,7 @@
 */
 
 #import "YCodePreferences.h"
+#import "YCodeSyntaxHighlighter.h"
 #import "YCodeControlIcons.h"
 #import "YCodeVariablesView.h"
 #import "YCodeWindowController.h"
@@ -624,6 +625,10 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       [center addObserver: self
                  selector: @selector (issueColorsChanged:)
                      name: YCodeIssueColorsDidChangeNotification
+                   object: nil];
+      [center addObserver: self
+                 selector: @selector (updateBuildStatus:)
+                     name: @"YCodeEditorColorsDidChange"
                    object: nil];
       [center addObserver: self
                  selector: @selector (fontsChanged:)
@@ -1474,7 +1479,11 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
     {
       if ([[item itemIdentifier] isEqual: @"buildStatus"])
         {
-          [(NSTextField *)[item view] setStringValue: text];
+          NSTextField *field = (NSTextField *)[item view];
+          [field setTextColor:
+                     [YCodeSyntaxHighlighter
+                         plainTextColorForBackground: [field backgroundColor]]];
+          [field setStringValue: text];
           [[item view] setToolTip: text];
         }
     }
@@ -3586,6 +3595,10 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       [field setEditable: NO];
       [field setSelectable: NO];
       [field setFont: [NSFont systemFontOfSize: 12]];
+      [field
+          setTextColor: [YCodeSyntaxHighlighter
+                           plainTextColorForBackground: [field
+                                                           backgroundColor]]];
       [field setStringValue: [self buildStatusText]];
       [field setToolTip: [self buildStatusText]];
       [item setLabel: @"Status"];
