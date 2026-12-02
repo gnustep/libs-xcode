@@ -32,9 +32,11 @@
 @interface YCSoundWaveformView : NSView
 {
   NSData *_samples;
+  double _playbackPosition;
 }
 
 - (void) setSamples: (NSData *)samples;
+- (void) setPlaybackPosition: (double)position;
 @end
 
 @implementation YCSoundWaveformView
@@ -50,19 +52,44 @@
   [self setNeedsDisplay: YES];
 }
 
+- (void) setPlaybackPosition: (double)position
+{
+  _playbackPosition = isfinite (position) ? MAX (0, MIN (1, position)) : 0;
+  [self setNeedsDisplay: YES];
+}
+
 - (void) drawRect: (NSRect)rect
 {
-  [[NSColor textBackgroundColor] set];
+  [[NSColor colorWithCalibratedRed: 0.025 green: 0.07 blue: 0.055 alpha: 1] set];
   NSRectFill ([self bounds]);
-  NSRect area = NSInsetRect ([self bounds], 4, 4);
-  [[NSColor disabledControlTextColor] set];
+  NSRect area = NSInsetRect ([self bounds], 8, 8);
+  if (NSWidth (area) <= 0 || NSHeight (area) <= 0)
+    return;
+  NSUInteger division;
+  NSBezierPath *grid = [NSBezierPath bezierPath];
+  for (division = 0; division <= 10; division++)
+    {
+      CGFloat x = NSMinX (area) + division * NSWidth (area) / 10;
+      [grid moveToPoint: NSMakePoint (x, NSMinY (area))];
+      [grid lineToPoint: NSMakePoint (x, NSMaxY (area))];
+    }
+  for (division = 0; division <= 4; division++)
+    {
+      CGFloat y = NSMinY (area) + division * NSHeight (area) / 4;
+      [grid moveToPoint: NSMakePoint (NSMinX (area), y)];
+      [grid lineToPoint: NSMakePoint (NSMaxX (area), y)];
+    }
+  [[NSColor colorWithCalibratedRed: 0.12 green: 0.25 blue: 0.19 alpha: 1] set];
+  [grid setLineWidth: 0.5];
+  [grid stroke];
+  [[NSColor colorWithCalibratedRed: 0.24 green: 0.43 blue: 0.32 alpha: 1] set];
   NSBezierPath *line = [NSBezierPath bezierPath];
   [line moveToPoint: NSMakePoint (NSMinX (area), NSMidY (area))];
   [line lineToPoint: NSMakePoint (NSMaxX (area), NSMidY (area))];
   [line stroke];
   const float *samples = [_samples bytes];
   NSUInteger count = [_samples length] / sizeof (float), i;
-  [[NSColor selectedControlColor] set];
+  [[NSColor colorWithCalibratedRed: 0.25 green: 1 blue: 0.55 alpha: 1] set];
   NSBezierPath *wave = [NSBezierPath bezierPath];
   for (i = 0; i < count; i++)
     {
@@ -72,6 +99,15 @@
       [wave lineToPoint: NSMakePoint (x, NSMidY (area) + height)];
     }
   [wave stroke];
+  if (count > 0)
+    {
+      CGFloat x = NSMinX (area) + _playbackPosition * NSWidth (area);
+      NSBezierPath *cursor = [NSBezierPath bezierPath];
+      [cursor moveToPoint: NSMakePoint (x, NSMinY (area))];
+      [cursor lineToPoint: NSMakePoint (x, NSMaxY (area))];
+      [[NSColor colorWithCalibratedRed: 1 green: 0.85 blue: 0.3 alpha: 1] set];
+      [cursor stroke];
+    }
 }
 
 @end
@@ -289,6 +325,7 @@
         {
           _paused = YES;
           [_play setTitle: @"Resume"];
+          [self updatePlayback: nil];
         }
       return;
     }
@@ -314,6 +351,7 @@
                               selector: @selector (updatePlayback:)
                               userInfo: nil
                                repeats: YES]);
+  [self updatePlayback: nil];
 }
 
 - (void) updatePlayback: (id)sender
@@ -323,6 +361,9 @@
       [self stopPlayback: nil];
       return;
     }
+  NSTimeInterval duration = [_sound duration];
+  [(YCSoundWaveformView *)_waveform
+      setPlaybackPosition: duration > 0 ? [_sound currentTime] / duration : 0];
   [_status setStringValue: [NSString stringWithFormat: @"%@ %.1f / %.1f s",
                                                      _paused ? @"Paused"
                                                              : @"Playing",
@@ -337,6 +378,7 @@
   [_sound stop];
   DESTROY (_sound);
   _paused = NO;
+  [(YCSoundWaveformView *)_waveform setPlaybackPosition: 0];
   [_play setTitle: @"Play"];
   [_stop setEnabled: NO];
   if (_path)

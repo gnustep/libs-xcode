@@ -1717,7 +1717,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
                              ? @"image"
                              : @"file";
   if ([[_editorController currentDocument] isSoundDocument])
-    identifier = @"sound";
+    {
+      identifier = @"sound";
+      // The sound preview's waveform and playback controls live in this pane.
+      if (_project && ![self isInspectorVisible])
+        [self setInspectorVisible: YES];
+    }
   [_inspectorTabView selectTabViewItemWithIdentifier: identifier];
   {
     NSEnumerator *itemEnumerator =
@@ -2155,7 +2160,8 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
             = (YCEditorRulerView *)[[document scrollView] verticalRulerView];
         [ruler setDebugger: debugger
                       file: [document filePath]
-                    active: [debugger isReady]];
+                    active: [[_project buildSystem] isDebugging] ||
+                           [debugger isReady]];
       }
   }
   [_debuggerCommandField
@@ -2376,6 +2382,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 - (void) buildSystemDidStartRun: (id)buildSystem
 {
   [self refreshTargetSelectors];
+  [self updateDebuggerViews];
   [_ansiDecoders removeAllObjects];
   [_bottomTabView selectTabViewItemWithIdentifier: [buildSystem isDebugging]
                                                       ? @"debugger"
@@ -2391,6 +2398,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 - (void) buildSystemDidFinishRun: (id)buildSystem
 {
   [self refreshTargetSelectors];
+  [self updateDebuggerViews];
   [self appendConsoleOutput: [(YCodeBuildSystem *)buildSystem status]
                                     == YCodeBuildStatusFailed
                                 ? @"Run failed.\n"

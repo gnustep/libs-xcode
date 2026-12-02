@@ -2047,6 +2047,16 @@ testEditorColorPreferences (void)
 
 @end
 @implementation YCodeTestSound
+- (NSTimeInterval) duration
+{
+  return 1;
+}
+
+- (NSTimeInterval) currentTime
+{
+  return 0.25;
+}
+
 - (BOOL) play
 {
   _playing = YES;
@@ -2081,6 +2091,9 @@ testEditorColorPreferences (void)
 static void
 testSoundInspector (NSString *directory)
 {
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id savedInspectorHidden =
+      [[defaults objectForKey: @"YCodeInspectorHidden"] retain];
   [[NSFileManager defaultManager] createDirectoryAtPath: directory
                             withIntermediateDirectories: YES
                                              attributes: nil
@@ -2113,6 +2126,7 @@ testSoundInspector (NSString *directory)
   [window setProject: project];
   [[window window] setContentSize: NSMakeSize (1200, 760)];
   [[window window] makeKeyAndOrderFront: nil];
+  [window setInspectorVisible: NO];
   testAssert ([[project editorController] openFile: path],
               @"Sound files open as project resources");
   YCodeEditorDocument *document = [[project editorController] currentDocument];
@@ -2122,6 +2136,11 @@ testSoundInspector (NSString *directory)
   NSTabView *tabs = [window valueForKey: @"_inspectorTabView"];
   testAssert ([[[tabs selectedTabViewItem] identifier] isEqual: @"sound"],
               @"Selecting sound files selects the Sound inspector");
+  testAssert ([window isInspectorVisible]
+                  && ![[window valueForKey: @"_inspectorView"] isHidden]
+                  && NSWidth ([[window valueForKey: @"_inspectorView"] frame])
+                         > 0,
+              @"Opening a sound reveals the hidden inspector pane");
   YCSoundInspectorView *inspector = (id)[[tabs selectedTabViewItem] view];
   NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 5];
   while (![inspector valueForKey: @"_peaks"] &&
@@ -2182,6 +2201,26 @@ testSoundInspector (NSString *directory)
   testAssert ([sound isPlaying] &&
                   [[[inspector valueForKey: @"_play"] title] isEqual: @"Pause"],
               @"Play starts audio and presents Pause");
+  NSView *waveformView = [inspector valueForKey: @"_waveform"];
+  testAssert (
+      fabs ([[waveformView valueForKey: @"_playbackPosition"] doubleValue]
+            - 0.25)
+          < 0.001,
+      @"Waveform cursor tracks the current playback time");
+  NSString *waveformPath = [[[NSProcessInfo processInfo] environment]
+      objectForKey: @"YCODE_TEST_WAVEFORM_PATH"];
+  if ([waveformPath length])
+    {
+      [waveformView display];
+      NSBitmapImageRep *bitmap = [waveformView
+          bitmapImageRepForCachingDisplayInRect: [waveformView bounds]];
+      [waveformView cacheDisplayInRect: [waveformView bounds]
+                      toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: waveformPath
+           atomically: YES];
+    }
   [inspector togglePlayback: nil];
   testAssert (![sound isPlaying] &&
                   [[[inspector valueForKey: @"_play"] title] isEqual: @"Resume"],
@@ -2192,6 +2231,9 @@ testSoundInspector (NSString *directory)
   testAssert (![sound isPlaying]
                   && ![[inspector valueForKey: @"_play"] isEnabled],
               @"Changing selection stops playback and disables controls");
+  testAssert ([[waveformView valueForKey: @"_playbackPosition"] doubleValue]
+                  == 0,
+              @"Changing selection resets the waveform cursor");
   [sound release];
   NSString *bad = [directory stringByAppendingPathComponent: @"Invalid.wav"];
   [@"not audio" writeToFile: bad
@@ -2217,6 +2259,12 @@ testSoundInspector (NSString *directory)
   [window setProject: nil];
   [window release];
   [project release];
+  if (savedInspectorHidden)
+    [defaults setObject: savedInspectorHidden forKey: @"YCodeInspectorHidden"];
+  else
+    [defaults removeObjectForKey: @"YCodeInspectorHidden"];
+  [defaults synchronize];
+  [savedInspectorHidden release];
 }
 
 static void
@@ -2925,6 +2973,50 @@ testBreakpointFileTypes (void)
       @"Restoring saved breakpoints skips headers and non-source files");
   [debugger setBreakpointStorageKey: nil];
   [[NSUserDefaults standardUserDefaults] removeObjectForKey: storage];
+  [window setProject: nil];
+  [window close];
+  [window release];
+  [project release];
+}
+
+static void
+testDebugSessionGutter (NSString *directory)
+{
+  [[NSFileManager defaultManager] createDirectoryAtPath: directory
+                            withIntermediateDirectories: YES
+                                             attributes: nil
+                                                  error: NULL];
+  NSString *path =
+      [directory stringByAppendingPathComponent: @"GormClassManager.m"];
+  [@"int main(void) { return 0; }\n" writeToFile: path
+                                      atomically: YES
+                                        encoding: NSUTF8StringEncoding
+                                           error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  testAssert ([[project editorController] openFile: path],
+              @"Open source before starting a debug session");
+  YCodeBuildSystem *build = [project buildSystem];
+  YCodeEditorDocument *document = [[project editorController] currentDocument];
+  YCEditorRulerView *ruler = (id)[[document scrollView] verticalRulerView];
+  testAssert (![[build debugger] isReady] && ![ruler debugGutterVisible],
+              @"Source starts without a debugger gutter");
+  [build setValue: [NSNumber numberWithBool: YES] forKey: @"_debugging"];
+  [window buildSystemDidStartRun: build];
+  testAssert (
+      [ruler debugGutterVisible] && [[document scrollView] rulersVisible],
+      @"Starting debugging reveals the gutter before the debugger is ready");
+  [[build debugger] reset];
+  testAssert ([ruler debugGutterVisible],
+              @"Debugger initialization preserves the active session gutter");
+  [build setValue: [NSNumber numberWithBool: NO] forKey: @"_debugging"];
+  [window buildSystemDidFinishRun: build];
+  testAssert (![ruler debugGutterVisible],
+              @"A failed or finished debug launch hides the empty gutter");
+  [window buildSystemDidStartRun: build];
+  testAssert (![ruler debugGutterVisible],
+              @"A normal Run does not enable the debugger gutter");
   [window setProject: nil];
   [window close];
   [window release];
@@ -12419,6 +12511,7 @@ main (void)
     {
       testBreakpointFileTypes ();
       testHiddenRulersDebugGutter ();
+      testDebugSessionGutter (temporaryDirectory);
       testDebuggerRecords ();
       NSLog (@"Ycode debugger gutter checks: %lu failures",
              (unsigned long)failures);
@@ -12549,6 +12642,7 @@ main (void)
   testEditorColors ();
   testApplicationIcons (temporaryDirectory);
   testHiddenRulersDebugGutter ();
+  testDebugSessionGutter (temporaryDirectory);
   testBreakpointFileTypes ();
   testLanguageBundles (temporaryDirectory);
   testSyntaxHighlighting ();

@@ -303,8 +303,9 @@ Choose an entry to reopen it, or **Clear Menu** to clear the saved history.
 Missing projects remain listed but disabled.
 
 Sound resources have an oscilloscope waveform icon in the navigator. Selecting one opens
-a read-only preview and selects the **Sound** inspector, which shows a waveform,
-duration, sample rate, and channel count. Use **Play**, **Pause/Resume**, and
+a read-only preview and reveals the **Sound** inspector (even if the inspector pane was hidden), which shows a green waveform on a dark oscilloscope grid,
+duration, sample rate, and channel count. A yellow cursor tracks playback through
+the waveform. Use **Play**, **Pause/Resume**, and
 **Stop** to audition it. Switching files or closing the window stops playback.
 Supported playback formats depend on the installed NSSound codecs. GNUstep builds
 enable background waveform decoding when `pkg-config sndfile` is available
