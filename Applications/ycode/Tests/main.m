@@ -6840,20 +6840,32 @@ testDebuggerRecords (void)
               @"Restart waits for the stopped event before running");
   [debugger receiveData: [@"*running,thread-id=\"all\"\n"
                             dataUsingEncoding: NSUTF8StringEncoding]];
+  [probe->commands setString: @""];
   [debugger performAction: YCodeDebuggerPause];
+  testAssert ([probe->commands hasSuffix: @"-exec-interrupt --all\n"],
+              @"Pause interrupts the running inferior");
+  [probe->commands setString: @""];
   [debugger
       receiveData:
           [@"*stopped,reason=\"signal-received\",signal-name=\"SIGINT\"\n"
               dataUsingEncoding: NSUTF8StringEncoding]];
-  testAssert ([probe->commands hasSuffix: @"-exec-interrupt --all\n"],
-              @"Pause keeps an interrupted debugger session resumable");
+  testAssert (
+      ![debugger isRunning] &&
+          [debugger canPerformAction: YCodeDebuggerContinue] &&
+          [probe->commands rangeOfString: @"-gdb-exit"].location == NSNotFound
+          && [probe->commands rangeOfString: @"-stack-list-frames"].location
+                 != NSNotFound
+          && [probe->commands rangeOfString: @"-thread-info"].location
+                 != NSNotFound,
+      @"Pause keeps an interrupted debugger session resumable");
   [debugger receiveData: [@"*running,thread-id=\"all\"\n"
                             dataUsingEncoding: NSUTF8StringEncoding]];
+  [probe->commands setString: @""];
   [debugger
       receiveData:
           [@"*stopped,reason=\"signal-received\",signal-name=\"SIGINT\"\n"
               dataUsingEncoding: NSUTF8StringEncoding]];
-  testAssert ([probe->commands hasSuffix: @"-gdb-exit\n"],
+  testAssert ([probe->commands isEqual: @"-gdb-exit\n"],
               @"Manual Control-C closes the debugger session");
   [debugger receiveData: [@"9^error,msg=\"No symbol\\n\"\n"
                             dataUsingEncoding: NSUTF8StringEncoding]];
