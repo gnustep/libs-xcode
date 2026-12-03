@@ -64,6 +64,11 @@ typedef enum
 - (void) debuggerBackendDidChange: (id<YCodeDebuggerBackend>)backend;
 @end
 
+/* Optional transport callback for aborting a stopped-frame inspection. */
+@interface NSObject (YCodeDebuggerBackendInterrupt)
+- (void) debuggerBackendInterruptInspection: (id<YCodeDebuggerBackend>)backend;
+@end
+
 /* Principal class of a debugger bundle. Instances are independent sessions.
  * Only Foundation is required; callbacks occur on the main thread. */
 @protocol YCodeDebuggerBackend <NSObject>
@@ -92,5 +97,17 @@ typedef enum
 - (NSUInteger) executionLine;
 /* Return nil if this backend does not expose variables. */
 - (id<YCodeDebuggerVariableSource>) variables;
+@end
+/* Optional inspection features. Existing version-1 backends remain compatible. */
+@interface NSObject (YCodeDebuggerInspection)
+- (NSString *) sessionDescription;
+- (NSArray *) stackFrames;
+- (NSArray *) threads;
+- (NSArray *) breakpointDetails;
+- (NSArray *) watchExpressions;
+- (void) setWatchExpressions: (NSArray *)expressions;
+- (void) selectFrame: (NSUInteger)level;
+- (void) selectThread: (NSString *)identifier;
+- (void) setCondition: (NSString *)condition forBreakpoint: (NSString *)location;
 @end
 #endif

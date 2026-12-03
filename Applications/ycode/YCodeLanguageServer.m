@@ -246,6 +246,8 @@ YCodeIsExecutableFile (NSString *path)
       _delegate = delegate;
       _buffer = [NSMutableData new];
       _documents = [NSMutableDictionary new];
+      _fileStatus = [NSMutableDictionary new];
+      _progress = [NSMutableDictionary new];
       _requests = [NSMutableDictionary new];
       _pending = [NSMutableArray new];
     }
@@ -255,6 +257,8 @@ YCodeIsExecutableFile (NSString *path)
 - (void) dealloc
 {
   [self stop];
+  [_fileStatus release];
+  [_progress release];
   RELEASE (_compilationDatabaseDirectory);
   RELEASE (_fallbackFlags);
   RELEASE (_buffer);
@@ -340,19 +344,31 @@ YCodeIsExecutableFile (NSString *path)
           @"capabilities", nil];
   NSMutableDictionary *initialization =
       [NSMutableDictionary dictionaryWithDictionary: parameters];
-  NSDictionary *textCapabilities = [NSDictionary
+  NSMutableDictionary *textCapabilities = [NSMutableDictionary
       dictionaryWithObject: [NSDictionary
                                dictionaryWithObject: [NSNumber
                                                         numberWithBool: YES]
                                              forKey: @"versionSupport"]
                     forKey: @"publishDiagnostics"];
+  [textCapabilities
+      setObject: [NSDictionary
+                    dictionaryWithObject:
+                        [NSDictionary
+                            dictionaryWithObject: [NSNumber numberWithBool: YES]
+                                          forKey: @"snippetSupport"]
+                                  forKey: @"completionItem"]
+         forKey: @"completion"];
   [initialization
-      setObject: [NSDictionary dictionaryWithObjectsAndKeys: general, @"general",
-                                                           textCapabilities,
-                                                           @"textDocument",
-                                                           nil]
+      setObject: [NSDictionary
+                    dictionaryWithObjectsAndKeys:
+                        general, @"general", textCapabilities, @"textDocument",
+                        [NSDictionary
+                            dictionaryWithObject: [NSNumber numberWithBool: YES]
+                                          forKey: @"workDoneProgress"],
+                        @"window", nil]
          forKey: @"capabilities"];
   NSMutableDictionary *options = [NSMutableDictionary dictionary];
+  [options setObject: [NSNumber numberWithBool: YES] forKey: @"clangdFileStatus"];
   if ([_compilationDatabaseDirectory length])
     [options setObject: _compilationDatabaseDirectory
                 forKey: @"compilationDatabasePath"];
@@ -392,6 +408,8 @@ YCodeIsExecutableFile (NSString *path)
   [_requests removeAllObjects];
   [_pending removeAllObjects];
   _ready = NO;
+  [_fileStatus removeAllObjects];
+  [_progress removeAllObjects];
 }
 
 - (void) sendMethod: (NSString *)method
@@ -557,6 +575,50 @@ YCodeIsExecutableFile (NSString *path)
   if ([message objectForKey: @"method"])
     {
       if ([[message objectForKey: @"method"]
+              isEqual: @"window/workDoneProgress/create"]
+          && identifier)
+        {
+          [self
+              sendMessage: [NSDictionary
+                              dictionaryWithObjectsAndKeys: @"2.0", @"jsonrpc",
+                                                           identifier, @"id",
+                                                           [NSNull null],
+                                                           @"result", nil]];
+          return;
+        }
+      if ([[message objectForKey: @"method"] isEqual: @"$/progress"])
+        {
+          id params = [message objectForKey: @"params"];
+          if (![params isKindOfClass: [NSDictionary class]])
+            return;
+          id token = [params objectForKey: @"token"],
+             value = [params objectForKey: @"value"];
+          if ((![token isKindOfClass: [NSString class]]
+               && ![token isKindOfClass: [NSNumber class]])
+              || ![value isKindOfClass: [NSDictionary class]])
+            return;
+          if ([[value objectForKey: @"kind"] isEqual: @"end"])
+            [_progress removeObjectForKey: token];
+          else
+            {
+              id title = [value objectForKey: @"title"] ?: [_progress objectForKey: token] ?: @"Indexing";
+              if ([title isKindOfClass: [NSString class]])
+                [_progress setObject: title forKey: token];
+            }
+          return;
+        }
+      if ([[message objectForKey: @"method"]
+              isEqual: @"textDocument/clangd.fileStatus"])
+        {
+          id params = [message objectForKey: @"params"];
+          if ([params isKindOfClass: [NSDictionary class]] &&
+              [[params objectForKey: @"uri"] isKindOfClass: [NSString class]] &&
+              [[params objectForKey: @"state"] isKindOfClass: [NSString class]])
+            [_fileStatus setObject: [params objectForKey: @"state"]
+                            forKey: [params objectForKey: @"uri"]];
+          return;
+        }
+      if ([[message objectForKey: @"method"]
               isEqual: @"textDocument/publishDiagnostics"])
         {
           id params = [message objectForKey: @"params"];
@@ -638,15 +700,18 @@ YCodeIsExecutableFile (NSString *path)
     }
   id context = [[_requests objectForKey: identifier] retain];
   [_requests removeObjectForKey: identifier];
+  id serverError = [message objectForKey: @"error"];
+  NSString *errorMessage = [serverError isKindOfClass: [NSDictionary class]]
+                               ? [serverError objectForKey: @"message"]
+                               : nil;
+  if (![errorMessage isKindOfClass: [NSString class]])
+    errorMessage
+        = @"clangd could not complete this request. Check the project's compiler settings.";
   if (context)
-    [_delegate
-            languageServer: self
-        receivedDefinition: [message objectForKey: @"result"]
-                   context: context
-                     error:
-                         [message objectForKey: @"error"]
-                             ? @"clangd could not complete this request. Check the project's compiler settings."
-                             : nil];
+    [_delegate languageServer: self
+           receivedDefinition: [message objectForKey: @"result"]
+                      context: context
+                        error: serverError ? errorMessage : nil];
   [context release];
 }
 
@@ -746,6 +811,9 @@ YCodeIsExecutableFile (NSString *path)
           [[self class] positionForOffset: offset
                                    inText: [document objectForKey: @"text"]],
           @"position", nil];
+  if ([method isEqual: @"textDocument/rename"] &&
+      [context objectForKey: @"newName"])
+    [parameters setObject: [context objectForKey: @"newName"] forKey: @"newName"];
   if ([method isEqual: @"textDocument/documentSymbol"])
     [parameters removeObjectForKey: @"position"];
   if ([method isEqual: @"textDocument/references"])
@@ -766,6 +834,124 @@ YCodeIsExecutableFile (NSString *path)
   [self performSelector: @selector (requestTimeout:)
              withObject: identifier
              afterDelay: 30];
+}
+
++ (NSString *) textForSnippet: (NSString *)snippet selection: (NSRange *)selection
+{
+  if (![snippet isKindOfClass: [NSString class]])
+    return nil;
+  NSMutableString *text = [NSMutableString string];
+  NSMutableDictionary *values = [NSMutableDictionary dictionary];
+  NSUInteger i = 0, first = NSUIntegerMax;
+  NSRange selected = NSMakeRange (NSNotFound, 0), final = selected;
+  while (i < [snippet length])
+    {
+      unichar c = [snippet characterAtIndex: i++];
+      if (c == '\\')
+        {
+          if (i == [snippet length])
+            return nil;
+          [text appendFormat: @"%C", [snippet characterAtIndex: i++]];
+          continue;
+        }
+      if (c != '$')
+        {
+          [text appendFormat: @"%C", c];
+          continue;
+        }
+      BOOL braced
+          = i < [snippet length] && [snippet characterAtIndex: i] == '{';
+      if (braced)
+        i++;
+      NSUInteger start = i;
+      while (i < [snippet length] && [snippet characterAtIndex: i] >= '0' &&
+             [snippet characterAtIndex: i] <= '9')
+        i++;
+      if (i == start)
+        return nil;
+      NSString *key =
+          [snippet substringWithRange: NSMakeRange (start, i - start)];
+      NSUInteger number = [key integerValue];
+      NSString *value = [values objectForKey: key] ?: @"";
+      if (braced)
+        {
+          if (i >= [snippet length])
+            return nil;
+          c = [snippet characterAtIndex: i++];
+          if (c == ':')
+            {
+              NSMutableString *placeholder = [NSMutableString string];
+              BOOL closed = NO;
+              while (i < [snippet length])
+                {
+                  c = [snippet characterAtIndex: i++];
+                  if (c == '}')
+                    {
+                      closed = YES;
+                      break;
+                    }
+                  if (c == '$' || c == '{')
+                    return nil;
+                  if (c == '\\')
+                    {
+                      if (i == [snippet length])
+                        return nil;
+                      c = [snippet characterAtIndex: i++];
+                    }
+                  [placeholder appendFormat: @"%C", c];
+                }
+              if (!closed)
+                return nil;
+              value = placeholder;
+            }
+          else if (c != '}')
+            return nil;
+        }
+      NSRange range = NSMakeRange ([text length], [value length]);
+      if (number == 0)
+        final = range;
+      else if (number < first)
+        {
+          first = number;
+          selected = range;
+        }
+      [values setObject: value forKey: key];
+      [text appendString: value];
+    }
+  if (selected.location == NSNotFound)
+    selected = final;
+  if (selected.location == NSNotFound)
+    selected = NSMakeRange ([text length], 0);
+  if (selection)
+    *selection = selected;
+  return text;
+}
+
+- (NSDictionary *) documentVersions
+{
+  NSMutableDictionary *versions = [NSMutableDictionary dictionary];
+  NSEnumerator *e = [_documents keyEnumerator];
+  NSString *uri;
+  while ((uri = [e nextObject]))
+    [versions setObject: [[_documents objectForKey: uri] objectForKey: @"version"]
+                 forKey: uri];
+  return versions;
+}
+
+- (NSString *) statusDescriptionForPath: (NSString *)path
+{
+  if (_failed)
+    return @"Code intelligence disconnected — restart to reconnect.";
+  if (![self isRunning])
+    return @"Code intelligence is not running.";
+  if (!_ready)
+    return @"Starting clangd…";
+  NSString *uri = path ? [[NSURL fileURLWithPath: path] absoluteString] : @"";
+  return [NSString
+      stringWithFormat: @"clangd: %@ — %lu pending requests\n%@",
+                       [_fileStatus objectForKey: uri] ?: @"Ready",
+                       (unsigned long)[_requests count],
+                       [[_progress allValues] componentsJoinedByString: @", "]];
 }
 
 @end

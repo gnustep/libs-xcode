@@ -41,6 +41,13 @@ while True:
         versions[params['textDocument']['uri']] = params['textDocument']['version']
     elif method == 'textDocument/didClose':
         documents.pop(params['textDocument']['uri'], None)
+    elif method == 'textDocument/rename':
+        uri = params['textDocument']['uri']
+        assert documents[uri] == 'int val;'
+        send({'jsonrpc': '2.0', 'id': message['id'], 'result': {'changes': {
+            uri: [{'range': {'start': {'line': 0, 'character': 4},
+                            'end': {'line': 0, 'character': 7}},
+                   'newText': params['newName']}]}}})
     elif method == 'textDocument/definition':
         uri = params['textDocument']['uri']
         content = documents[uri]

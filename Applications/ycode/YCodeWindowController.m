@@ -838,6 +838,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) dealloc
 {
+  RELEASE (_lastDebuggerActivity);
   [[NSNotificationCenter defaultCenter] removeObserver: self];
   /* Windows and their views can survive until queued AppKit events drain. */
   [_mainSplitView setDelegate: nil];
@@ -1400,11 +1401,14 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   switch ([[_project buildSystem] status])
     {
     case YCodeBuildStatusBuilding:
-      activity = @"Building";
+      activity = [[_project buildSystem] isPreparingDebugSession]
+                     ? @"Building for Debug"
+                     : @"Building";
       break;
     case YCodeBuildStatusRunning:
-      activity =
-          [[_project buildSystem] isDebugging] ? @"Debugging" : @"Running";
+      activity = [[_project buildSystem] isDebugging]
+                     ? [[[_project buildSystem] debugger] sessionDescription]
+                     : @"Running";
       break;
     case YCodeBuildStatusCleaning:
       activity = @"Cleaning";
@@ -2177,6 +2181,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
                                                 tag: [button tag]]];
   }
   [_toolbar validateVisibleItems];
+  NSString *activity = [debugger sessionDescription];
+  if (![_lastDebuggerActivity isEqual: activity])
+    {
+      ASSIGN (_lastDebuggerActivity, activity);
+      [self updateBuildStatus: nil];
+    }
 }
 
 - (void) debuggerDidChange: (NSNotification *)notification
@@ -2381,6 +2391,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) buildSystemDidStartRun: (id)buildSystem
 {
+  [self setBottomPanelVisible: YES];
   [self refreshTargetSelectors];
   [self updateDebuggerViews];
   [_ansiDecoders removeAllObjects];

@@ -23,6 +23,7 @@
   NSPanel *_preferencesPanel;
   YCodeCompilerSettings *_compilerSettingsPanel;
   NSWindow *_helpWindow;
+  NSWindow *_environmentWindow;
   NSMutableArray *_editorColorWells;
   NSPopUpButton *_preferencesGroup;
   NSView *_colorPreferencesView;
@@ -64,6 +65,8 @@
  * Initializes the class.
  */
 + (void) initialize;
++ (NSString *) developmentEnvironmentSummary;
+- (void) showDevelopmentEnvironment: (id)sender;
 
 /**
  * Initializes the controller.

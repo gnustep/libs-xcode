@@ -26,12 +26,15 @@
 #define YCODE_PROJECT_REPLACE_H
 #import <AppKit/AppKit.h>
 @class YCodeWindowController;
+@class YCodeEditorController;
 /** Preview literal project replacements and apply them as unsaved, undoable edits. */
 @interface YCodeProjectReplace
     : NSObject <NSTableViewDataSource, NSTableViewDelegate,
                 NSTextFieldDelegate>
 {
   YCodeWindowController *_owner;
+  YCodeEditorController *_renameEditor;
+  BOOL _semantic;
   NSPanel *_panel;
   NSTextField *_find;
   NSTextField *_replacement;
@@ -45,6 +48,16 @@
 
 - (id) initWithWindowController: (YCodeWindowController *)owner;
 - (void) show;
+- (void) showRenameError: (NSString *)error;
+- (BOOL) acceptsRenameNamed: (NSString *)name;
+- (void) showRenameForEditor: (YCodeEditorController *)editor;
+- (void) showWorkspaceEdit: (id)edit
+                snapshots: (NSDictionary *)snapshots
+                 versions: (NSDictionary *)versions;
++ (NSArray *) changesForWorkspaceEdit: (id)edit
+                           snapshots: (NSDictionary *)snapshots
+                            versions: (NSDictionary *)versions
+                               error: (NSString **)error;
 - (void) close;
 - (IBAction) preview: (id)sender;
 - (IBAction) apply: (id)sender;

@@ -78,7 +78,7 @@ The Debugger command field accepts GDB commands such as backtrace and print vari
 
 On GNUstep, Preferences and Help are in Info. On macOS, Preferences is in the application menu and Ycode Help is in Help. Preferences > Editor includes “Watch files for external changes”, enabled by default. Turning it off stops automatic folder updates and external-change detection for open files. Turning it back on refreshes open projects and checks their files immediately. The setting is saved for future sessions.
 
-Optional code intelligence: Preferences > Editor offers Automatic (clangd), Disabled, or Custom executable. Automatic finds clangd on PATH; Custom accepts an absolute executable path (press Return to apply). Opening a C-family project file starts the optional server in the background. The Edit menu offers Go to Definition, Go Back, Show Type and Documentation, Document Symbols, Find References, Complete Code, Live Diagnostics, and Restart Code Intelligence. Results are searchable; double-click a location or press Return in the filter to open it. Completion edits are undoable. Stale responses are discarded. Buildtool and common Make/GNUmake compiler invocations supply cached compiler settings; CMake exports its database. Build once (clean first for Make if needed). Existing project databases take priority. Other toolchains, including native xcodebuild and absolute compiler paths in Make, need a supplied compile_commands.json or compile_flags.txt. Ordinary editing, word completion, builds, and debugging work without clangd. Refactoring and snippet completion are not implemented.
+Optional code intelligence: Preferences > Editor offers Automatic (clangd), Disabled, or Custom executable. Automatic finds clangd on PATH; Custom accepts an absolute executable path (press Return to apply). Opening a C-family project file starts the optional server in the background. The Edit menu offers Go to Definition, Go Back, Show Type and Documentation, Document Symbols, Find References, Complete Code, Live Diagnostics, and Restart Code Intelligence. Results are searchable; double-click a location or press Return in the filter to open it. Completion edits are undoable. Stale responses are discarded. Buildtool and common Make/GNUmake compiler invocations supply cached compiler settings; CMake exports its database. Build once (clean first for Make if needed). Existing project databases take priority. Other toolchains, including native xcodebuild and absolute compiler paths in Make, need a supplied compile_commands.json or compile_flags.txt. Ordinary editing, word completion, builds, and debugging work without clangd. Edit > Rename Symbol… requests a semantic rename with a multi-file preview. Apply to Editors leaves changes unsaved and undoable; stale or overlapping edits are rejected. Completion also supports additional import edits and numeric snippet placeholders, selecting the first argument. Nested placeholders and snippet transformations are not supported. Edit > Code Intelligence Status… reports the compiler database, file/indexing state, and pending requests.
 
 Compiler settings: Project > Code Intelligence Settings… (Product on macOS) selects a database directory or compile_commands.json / compile_flags.txt and extra arguments, one per line without shell quoting. Blank selects automatic discovery; relative paths use the project directory. Preferences > Editor > Compiler defaults… supplies global defaults (absolute paths). Use global defaults controls project inheritance; uncheck it to replace both the path and flags. Settings are saved per user and project, do not alter builds, and apply through private database copies. Applying restarts code intelligence. The panel reports the selected source or settings errors; an empty definition reply does not by itself mean compiler settings are missing.
 
@@ -173,3 +173,36 @@ Project > Source Control (Product on macOS) opens the Git repository containing 
 Enter a message and choose Commit Staged Changes to commit all staged changes, regardless of selection. History lists the latest 50 commits. Git identity, hooks and signing still apply; errors appear in the output area. Cancel stops the active Git process; refresh afterward. Open conflicted files, edit their markers, save and stage the resolutions. Use Terminal for branch and remote operations. Interface files continue to open in Gorm or their associated application.
 
 In Source Control, select one or more tracked files and choose Revert to restore HEAD in both the index and working tree. Confirm the listed paths to discard staged and unstaged changes. Deleted files are restored; staged new files absent from HEAD are removed. The confirmation defaults to Cancel. This cannot be undone in the editor. Save or close unsaved editor tabs first, and deselect untracked files: Revert does not delete untracked files. A previous commit is required. Open text editors refresh after success.
+
+Debugger inspection and session state
+-------------------------------------
+The variables-pane selector offers Variables, Stack Frames, Threads, and Breakpoints.
+Double-click a frame or thread to select it. In Variables, enter an expression and
+choose Add Watch; select a watch and choose Remove to remove it. Values refresh at
+each stop. In Breakpoints, select a row, enter a condition and choose Set Condition;
+an empty condition clears it. Double-click the row to copy its current condition.
+Saved, Pending, Resolved and Disabled distinguish breakpoint states. Watches and
+conditions are remembered per project. GDB evaluates watch expressions in the
+selected frame; expressions can have side effects. These controls require the
+optional inspection backend API, provided by the bundled GDB backend.
+
+The project status distinguishes Building for Debug, Starting debugger, Debugger
+ready, Running under debugger, Stopped and Program exited. Run starts an ordinary
+application; Debug starts a debugger session. Debug opens the debug area and shows
+the source gutter immediately.
+
+Interface preview actions
+-------------------------
+Open in Gorm (Open in Xcode on macOS) launches the external interface editor.
+Return after saving to refresh changed archives, or choose Refresh Preview.
+Select a connection and choose Open Source to locate a matching custom-class
+source/header and its outlet/action name. Connection Check reports missing
+endpoints and names without instantiating application classes; it does not verify
+runtime methods. File's Owner and First Responder can be runtime endpoints.
+
+Development environment
+-----------------------
+Info > Development Environment… (Help on macOS) displays the running application
+path, tool configuration, and loaded runtime libraries. On Linux the report flags
+multiple loaded GNUstep Base libraries. This helps distinguish installed copies
+from local builds and diagnose an inconsistent GNUstep installation.

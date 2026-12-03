@@ -85,6 +85,35 @@ The included implementation is in [DebuggerBundles/GDB](DebuggerBundles/GDB).
 It has no dependency on the application's Objective-C classes or AppKit.
 The stable application facade is [YCodeDebugger.h](YCodeDebugger.h).
 
+## Optional inspection API
+
+Version 1 remains compatible. The informal `YCodeDebuggerInspection` category in
+`YCodeDebuggerBackend.h` declares optional inspection selectors. Implement all of
+`stackFrames`, `threads`, `breakpointDetails`, `watchExpressions`,
+`setWatchExpressions:`, `selectFrame:`, `selectThread:`, and
+`setCondition:forBreakpoint:` to enable these controls. `sessionDescription` is
+independently optional and supplies a human-readable session state.
+
+Return arrays of dictionaries: frames use `level`, `func`, `fullname` (or `file`),
+and `line`; threads use `id`, `name`, `state`, and a `frame` dictionary;
+breakpoints use `location`, `condition`, and `status`. Frame levels may be numeric
+strings. Watches are expression strings; expose evaluated values as a Watches
+group in the variable source. Notify the host after asynchronous replies, reject
+obsolete replies after resume or frame changes, and avoid persisting a condition
+rejected by the debugger. GDB stores conditions and watches under `.conditions`
+and `.watches` suffixes of the existing breakpoint defaults key.
+
+The optional transport callback `debuggerBackendInterruptInspection:` requests
+an interrupt of an outstanding inspection while the inferior is stopped. Check
+`respondsToSelector:` before using it. The facade forwards it to the optional
+`debuggerInterruptInspection:` delegate callback; the application interrupts the
+debugger task. This does not change the required version-1 protocol.
+
+GDB queues variable reads one at a time. Execution and frame controls cancel
+queued reads, interrupt outstanding inspection, and invalidate late replies.
+Cleanup waits until a later refresh so it does not precede the user command.
+Inspection resumes after the next stop, frame selection, or rejected command.
+
 ## Building and checking
 
 `make -C Applications/ycode` builds the bundle and embeds it in the app.

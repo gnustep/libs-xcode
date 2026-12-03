@@ -143,6 +143,8 @@ YCodeFileURLFromPath (NSString *path)
 
 - (void) dealloc
 {
+  [_environmentWindow close];
+  [_environmentWindow release];
   RELEASE (_fontChoices);
   RELEASE (_compilerSettingsPanel);
   RELEASE (_editorColorWells);
@@ -218,6 +220,9 @@ YCodeFileURLFromPath (NSString *path)
   [appMenu addItem: YCodeMenuItem (@"Preferences...",
                                   @selector (showPrefPanel:), @",", self)];
 #ifdef GNUSTEP
+  [appMenu addItem: YCodeMenuItem (@"Development Environment…",
+                                  @selector (showDevelopmentEnvironment:), @"",
+                                  self)];
   [appMenu addItem: YCodeMenuItem (@"Help", @selector (showHelp:), @"?", self)];
   menuItem = [[NSMenuItem alloc] initWithTitle: @"Info"
                                         action: NULL
@@ -328,6 +333,11 @@ YCodeFileURLFromPath (NSString *path)
                                    @selector (quickOpenFile:), @"O", self)];
   [editMenu
       addItem: YCodeMenuItem (@"Go Back", @selector (goBack:), @"", self)];
+  [editMenu addItem: YCodeMenuItem (@"Rename Symbol…",
+                                   @selector (renameSymbol:), @"", self)];
+  [editMenu addItem: YCodeMenuItem (@"Code Intelligence Status…",
+                                   @selector (showCodeIntelligenceStatus:),
+                                   @"", self)];
   [editMenu
       addItem: YCodeMenuItem (@"Restart Code Intelligence",
                              @selector (restartCodeIntelligence:), @"", self)];
@@ -460,6 +470,9 @@ YCodeFileURLFromPath (NSString *path)
       addItem: YCodeMenuItem (@"Quit", @selector (terminate:), @"q", NSApp)];
 #else
   helpMenu = [[NSMenu alloc] initWithTitle: @"Help"];
+  [helpMenu addItem: YCodeMenuItem (@"Development Environment…",
+                                   @selector (showDevelopmentEnvironment:),
+                                   @"", self)];
   [helpMenu addItem: YCodeMenuItem (@"Ycode Help", @selector (showHelp:), @"?",
                                    self)];
   menuItem = [[NSMenuItem alloc] initWithTitle: @"Help"
@@ -1140,6 +1153,16 @@ YCodeFileURLFromPath (NSString *path)
   [[self currentEditorController] goBack: sender];
 }
 
+- (void) renameSymbol: (id)sender
+{
+  [[self currentEditorController] renameSymbol: sender];
+}
+
+- (void) showCodeIntelligenceStatus: (id)sender
+{
+  [[self currentEditorController] showCodeIntelligenceStatus: sender];
+}
+
 - (IBAction) restartCodeIntelligence: (id)sender
 {
   [[self currentEditorController] restartCodeIntelligence: sender];
@@ -1215,6 +1238,8 @@ YCodeFileURLFromPath (NSString *path)
     return [[self currentProject] canCreateSettingsFile];
   if (action == @selector (showProjectCompilerSettings:))
     return [[self currentProject] projectPath] != nil;
+  if (action == @selector (showCodeIntelligenceStatus:))
+    return [self currentEditorController] != nil;
   if (action == @selector (quickOpenFile:))
     return [self currentProject] != nil;
   if (action == @selector (completeCode:))
@@ -1223,6 +1248,7 @@ YCodeFileURLFromPath (NSString *path)
       || action == @selector (showCodeInformation:)
       || action == @selector (showDocumentSymbols:)
       || action == @selector (findReferences:)
+      || action == @selector (renameSymbol:)
       || action == @selector (showCodeDiagnostics:))
     return [[self currentEditorController] canGoToDefinition];
   if (action == @selector (goBack:))
@@ -2145,6 +2171,86 @@ YCodeFileURLFromPath (NSString *path)
                                   : NSOnState];
   [self selectPreferenceGroup: nil];
   [_preferencesPanel makeKeyAndOrderFront: sender];
+}
+
++ (NSString *) developmentEnvironmentSummary
+{
+  NSMutableString *summary = [NSMutableString
+      stringWithFormat:
+          @"Application: %@\nExecutable: %@\nclangd: %@\nDebugger: %@\nPATH: %@\n",
+          [[NSBundle mainBundle] bundlePath],
+          [[NSBundle mainBundle] executablePath],
+          [YCodeLanguageServer executablePath] ?: @"Unavailable or disabled",
+          [[NSUserDefaults standardUserDefaults] stringForKey: @"DebuggerPath"]
+              ?: @"gdb (PATH)",
+          [[[NSProcessInfo processInfo] environment] objectForKey: @"PATH"]
+              ?: @""];
+#ifdef __linux__
+  NSString *maps = [NSString stringWithContentsOfFile: @"/proc/self/maps"
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL];
+  NSMutableSet *libraries = [NSMutableSet set], *base = [NSMutableSet set];
+  NSEnumerator *e =
+      [[maps componentsSeparatedByString: @"\n"] objectEnumerator];
+  NSString *line;
+  while ((line = [e nextObject]))
+    {
+      NSRange start = [line rangeOfString: @"/"];
+      if (start.location == NSNotFound)
+        continue;
+      NSString *path = [line substringFromIndex: start.location];
+      if ([path rangeOfString: @"libgnustep-"].location != NSNotFound ||
+          [path rangeOfString: @"libobjc.so"].location != NSNotFound ||
+          [path rangeOfString: @"libXCode.so"].location != NSNotFound)
+        [libraries addObject: path];
+      if ([[path lastPathComponent] hasPrefix: @"libgnustep-base.so."])
+        [base addObject: path];
+    }
+  [summary appendFormat: @"\nLoaded libraries:\n%@\n",
+                        [[[libraries allObjects]
+                            sortedArrayUsingSelector: @selector (compare:)]
+                            componentsJoinedByString: @"\n"]];
+  if ([base count] > 1)
+    [summary
+        appendString:
+            @"\nCONFLICT: Multiple GNUstep Base libraries are loaded. Rebuild GNUstep GUI and its backend against the same Base version, then rebuild Ycode.\n"];
+#else
+  [summary
+      appendFormat: @"\nFoundation: %@\nAppKit: %@\n",
+                   [[NSBundle bundleForClass: [NSObject class]] bundlePath],
+                   [[NSBundle bundleForClass: [NSView class]] bundlePath]];
+#endif
+  return summary;
+}
+
+- (void) showDevelopmentEnvironment: (id)sender
+{
+  if (!_environmentWindow)
+    {
+      _environmentWindow = [[NSWindow alloc]
+          initWithContentRect: NSMakeRect (160, 160, 760, 480)
+                    styleMask: NSTitledWindowMask | NSClosableWindowMask
+                              | NSResizableWindowMask
+                      backing: NSBackingStoreBuffered
+                        defer: NO];
+      [_environmentWindow setTitle: @"Development Environment"];
+      [_environmentWindow setReleasedWhenClosed: NO];
+      NSScrollView *scroll = [[[NSScrollView alloc]
+          initWithFrame: [[_environmentWindow contentView] bounds]]
+          autorelease];
+      [scroll setHasVerticalScroller: YES];
+      [scroll setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+      NSTextView *text =
+          [[[NSTextView alloc] initWithFrame: [scroll bounds]] autorelease];
+      [text setEditable: NO];
+      [text setFont: [NSFont userFixedPitchFontOfSize: 12]];
+      [text setAutoresizingMask: NSViewWidthSizable];
+      [scroll setDocumentView: text];
+      [_environmentWindow setContentView: scroll];
+    }
+  [(NSTextView *)[(NSScrollView *)[_environmentWindow contentView]
+      documentView] setString: [[self class] developmentEnvironmentSummary]];
+  [_environmentWindow makeKeyAndOrderFront: nil];
 }
 
 - (IBAction) showHelp: (id)sender

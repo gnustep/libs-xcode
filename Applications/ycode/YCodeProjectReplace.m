@@ -27,6 +27,7 @@
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
 #import "YCodeProject.h"
+#import "YCodeLanguageServer.h"
 
 @implementation YCodeProjectReplace
 - (id) initWithWindowController: (YCodeWindowController *)owner
@@ -164,6 +165,196 @@
   [super dealloc];
 }
 
+- (void) showRenameError: (NSString *)error
+{
+  [self invalidate: nil];
+  [_status setStringValue: error];
+}
+
+- (BOOL) acceptsRenameNamed: (NSString *)name
+{
+  return [[_replacement stringValue] isEqual: name] && [_panel isVisible];
+}
+
+- (void) showRenameForEditor: (YCodeEditorController *)editor
+{
+  _semantic = YES;
+  _renameEditor = editor;
+  [_panel setTitle: @"Rename Symbol"];
+  [_find setStringValue: [[editor currentDocument] fileName] ?: @""];
+  [_find setEditable: NO];
+  [_caseSensitive setHidden: YES];
+  [[_table tableColumnWithIdentifier: @"include"] setEditable: NO];
+  [_status
+      setStringValue:
+          @"Place the cursor on a symbol, enter its new name, then Preview. All files must be applied together."];
+  [_panel makeKeyAndOrderFront: nil];
+  [_panel makeFirstResponder: _replacement];
+}
+
++ (NSArray *) changesForWorkspaceEdit: (id)edit
+                           snapshots: (NSDictionary *)snapshots
+                            versions: (NSDictionary *)versions
+                               error: (NSString **)error
+{
+  if (error)
+    *error
+        = @"The rename contains unsupported, stale, or invalid edits. No changes were applied.";
+  if (![edit isKindOfClass: [NSDictionary class]])
+    return nil;
+  NSMutableDictionary *byURI = [NSMutableDictionary dictionary];
+  id changes = [edit objectForKey: @"changes"];
+  if (changes)
+    {
+      if (![changes isKindOfClass: [NSDictionary class]])
+        return nil;
+      [byURI addEntriesFromDictionary: changes];
+    }
+  id documentChanges = [edit objectForKey: @"documentChanges"];
+  if (documentChanges)
+    {
+      if (![documentChanges isKindOfClass: [NSArray class]] || changes)
+        return nil;
+      NSEnumerator *e = [documentChanges objectEnumerator];
+      id entry;
+      while ((entry = [e nextObject]))
+        {
+          if (![entry isKindOfClass: [NSDictionary class]] ||
+              [entry objectForKey: @"kind"])
+            return nil;
+          id document = [entry objectForKey: @"textDocument"];
+          if (![document isKindOfClass: [NSDictionary class]])
+            return nil;
+          id uri = [document objectForKey: @"uri"],
+             version = [document objectForKey: @"version"];
+          if (![uri isKindOfClass: [NSString class]] ||
+              [byURI objectForKey: uri])
+            return nil;
+          if (version && version != [NSNull null]
+              && ![version isEqual: [versions objectForKey: uri]])
+            return nil;
+          id edits = [entry objectForKey: @"edits"];
+          if (!edits)
+            return nil;
+          [byURI setObject: edits forKey: uri];
+        }
+    }
+  NSEnumerator *keys = [byURI keyEnumerator];
+  id key;
+  while ((key = [keys nextObject]))
+    if (![key isKindOfClass: [NSString class]])
+      return nil;
+  NSMutableArray *result = [NSMutableArray array];
+  NSEnumerator *uris = [[[byURI allKeys]
+      sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
+  id uri;
+  while ((uri = [uris nextObject]))
+    {
+      if (![uri isKindOfClass: [NSString class]])
+        return nil;
+      NSURL *url = [NSURL URLWithString: uri];
+      if (![url isFileURL])
+        return nil;
+      NSString *path = [url path],
+               *before = [snapshots objectForKey: [url path]];
+      id edits = [byURI objectForKey: uri];
+      if (![before isKindOfClass: [NSString class]]
+          || ![edits isKindOfClass: [NSArray class]])
+        return nil;
+      NSMutableArray *ranges = [NSMutableArray array];
+      NSEnumerator *e = [edits objectEnumerator];
+      id entry;
+      while ((entry = [e nextObject]))
+        {
+          if (![entry isKindOfClass: [NSDictionary class]])
+            return nil;
+          id range = [entry objectForKey: @"range"],
+             text = [entry objectForKey: @"newText"];
+          if (![range isKindOfClass: [NSDictionary class]]
+              || ![text isKindOfClass: [NSString class]])
+            return nil;
+          NSUInteger start = [YCodeLanguageServer
+              offsetForPosition: [range objectForKey: @"start"]
+                         inText: before];
+          NSUInteger end = [YCodeLanguageServer
+              offsetForPosition: [range objectForKey: @"end"]
+                         inText: before];
+          if (start == NSNotFound || end == NSNotFound || end < start
+              || ![[YCodeLanguageServer positionForOffset: start inText: before]
+                  isEqual: [range objectForKey: @"start"]]
+              || ![[YCodeLanguageServer positionForOffset: end inText: before]
+                  isEqual: [range objectForKey: @"end"]])
+            return nil;
+          [ranges addObject: [NSDictionary
+                                dictionaryWithObjectsAndKeys:
+                                    [NSNumber numberWithUnsignedInteger: start],
+                                    @"start",
+                                    [NSNumber numberWithUnsignedInteger: end],
+                                    @"end", text, @"text", nil]];
+        }
+      NSSortDescriptor *sort =
+          [[[NSSortDescriptor alloc] initWithKey: @"start"
+                                       ascending: NO] autorelease];
+      [ranges sortUsingDescriptors: [NSArray arrayWithObject: sort]];
+      NSMutableString *after = [NSMutableString stringWithString: before];
+      NSUInteger boundary = [before length] + 1;
+      e = [ranges objectEnumerator];
+      NSDictionary *range;
+      while ((range = [e nextObject]))
+        {
+          NSUInteger start =
+              [[range objectForKey: @"start"] unsignedIntegerValue];
+          NSUInteger end = [[range objectForKey: @"end"] unsignedIntegerValue];
+          if (end > boundary || start == boundary)
+            return nil;
+          [after replaceCharactersInRange: NSMakeRange (start, end - start)
+                               withString: [range objectForKey: @"text"]];
+          boundary = start;
+        }
+      if (![after isEqual: before])
+        [result
+            addObject: [NSMutableDictionary
+                          dictionaryWithObjectsAndKeys:
+                              path, @"path", before, @"before", after,
+                              @"after",
+                              [NSNumber
+                                  numberWithUnsignedInteger: [ranges count]],
+                              @"count", [NSNumber numberWithBool: YES],
+                              @"include", nil]];
+    }
+  if (error)
+    *error = nil;
+  return result;
+}
+
+- (void) showWorkspaceEdit: (id)edit
+                snapshots: (NSDictionary *)snapshots
+                 versions: (NSDictionary *)versions
+{
+  NSString *error = nil;
+  NSArray *changes = [[self class] changesForWorkspaceEdit: edit
+                                                 snapshots: snapshots
+                                                  versions: versions
+                                                     error: &error];
+  [self invalidate: nil];
+  if (!changes)
+    {
+      [_status setStringValue: error];
+      return;
+    }
+  [_changes addObjectsFromArray: changes];
+  [_table reloadData];
+  [_apply setEnabled: [_changes count] > 0];
+  [_status
+      setStringValue:
+          [_changes count]
+              ? @"Review the rename, then Apply to Editors. Changes stay unsaved and undoable per file."
+              : @"The server returned no rename changes."];
+  if ([_changes count])
+    [_table selectRowIndexes: [NSIndexSet indexSetWithIndex: 0]
+        byExtendingSelection: NO];
+}
+
 - (void) show
 {
   [_panel makeKeyAndOrderFront: nil];
@@ -211,6 +402,34 @@
 - (IBAction) preview: (id)sender
 {
   [self invalidate: nil];
+  if (_semantic)
+    {
+      NSString *name = [_replacement stringValue];
+      if (![name length])
+        {
+          [_status setStringValue: @"Enter the new symbol name."];
+          return;
+        }
+      NSMutableDictionary *snapshots = [NSMutableDictionary dictionary];
+      NSMutableSet *paths =
+          [NSMutableSet setWithArray: [_owner projectSearchPaths]];
+      NSEnumerator *documents =
+          [[_renameEditor openDocuments] objectEnumerator];
+      YCodeEditorDocument *document;
+      while ((document = [documents nextObject]))
+        [paths addObject: [document filePath]];
+      NSEnumerator *e = [paths objectEnumerator];
+      NSString *path;
+      while ((path = [e nextObject]))
+        {
+          NSString *text = [self textAtPath: path];
+          if (text)
+            [snapshots setObject: [[text copy] autorelease] forKey: path];
+        }
+      [_status setStringValue: @"Requesting semantic rename…"];
+      [_renameEditor requestSemanticRename: name snapshots: snapshots];
+      return;
+    }
   NSString *needle = [_find stringValue];
   if (![needle length])
     {
@@ -321,7 +540,8 @@
                             withString: [change objectForKey: @"after"]];
           [view setSelectedRange: NSMakeRange (0, 0)];
           [view didChangeText];
-          [undo setActionName: @"Replace in Project"];
+          [undo setActionName: _semantic ? @"Rename Symbol"
+                                        : @"Replace in Project"];
           count++;
         }
       [undo endUndoGrouping];
@@ -364,7 +584,7 @@
     forTableColumn: (NSTableColumn *)column
                row: (NSInteger)row
 {
-  if ([[column identifier] isEqual: @"include"])
+  if (!_semantic && [[column identifier] isEqual: @"include"])
     [[_changes objectAtIndex: row] setObject: value forKey: @"include"];
 }
 

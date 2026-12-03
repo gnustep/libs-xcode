@@ -33,17 +33,29 @@
   NSMutableArray *_groups;
   NSMutableDictionary *_requests;
   NSMutableArray *_objects;
+  NSMutableArray *_queuedRequests;
+  NSString *_activeRequest;
+  BOOL _suspended;
+  BOOL _processingRecord;
   NSUInteger _token;
   NSUInteger _generation;
   BOOL _enabled;
   BOOL _stopped;
   NSString *_file;
+  NSArray *_frameKey;
+  NSArray *_watchExpressions;
 }
 
 - (id) initWithDebugger: (YCodeGDBDebugger *)debugger;
 - (NSArray *) groups;
 - (void) setEnabled: (BOOL)enabled;
 - (void) reset;
+/** Cancel queued reads before a user command; ignore late results. */
+- (void) cancelPendingReads;
+/** Resume inspection after a stopped-frame command completes. */
+- (void) resumeReads;
+- (NSArray *) watchExpressions;
+- (void) setWatchExpressions: (NSArray *)expressions;
 - (BOOL) handleRecord: (NSDictionary *)record;
 - (void) loadChildren: (NSMutableDictionary *)node;
 @end

@@ -158,6 +158,7 @@ typedef enum
 - (BOOL) debug;
 - (YCodeDebugger *) debugger;
 - (BOOL) isDebugging;
+- (BOOL) isPreparingDebugSession;
 - (BOOL) test;
 - (BOOL) archive;
 - (void) stop;

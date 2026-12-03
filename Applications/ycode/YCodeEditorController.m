@@ -24,6 +24,8 @@
 
 #import "YCodePreferences.h"
 #import "YCodeEditorController.h"
+#import "YCodeProjectReplace.h"
+#import "YCodeWindowController.h"
 #import "YCodeCompilerSettings.h"
 #import "YCodeBuildSystem.h"
 #import "YCodeEditorDocument.h"
@@ -443,6 +445,8 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
 
 - (void) dealloc
 {
+  [_renamePreview close];
+  RELEASE (_renamePreview);
   if ([_tabView delegate] == self)
     [_tabView setDelegate: nil];
   [NSObject cancelPreviousPerformRequestsWithTarget: self];
@@ -967,8 +971,21 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
 
 - (void) requestCodeMethod: (NSString *)method
 {
+  [self requestCodeMethod: method extraContext: nil];
+}
+
+- (void) requestCodeMethod: (NSString *)method extraContext: (NSDictionary *)extra
+{
   if (![self ensureLanguageServer])
     {
+      if ([method isEqual: @"textDocument/rename"])
+        {
+          [_renamePreview
+              showRenameError:
+                  [_compilerConfiguration objectForKey: @"error"]
+                      ?: @"clangd is unavailable. Check Code Intelligence Status or restart the server."];
+          return;
+        }
       if ([_compilerConfiguration objectForKey: @"error"])
         NSRunAlertPanel (@"Code Intelligence Settings", @"%@", @"OK", nil, nil,
                          [_compilerConfiguration objectForKey: @"error"]);
@@ -984,10 +1001,16 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
           @"offset", [[[_currentDocument content] copy] autorelease], @"text",
           [NSNumber numberWithUnsignedInteger: ++_definitionRequest],
           @"request", nil];
+  NSMutableDictionary *requestContext =
+      [NSMutableDictionary dictionaryWithDictionary: context];
+  if (extra)
+    [requestContext addEntriesFromDictionary: extra];
+  [requestContext setObject: [_languageServer documentVersions]
+                     forKey: @"versions"];
   [_languageServer requestMethod: method
                             path: [_currentDocument filePath]
                           offset: [_currentDocument selectedRange].location
-                         context: context];
+                         context: requestContext];
 }
 
 - (IBAction) goToDefinition: (id)sender
@@ -1008,6 +1031,56 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
 - (void) findReferences: (id)sender
 {
   [self requestCodeMethod: @"textDocument/references"];
+}
+
+- (void) renameSymbol: (id)sender
+{
+  if (![self canGoToDefinition])
+    return;
+  if (!_renamePreview)
+    {
+      NSArray *windows = [_project windowControllers];
+      if (![windows count])
+        return;
+      _renamePreview = [[YCodeProjectReplace alloc]
+          initWithWindowController: [windows objectAtIndex: 0]];
+    }
+  [_renamePreview showRenameForEditor: self];
+}
+
+- (void) requestSemanticRename: (NSString *)name
+                    snapshots: (NSDictionary *)snapshots
+{
+  [self requestCodeMethod: @"textDocument/rename"
+             extraContext: [NSDictionary
+                              dictionaryWithObjectsAndKeys: name, @"newName",
+                                                           snapshots,
+                                                           @"snapshots", nil]];
+}
+
+- (void) showCodeIntelligenceStatus: (id)sender
+{
+  [self ensureLanguageServer];
+  NSString *detail = [NSString
+      stringWithFormat:
+          @"%@\nExecutable: %@\nCompilation database: %@\n%@\nExtra flags: %@",
+          [_languageServer
+              statusDescriptionForPath: [_currentDocument filePath]]
+              ?: @"Code intelligence is unavailable for this file.",
+          [YCodeLanguageServer executablePath] ?: @"Not found or disabled",
+          [_compilerConfiguration objectForKey: @"directory"]
+              ?: @"Automatic / fallback flags",
+          [_compilerConfiguration objectForKey: @"error"] ?: @"",
+          [[_compilerConfiguration objectForKey: @"flags"]
+              componentsJoinedByString: @" "]
+              ?: @""];
+  [[self codeBrowser]
+      showItems: [NSArray
+                    arrayWithObject: [NSDictionary
+                                        dictionaryWithObjectsAndKeys:
+                                            @"Code Intelligence Status",
+                                            @"title", detail, @"detail", nil]]
+          title: @"Code Intelligence Status"];
 }
 
 - (void) completeCode: (id)sender
@@ -1032,12 +1105,33 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
              [[context objectForKey: @"offset"] unsignedIntegerValue]
       || ![[_currentDocument content] isEqual: [context objectForKey: @"text"]])
     return;
+  if ([[context objectForKey: @"method"] isEqual: @"textDocument/rename"])
+    {
+      if (![_renamePreview
+              acceptsRenameNamed: [context objectForKey: @"newName"]])
+        return;
+      if (error)
+        {
+          [_renamePreview showRenameError: error];
+          return;
+        }
+    }
   if (error)
     {
       NSRunAlertPanel (@"Code Intelligence", @"%@", @"OK", nil, nil, error);
       return;
     }
   NSString *method = [context objectForKey: @"method"];
+  if ([method isEqual: @"textDocument/rename"])
+    {
+      if (![_renamePreview
+              acceptsRenameNamed: [context objectForKey: @"newName"]])
+        return;
+      [_renamePreview showWorkspaceEdit: result
+                              snapshots: [context objectForKey: @"snapshots"]
+                               versions: [context objectForKey: @"versions"]];
+      return;
+    }
   if (method && ![method isEqual: @"textDocument/definition"])
     {
       [self showSemanticResult: result context: context];
@@ -1273,10 +1367,17 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
       NSDictionary *candidate;
       while ((candidate = [enumerator nextObject]))
         {
-          if (![candidate isKindOfClass: [NSDictionary class]] ||
-              [[candidate objectForKey: @"insertTextFormat"] integerValue] == 2
-              || [[candidate objectForKey: @"additionalTextEdits"] count])
+          if (![candidate isKindOfClass: [NSDictionary class]])
             continue;
+          if ([[candidate objectForKey: @"insertTextFormat"] integerValue] == 2)
+            {
+              id edit = [candidate objectForKey: @"textEdit"];
+              NSString *snippet = [edit isKindOfClass: [NSDictionary class]]
+                                      ? [edit objectForKey: @"newText"]
+                                      : [candidate objectForKey: @"insertText"];
+              if (![YCodeLanguageServer textForSnippet: snippet selection: NULL])
+                continue;
+            }
           NSString *label = [candidate objectForKey: @"label"];
           if (![label isKindOfClass: [NSString class]])
             continue;
@@ -1336,14 +1437,84 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
         }
       if (![text isKindOfClass: [NSString class]])
         return;
+      NSRange selection = NSMakeRange ([text length], 0);
+      if ([[completion objectForKey: @"insertTextFormat"] integerValue] == 2)
+        {
+          text = [YCodeLanguageServer textForSnippet: text
+                                           selection: &selection];
+          if (!text)
+            return;
+        }
+      selection.location += replacement.location;
+      id additional = [completion objectForKey: @"additionalTextEdits"];
+      if (additional && ![additional isKindOfClass: [NSArray class]])
+        return;
+      if ([additional count])
+        {
+          NSString *path = [_currentDocument filePath];
+          NSMutableArray *edits = [NSMutableArray arrayWithArray: additional];
+          [edits
+              addObject: [NSDictionary
+                            dictionaryWithObjectsAndKeys:
+                                text, @"newText",
+                                [NSDictionary
+                                    dictionaryWithObjectsAndKeys:
+                                        [YCodeLanguageServer
+                                            positionForOffset: replacement
+                                                                  .location
+                                                       inText: [view string]],
+                                        @"start",
+                                        [YCodeLanguageServer
+                                            positionForOffset: NSMaxRange (
+                                                                  replacement)
+                                                       inText: [view string]],
+                                        @"end", nil],
+                                @"range", nil]];
+          NSArray *changes = [YCodeProjectReplace
+              changesForWorkspaceEdit:
+                  [NSDictionary
+                      dictionaryWithObject:
+                          [NSDictionary
+                              dictionaryWithObject: edits
+                                            forKey: [[NSURL
+                                                       fileURLWithPath: path]
+                                                       absoluteString]]
+                                    forKey: @"changes"]
+                            snapshots: [NSDictionary
+                                          dictionaryWithObject: [view string]
+                                                        forKey: path]
+                             versions: nil
+                                error: NULL];
+          if ([changes count] != 1)
+            return;
+          NSEnumerator *e = [additional objectEnumerator];
+          NSDictionary *change;
+          NSInteger delta = 0;
+          while ((change = [e nextObject]))
+            {
+              NSDictionary *range = [change objectForKey: @"range"];
+              NSUInteger start = [YCodeLanguageServer
+                  offsetForPosition: [range objectForKey: @"start"]
+                             inText: [view string]];
+              NSUInteger end = [YCodeLanguageServer
+                  offsetForPosition: [range objectForKey: @"end"]
+                             inText: [view string]];
+              if (start < replacement.location)
+                delta += (NSInteger)[[change objectForKey: @"newText"] length]
+                         - (NSInteger)(end - start);
+            }
+          selection.location
+              = (NSUInteger)((NSInteger)selection.location + delta);
+          text = [[changes objectAtIndex: 0] objectForKey: @"after"];
+          replacement = NSMakeRange (0, [[view string] length]);
+        }
       [_codeBrowser close];
       if ([view shouldChangeTextInRange: replacement replacementString: text])
         {
           [[view textStorage] replaceCharactersInRange: replacement
                                             withString: text];
           [view didChangeText];
-          [view setSelectedRange: NSMakeRange (
-                                     replacement.location + [text length], 0)];
+          [view setSelectedRange: selection];
         }
       [[view window] makeKeyAndOrderFront: nil];
       [[view window] makeFirstResponder: view];

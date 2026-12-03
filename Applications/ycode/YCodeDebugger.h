@@ -36,6 +36,7 @@ extern NSString *const YCodeDebuggerDidChangeNotification;
              line: (NSUInteger)line;
 @end
 @interface NSObject (YCodeDebuggerDelegateOptional)
+- (void) debuggerInterruptInspection: (YCodeDebugger *)debugger;
 - (void) debugger: (YCodeDebugger *)debugger targetOutput: (NSString *)output;
 @end
 
@@ -72,5 +73,7 @@ extern NSString *const YCodeDebuggerDidChangeNotification;
 - (void) consoleCommand: (NSString *)command;
 - (void) toggleBreakpointAtFile: (NSString *)file line: (NSUInteger)line;
 - (BOOL) canSetBreakpointAtFile: (NSString *)file;
+- (BOOL) supportsInspection;
+- (NSString *) sessionDescription;
 @end
 #endif

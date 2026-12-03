@@ -218,8 +218,9 @@ Optional clangd integration supports **Edit > Go to Definition**, **Go Back**,
 **Complete Code**, and **Live Diagnostics** for C, C++, Objective-C, and
 Objective-C++. Results appear in a searchable, modeless panel. Select a location
 and press Return in the filter or double-click a row to open it. Completion
-applies an undoable text edit; snippets and completions requiring additional
-edits are omitted. Empty semantic results fall back to word completion.
+applies an undoable edit, including additional import/include edits. Numeric
+snippet placeholders and defaults are expanded with the first argument selected;
+unsupported snippet transformations and nested placeholders are omitted. Empty semantic results fall back to word completion.
 Diagnostics underline errors and warnings without changing file contents.
 
 In **Preferences > Editor**, choose **Automatic (clangd)**, **Disabled**, or
@@ -245,7 +246,21 @@ These existing files are never overwritten by the capture helper.
 For other toolchains, supply `compile_commands.json` or `compile_flags.txt` with
 real compiler flags. Native xcodebuild requires an externally supplied database.
 Semantic accuracy depends on those flags and clangd's support for the toolchain.
-Refactoring and snippet completion are not implemented.
+Semantic rename is available through **Edit > Rename Symbol…**; other semantic
+refactorings are not implemented.
+
+**Edit > Rename Symbol…** renames the symbol at the current cursor through clangd.
+Enter a new name and choose **Preview** to review all changed files, then
+**Apply to Editors**. Rename changes stay unsaved, with undo available in each
+file. All returned files are included together; overlapping edits, unsupported
+file operations, unknown files, stale document versions, and changes made after
+preview are rejected. Save the files when ready. clangd must have accurate
+compiler settings and an index for project-wide references.
+
+**Edit > Code Intelligence Status…** reports the clangd executable, current file
+state, active indexing progress, outstanding requests, and compilation database.
+Reopen it to refresh the report. This action is available even when clangd is
+missing or disabled.
 
 **Project > Code Intelligence Settings…** (**Product** on macOS) selects a
 compilation database directory or a `compile_commands.json` / `compile_flags.txt`
@@ -512,10 +527,61 @@ and clear on resume. Debug symbols are required; unavailable values are reported
 in the outline. The variables icon at the right of the debugger toolbar shows or hides the left pane. Its visibility
 and divider proportion are saved in user defaults and restored next time.
 
+The selector at the top of the variables pane switches between **Variables**,
+**Stack Frames**, **Threads**, and **Breakpoints**. Double-click a frame or thread
+to select it and update source navigation and variables. Stack results are limited
+to 200 frames. Results from an earlier stop are discarded after resuming.
+
+In **Variables**, enter an expression and choose **Add Watch**. Select a watched
+expression and choose **Remove** to remove it. Watches use the selected stopped
+frame and support the same child expansion as locals. Names are retained while
+running; values are unavailable until the next stop. Expressions are evaluated
+by GDB and may have the usual debugger-expression side effects.
+
+In **Breakpoints**, select a row, enter a condition, and choose **Set Condition**.
+An empty condition clears it; double-click a row to copy its current condition
+into the field. Conditions are saved only after GDB accepts them, or immediately
+when configuring a breakpoint before launch. The status column distinguishes
+Saved, Pending, Resolved, and Disabled. Watch expressions and conditions are
+remembered per project. Additional inspection controls require a backend that
+implements the optional inspection API; the bundled GDB backend does.
+
+The toolbar status distinguishes **Building for Debug**, **Starting debugger**,
+**Debugger ready**, **Running under debugger**, **Stopped**, and **Program exited**.
+The debug area opens when a session starts, and the gutter appears before GDB
+becomes ready. **Run** remains a separate, non-debugger operation.
+
 The field in the Debugger tab accepts GDB commands such as `print variable`,
 `backtrace`, `break main`, `disable 1`, and `enable 1`. Press Return to send a
 command. **Project > Stop** ends the debugger session; an inferior's normal exit
 leaves GDB available for another Go. A failed build never launches the debugger.
+
+## Interface editing and environment diagnostics
+
+Gorm/XIB/NIB previews provide **Open in Gorm** (**Open in Xcode** on native macOS),
+**Refresh Preview**, and **Open Source**. Save changes in the external interface
+editor and return to Ycode to reload a changed archive, or refresh explicitly.
+Select a connection and use Open Source to find the project's source/header with
+the corresponding custom class name and locate its outlet or action. This is
+class-name-based navigation, not semantic resolution of arbitrary class layouts.
+
+The **Connection Check** column reports missing source/destination objects and
+missing outlet/action names. First Responder and File's Owner remain valid
+runtime endpoints. These structural checks do not instantiate application
+classes, connect outlets, or claim that a runtime selector exists.
+
+**Info > Development Environment…** (**Help** on macOS) reports the running
+application and executable paths, clangd/GDB configuration, and loaded runtime
+libraries. On Linux it detects multiple loaded GNUstep Base libraries and explains
+how to resolve that installation mismatch. The report is selectable for copying.
+
+The focused integration suite exercises debugger-pane actions, startup visibility,
+watch/condition persistence, stale replies, semantic rename and undo, completion
+imports/snippets, and interface preview refresh:
+
+```sh
+make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-ide-workflows
+```
 
 ## Source control
 

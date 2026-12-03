@@ -24,6 +24,8 @@
 
 #import "YCodeEditorDocument.h"
 #import "YCodeEditorController.h"
+#import "YCodeProject.h"
+#import "YCodeWindowController.h"
 #import "YCodePreferences.h"
 #ifdef GNUSTEP
 #import <GNUstepGUI/GSGormLoading.h>
@@ -683,7 +685,8 @@ YCConnectionObjectName (id object, NSDictionary *names)
 }
 
 static NSDictionary *
-YCConnectionRow (id connection, NSDictionary *names)
+YCConnectionRow (id connection, NSDictionary *names,
+                 NSDictionary *namedObjects)
 {
   NSString *kind = NSStringFromClass ([connection class]);
   id source = nil, destination = nil;
@@ -715,8 +718,38 @@ YCConnectionRow (id connection, NSDictionary *names)
     kind = @"Outlet";
   else if ([kind rangeOfString: @"Binding"].location != NSNotFound)
     kind = @"Binding";
+  id sourceObject = [source isKindOfClass: [NSString class]]
+                        ? [namedObjects objectForKey: source]
+                        : source;
+  id destinationObject = [destination isKindOfClass: [NSString class]]
+                             ? [namedObjects objectForKey: destination]
+                             : destination;
+  NSString *sourceClass =
+      [sourceObject respondsToSelector: @selector (className)]
+          ? [sourceObject className]
+          : nil;
+  NSString *destinationClass =
+      [destinationObject respondsToSelector: @selector (className)]
+          ? [destinationObject className]
+          : nil;
+  NSString *diagnostic = !source ? @"Missing source"
+                         : ![label length]
+                             ? @"Missing outlet/action name"
+                             : (!destination && ![kind isEqual: @"Action"]
+                                    ? @"Missing destination"
+                                    : @"Endpoints present");
+  if ([source isKindOfClass: [NSString class]] && !sourceObject
+      && ![source isEqual: @"NSOwner"] && ![source isEqual: @"NSFirst"])
+    diagnostic = @"Source object not found";
+  else if ([destination isKindOfClass: [NSString class]] && !destinationObject
+           && ![destination isEqual: @"NSOwner"]
+           && ![destination isEqual: @"NSFirst"])
+    diagnostic = @"Destination object not found";
   return [NSDictionary
-      dictionaryWithObjectsAndKeys: kind, @"type",
+      dictionaryWithObjectsAndKeys: sourceClass ?: @"", @"sourceClass",
+                                   destinationClass ?: @"",
+                                   @"destinationClass", diagnostic,
+                                   @"diagnostic", kind, @"type",
                                    YCConnectionObjectName (source, names),
                                    @"source", label ? label : @"", @"label",
                                    destination == nil &&
@@ -803,7 +836,7 @@ YCConnectionRow (id connection, NSDictionary *names)
       [_objectScrollView setAutoresizingMask: NSViewHeightSizable];
       [_editorView addSubview: _objectScrollView];
       _scrollView =
-          [[NSScrollView alloc] initWithFrame: NSMakeRect (141, 170, 459, 230)];
+          [[NSScrollView alloc] initWithFrame: NSMakeRect (141, 170, 459, 200)];
       [_editorView addSubview: _scrollView];
       [_scrollView setHasVerticalScroller: YES];
       [_scrollView setHasHorizontalScroller: NO];
@@ -811,6 +844,32 @@ YCConnectionRow (id connection, NSDictionary *names)
       [_scrollView setBackgroundColor: YCModelBackground (NO)];
       [_scrollView
           setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+      NSArray *actions =
+          [NSArray arrayWithObjects: @"Open in Gorm", @"Refresh Preview",
+                                    @"Open Source", nil];
+      NSUInteger actionIndex;
+      for (actionIndex = 0; actionIndex < [actions count]; actionIndex++)
+        {
+          NSButton *button = [[NSButton alloc]
+              initWithFrame: NSMakeRect (145 + actionIndex * 150, 372, 146,
+                                        26)];
+#ifndef GNUSTEP
+          [button setTitle: actionIndex == 0
+                               ? @"Open in Xcode"
+                               : [actions objectAtIndex: actionIndex]];
+#else
+          [button setTitle: [actions objectAtIndex: actionIndex]];
+#endif
+          [button setAutoresizingMask: NSViewMinYMargin];
+          [button setTarget: self];
+          [button setAction: actionIndex == 0 ? @selector
+                                (openInInterfaceEditor:)
+                            : actionIndex == 1 ? @selector (refreshPreview:)
+                                               : @selector
+                                (openConnectionSource:)];
+          [_editorView addSubview: button];
+          [button release];
+        }
       _connectionHeading =
           [[NSTextField alloc] initWithFrame: NSMakeRect (149, 144, 443, 22)];
       [_connectionHeading setEditable: NO];
@@ -828,11 +887,12 @@ YCConnectionRow (id connection, NSDictionary *names)
       [inspector setAutoresizingMask: NSViewWidthSizable];
       _connectionTable =
           [[NSTableView alloc] initWithFrame: [inspector bounds]];
-      NSArray *keys = [NSArray
-          arrayWithObjects: @"type", @"source", @"label", @"destination", nil];
+      NSArray *keys =
+          [NSArray arrayWithObjects: @"type", @"source", @"label",
+                                    @"destination", @"diagnostic", nil];
       NSArray *titles =
           [NSArray arrayWithObjects: @"Type", @"Source", @"Outlet / Action",
-                                    @"Destination", nil];
+                                    @"Destination", @"Connection Check", nil];
       NSUInteger index;
       for (index = 0; index < [keys count]; index++)
         {
@@ -877,6 +937,7 @@ YCConnectionRow (id connection, NSDictionary *names)
 
 - (void) dealloc
 {
+  [NSObject cancelPreviousPerformRequestsWithTarget: self];
   [[NSNotificationCenter defaultCenter] removeObserver: self];
   [(YCModelEditorView *)_editorView setOverlayOwner: nil];
   [self hideConnectionLine];
@@ -992,7 +1053,16 @@ YCConnectionRow (id connection, NSDictionary *names)
   if ([name isEqual: NSApplicationDidResignActiveNotification])
     _applicationInactive = YES;
   else if ([name isEqual: NSApplicationDidBecomeActiveNotification])
-    _applicationInactive = NO;
+    {
+      _applicationInactive = NO;
+      [NSObject cancelPreviousPerformRequestsWithTarget: self
+                                               selector: @selector
+                                               (refreshChangedPreview)
+                                                 object: nil];
+      [self performSelector: @selector (refreshChangedPreview)
+                 withObject: nil
+                 afterDelay: 0];
+    }
   if ([object isKindOfClass: [NSView class]] && object != _editorView
       && ![object isDescendantOf: _editorView])
     return;
@@ -1257,6 +1327,84 @@ YCConnectionRow (id connection, NSDictionary *names)
             visited: visited];
 }
 
+- (void) openInInterfaceEditor: (id)sender
+{
+#ifdef GNUSTEP
+  BOOL opened = [[NSWorkspace sharedWorkspace] openFile: _filePath
+                                        withApplication: @"Gorm"];
+#else
+  BOOL opened = [[NSWorkspace sharedWorkspace] openFile: _filePath
+                                        withApplication: @"Xcode"];
+#endif
+  if (!opened)
+    NSRunAlertPanel (
+        @"Interface Editor",
+        @"The interface editor could not open %@. Check that it is installed.",
+        @"OK", nil, nil, [_filePath lastPathComponent]);
+}
+
+- (void) refreshPreview: (id)sender
+{
+  [self loadFromFile];
+}
+
+- (void) openConnectionSource: (id)sender
+{
+  NSInteger row = [_connectionTable selectedRow];
+  if (row < 0 || (NSUInteger)row >= [_connections count])
+    return;
+  NSDictionary *connection = [_connections objectAtIndex: row];
+  NSString *className = [connection
+      objectForKey: [[connection objectForKey: @"type"] isEqual: @"Action"]
+                       ? @"destinationClass"
+                       : @"sourceClass"];
+  NSArray *windows = [[_editorController project] windowControllers];
+  NSArray *paths =
+      [windows count] ? [[windows objectAtIndex: 0] projectSearchPaths] : nil;
+  NSEnumerator *e = [paths objectEnumerator];
+  NSString *path;
+  while ((path = [e nextObject]))
+    if ([className length] &&
+        [[[path lastPathComponent] stringByDeletingPathExtension]
+            isEqual: className]
+        && [[NSArray arrayWithObjects: @"m", @"mm", @"h", nil]
+            containsObject: [[path pathExtension] lowercaseString]])
+      {
+        [_editorController openFile: path];
+        YCodeEditorDocument *document = [_editorController currentDocument];
+        NSString *label = [connection objectForKey: @"label"];
+        NSString *name =
+            [[label componentsSeparatedByString: @":"] objectAtIndex: 0];
+        NSRange range = [[document content] rangeOfString: name];
+        if ([name length] && range.location != NSNotFound)
+          [document setSelectedRange: range];
+        return;
+      }
+  NSRunAlertPanel (
+      @"Connection Source",
+      @"No source file matching the connection's custom class was found in this project. File's Owner and First Responder may be resolved at runtime.",
+      @"OK", nil, nil);
+}
+
+- (void) refreshChangedPreview
+{
+  NSString *path = _filePath;
+  BOOL directory = NO;
+  [[NSFileManager defaultManager] fileExistsAtPath: path
+                                       isDirectory: &directory];
+  if (directory)
+    path = [path
+        stringByAppendingPathComponent: [[[path pathExtension] lowercaseString]
+                                           isEqual: @"gorm"]
+                                           ? @"objects.gorm"
+                                           : @"keyedobjects.nib"];
+  NSDate *modified = [[[NSFileManager defaultManager]
+      attributesOfItemAtPath: path
+                       error: NULL] fileModificationDate];
+  if (modified && ![modified isEqual: _lastModified])
+    [self loadFromFile];
+}
+
 - (BOOL) loadFromFile
 {
   BOOL directory = NO;
@@ -1268,6 +1416,7 @@ YCConnectionRow (id connection, NSDictionary *names)
   NSMutableDictionary *connectionNames = [NSMutableDictionary dictionary];
   NSMutableDictionary *endpointAliases = [NSMutableDictionary dictionary];
   NSMutableArray *connections = [NSMutableArray array];
+  NSMutableDictionary *namedObjects = [NSMutableDictionary dictionary];
   NSMutableArray *rows = [NSMutableArray array];
   NSString *problem = nil;
   YCModelCanvas *canvas;
@@ -1321,6 +1470,7 @@ YCConnectionRow (id connection, NSDictionary *names)
                         format: @"Not a Gorm model archive."];
           [connections addObjectsFromArray: [container connections]];
           NSDictionary *names = [container nameTable];
+          [namedObjects addEntriesFromDictionary: names];
           NSEnumerator *keys = [[[names allKeys]
               sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
           NSString *key;
@@ -1420,7 +1570,8 @@ YCConnectionRow (id connection, NSDictionary *names)
       NSEnumerator *connectionEnumerator = [connections objectEnumerator];
       id connection;
       while ((connection = [connectionEnumerator nextObject]))
-        [rows addObject: YCConnectionRow (connection, connectionNames)];
+        [rows addObject: YCConnectionRow (connection, connectionNames,
+                                         namedObjects)];
 #else
       problem = @"Model previews require GNUstep GUI's archive decoders.";
 #endif

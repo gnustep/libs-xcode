@@ -179,6 +179,83 @@ NSString *const YCodeDebuggerDidChangeNotification
   return [_backend canSetBreakpointAtFile: file];
 }
 
+- (BOOL) supportsInspection
+{
+  return [(id)_backend respondsToSelector: @selector (stackFrames)] &&
+         [(id)_backend respondsToSelector: @selector (threads)] &&
+         [(id)_backend respondsToSelector: @selector (breakpointDetails)] &&
+         [(id)_backend respondsToSelector: @selector (watchExpressions)] &&
+         [(id)_backend respondsToSelector: @selector (setWatchExpressions:)] &&
+         [(id)_backend respondsToSelector: @selector (selectFrame:)] &&
+         [(id)_backend respondsToSelector: @selector (selectThread:)] &&
+         [(id)_backend respondsToSelector: @selector (setCondition:
+                                                    forBreakpoint:)];
+}
+
+- (NSString *) sessionDescription
+{
+  if ([(id)_backend respondsToSelector: @selector (sessionDescription)])
+    return [(id)_backend sessionDescription];
+  if (![self isReady])
+    return @"Starting debugger";
+  if ([self isRunning])
+    return @"Running under debugger";
+  return [self executionLine] ? @"Stopped" : @"Debugger ready — choose Go";
+}
+
+- (NSArray *) stackFrames
+{
+  return [self supportsInspection] ? [(id)_backend stackFrames]
+                                   : [NSArray array];
+}
+
+- (NSArray *) threads
+{
+  return [self supportsInspection] ? [(id)_backend threads] : [NSArray array];
+}
+
+- (NSArray *) breakpointDetails
+{
+  return [self supportsInspection] ? [(id)_backend breakpointDetails]
+                                   : [NSArray array];
+}
+
+- (NSArray *) watchExpressions
+{
+  return [self supportsInspection] ? [(id)_backend watchExpressions]
+                                   : [NSArray array];
+}
+
+- (void) setWatchExpressions: (NSArray *)expressions
+{
+  if ([self supportsInspection])
+    [(id)_backend setWatchExpressions: expressions];
+}
+
+- (void) selectFrame: (NSUInteger)level
+{
+  if ([self supportsInspection])
+    [(id)_backend selectFrame: level];
+}
+
+- (void) selectThread: (NSString *)identifier
+{
+  if ([self supportsInspection])
+    [(id)_backend selectThread: identifier];
+}
+
+- (void) setCondition: (NSString *)condition forBreakpoint: (NSString *)location
+{
+  if ([self supportsInspection])
+    [(id)_backend setCondition: condition forBreakpoint: location];
+}
+
+- (void) debuggerBackendInterruptInspection: (id<YCodeDebuggerBackend>)backend
+{
+  if ([_delegate respondsToSelector: @selector (debuggerInterruptInspection:)])
+    [(id)_delegate debuggerInterruptInspection: self];
+}
+
 - (void) debuggerBackend: (id<YCodeDebuggerBackend>)backend
             sendCommand: (NSString *)command
 {

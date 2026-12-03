@@ -92,6 +92,7 @@
   YCodeTerminalView *_terminalView;
   NSTextView *_debuggerTextView;
   NSTextField *_debuggerCommandField;
+  NSString *_lastDebuggerActivity;
   NSView *_debuggerControls;
   YCodeVariablesView *_debuggerVariablesView;
   NSOutlineView *_issuesOutlineView;

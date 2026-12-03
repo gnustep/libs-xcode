@@ -535,6 +535,11 @@
   return _debugger;
 }
 
+- (BOOL) isPreparingDebugSession
+{
+  return _debugAfterBuild;
+}
+
 - (BOOL) isDebugging
 {
   return _debugging;
@@ -558,6 +563,12 @@
       return NO;
     }
   return YES;
+}
+
+- (void) debuggerInterruptInspection: (YCodeDebugger *)debugger
+{
+  if (_debugging && [_currentTask isRunning])
+    [_currentTask interrupt];
 }
 
 - (void) debugger: (YCodeDebugger *)debugger sendCommand: (NSString *)command

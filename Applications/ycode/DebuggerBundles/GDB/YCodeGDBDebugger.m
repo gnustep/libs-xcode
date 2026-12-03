@@ -180,7 +180,7 @@ YCReadValue (NSScanner *scanner)
     }
   if (action == YCodeDebuggerStop)
     {
-      [self command: @"-gdb-exit"];
+      [self controlCommand: @"-gdb-exit"];
       return;
     }
   if (action == YCodeDebuggerPause)
@@ -191,13 +191,17 @@ YCReadValue (NSScanner *scanner)
                                 @"-exec-step", @"-exec-finish",
                                 @"-interpreter-exec console \"up\"",
                                 @"-interpreter-exec console \"down\"", nil];
-  [self command: [commands objectAtIndex: action]];
+  [self controlCommand: [commands objectAtIndex: action]];
 }
 
 - (id) init
 {
   if ((self = [super init]))
     {
+      _inspectionRequests = [NSMutableDictionary new];
+      _conditions = [NSMutableDictionary new];
+      _pendingBreakpoints = [NSMutableSet new];
+      _inspectionToken = 2000000;
       _pending = [NSMutableData new];
       _breakpoints = [NSMutableDictionary new];
       _disabledBreakpoints = [NSMutableSet new];
@@ -209,6 +213,11 @@ YCReadValue (NSScanner *scanner)
 
 - (void) dealloc
 {
+  [_inspectionRequests release];
+  [_conditions release];
+  [_pendingBreakpoints release];
+  [_stackFrames release];
+  [_threads release];
   [_variables release];
   [_storageKey release];
   [_pending release];
@@ -269,6 +278,13 @@ YCReadValue (NSScanner *scanner)
 
 - (void) updateSelectedFrame: (NSDictionary *)frame
 {
+  if (frame)
+    {
+      _inferiorStopped = YES;
+      [_executionFile release];
+      _executionFile = nil;
+      _executionLine = 0;
+    }
   NSString *file =
       [frame objectForKey: @"fullname"] ?: [frame objectForKey: @"file"];
   if (file && [[frame objectForKey: @"line"] integerValue] > 0)
@@ -371,6 +387,30 @@ YCReadValue (NSScanner *scanner)
       _storageKey = value;
     }
   while (0);
+  [_conditions removeAllObjects];
+  [_pendingBreakpoints removeAllObjects];
+  id conditions
+      = key ? [[NSUserDefaults standardUserDefaults]
+                  objectForKey: [key stringByAppendingString: @".conditions"]]
+            : nil;
+  if ([conditions isKindOfClass: [NSDictionary class]])
+    {
+      NSEnumerator *e = [conditions keyEnumerator];
+      id location;
+      while ((location = [e nextObject]))
+        if ([location isKindOfClass: [NSString class]] &&
+            [[conditions objectForKey: location]
+                isKindOfClass: [NSString class]])
+          [_conditions setObject: [conditions objectForKey: location]
+                          forKey: location];
+    }
+  id watches
+      = key ? [[NSUserDefaults standardUserDefaults]
+                  objectForKey: [key stringByAppendingString: @".watches"]]
+            : nil;
+  [_variables setWatchExpressions: [watches isKindOfClass: [NSArray class]]
+                                      ? watches
+                                      : [NSArray array]];
   [_breakpoints removeAllObjects];
   [_disabledBreakpoints removeAllObjects];
   [_resolvedLocations removeAllObjects];
@@ -408,6 +448,9 @@ YCReadValue (NSScanner *scanner)
 {
   if (_storageKey)
     {
+      [[NSUserDefaults standardUserDefaults]
+          setObject: _conditions
+             forKey: [_storageKey stringByAppendingString: @".conditions"]];
       NSMutableDictionary *saved = [NSMutableDictionary dictionary];
       {
         NSEnumerator *locationEnumerator = [_breakpoints keyEnumerator];
@@ -429,6 +472,10 @@ YCReadValue (NSScanner *scanner)
   NSString *options = [_disabledBreakpoints containsObject: location]
                           ? @"-break-insert -f -d "
                           : @"-break-insert -f ";
+  NSString *condition = [_conditions objectForKey: location];
+  if ([condition length])
+    options = [options
+        stringByAppendingFormat: @"-c %@ ", [[self class] quote: condition]];
   [self
       command: [options stringByAppendingString: [[self class] quote: location]]];
 }
@@ -467,16 +514,274 @@ YCReadValue (NSScanner *scanner)
   if (_running)
     {
       _restartPending = YES;
-      [self command: @"-exec-interrupt --all"];
+      [self controlCommand: @"-exec-interrupt --all"];
     }
   else
-    [self command: @"-exec-run"];
+    [self controlCommand: @"-exec-run"];
+}
+
+- (NSString *) sessionDescription
+{
+  if (!_ready)
+    return @"Starting debugger";
+  if (_running)
+    return @"Running under debugger";
+  if (_inferiorExited)
+    return @"Program exited — choose Go to restart";
+  return _inferiorStopped ? @"Stopped" : @"Debugger ready — choose Go";
+}
+
+- (NSArray *) stackFrames
+{
+  return _stackFrames ?: [NSArray array];
+}
+
+- (NSArray *) threads
+{
+  return _threads ?: [NSArray array];
+}
+
+- (NSArray *) watchExpressions
+{
+  return [_variables watchExpressions];
+}
+
+- (void) setWatchExpressions: (NSArray *)expressions
+{
+  [_variables setWatchExpressions: expressions];
+  if (_storageKey)
+    [[NSUserDefaults standardUserDefaults]
+        setObject: expressions
+           forKey: [_storageKey stringByAppendingString: @".watches"]];
+}
+
+- (void) clearInspection
+{
+  _inspectionGeneration++;
+  [_stackFrames release];
+  _stackFrames = nil;
+  [_threads release];
+  _threads = nil;
+}
+
+- (void) inspectionCommand: (NSString *)command kind: (NSString *)kind
+{
+  NSString *token =
+      [NSString stringWithFormat: @"%lu", (unsigned long)++_inspectionToken];
+  [_inspectionRequests
+      setObject: [NSDictionary
+                    dictionaryWithObjectsAndKeys:
+                        kind, @"kind",
+                        [NSNumber
+                            numberWithUnsignedInteger: _inspectionGeneration],
+                        @"generation", nil]
+         forKey: token];
+  [self command: [token stringByAppendingString: command]];
+}
+
+- (void) interruptVariableRead
+{
+  if (_ready && !_running &&
+      [_delegate
+          respondsToSelector: @selector (debuggerBackendInterruptInspection:)])
+    {
+      _inspectionInterruptPending = YES;
+      [(id)_delegate debuggerBackendInterruptInspection: self];
+    }
+}
+
+- (void) controlCommand: (NSString *)command
+{
+  [self clearInspection];
+  [_variables cancelPendingReads];
+  [self inspectionCommand: command kind: @"control"];
+}
+
+- (void) refreshInspection
+{
+  if (!_ready || _running || !_inferiorStopped)
+    return;
+  [self clearInspection];
+  [self inspectionCommand: @"-stack-list-frames 0 199" kind: @"stack"];
+  [self inspectionCommand: @"-thread-info" kind: @"threads"];
+}
+
+- (BOOL) handleInspectionRecord: (NSDictionary *)record
+{
+  NSString *token = [record objectForKey: @"token"];
+  NSDictionary *request
+      = token ? [_inspectionRequests objectForKey: token] : nil;
+  if (!request)
+    return NO;
+  [request retain];
+  NSString *kind = [[request objectForKey: @"kind"] retain];
+  BOOL current = [kind isEqual: @"condition"] ||
+                 [[request objectForKey: @"generation"] unsignedIntegerValue]
+                     == _inspectionGeneration;
+  [_inspectionRequests removeObjectForKey: token];
+  if (current && ([kind isEqual: @"control"] || [kind isEqual: @"select"]))
+    _inspectionInterruptPending = NO;
+  if (current && [kind isEqual: @"control"])
+    {
+      NSString *event = [record objectForKey: @"event"];
+      if ([event isEqual: @"done"] || [event isEqual: @"error"])
+        [_variables resumeReads];
+      // Let execution/error records continue through normal state handling.
+      [kind release];
+      [request release];
+      return NO;
+    }
+  if (current && [kind isEqual: @"select"] &&
+      [[record objectForKey: @"event"] isEqual: @"error"])
+    [_variables resumeReads];
+  if (current && (!_running || [kind isEqual: @"condition"]))
+    {
+      if ([[record objectForKey: @"event"] isEqual: @"error"])
+        [_delegate
+            debuggerBackend: self
+                     output: [NSString
+                                stringWithFormat: @"Debugger inspection: %@\n",
+                                                 [record objectForKey: @"msg"]
+                                                     ?: @"Request failed"]];
+      else if ([kind isEqual: @"stack"])
+        {
+          NSMutableArray *frames = [NSMutableArray array];
+          NSEnumerator *e = [[record objectForKey: @"stack"] objectEnumerator];
+          NSDictionary *entry;
+          while ((entry = [e nextObject]))
+            if ([[entry objectForKey: @"frame"]
+                    isKindOfClass: [NSDictionary class]])
+              [frames addObject: [entry objectForKey: @"frame"]];
+          [_stackFrames release];
+          _stackFrames = [frames copy];
+        }
+      else if ([kind isEqual: @"threads"])
+        {
+          [_threads release];
+          _threads = [[record objectForKey: @"threads"] copy];
+        }
+      else if ([kind isEqual: @"condition"])
+        {
+          NSString *location = [request objectForKey: @"location"];
+          NSString *value = [request objectForKey: @"value"];
+          if (location && [_breakpoints objectForKey: location])
+            {
+              if ([value length])
+                [_conditions setObject: value forKey: location];
+              else
+                [_conditions removeObjectForKey: location];
+              [self saveBreakpoints];
+            }
+        }
+      else if ([kind isEqual: @"select"])
+        {
+          [_variables resumeReads];
+          [self command: @"-stack-info-frame"];
+        }
+      [self notifyChange];
+    }
+  [kind release];
+  [request release];
+  return YES;
+}
+
+- (void) selectFrame: (NSUInteger)level
+{
+  if (!_ready || _running || !_inferiorStopped)
+    return;
+  [_variables cancelPendingReads];
+  [self clearInspection];
+  [self
+      inspectionCommand: [NSString stringWithFormat: @"-stack-select-frame %lu",
+                                                   (unsigned long)level]
+                   kind: @"select"];
+}
+
+- (void) selectThread: (NSString *)identifier
+{
+  if (!_ready || _running || !_inferiorStopped || ![identifier length] ||
+      [identifier
+          rangeOfCharacterFromSet: [[NSCharacterSet decimalDigitCharacterSet]
+                                      invertedSet]]
+              .location
+          != NSNotFound)
+    return;
+  [_variables cancelPendingReads];
+  [self clearInspection];
+  [self
+      inspectionCommand: [@"-thread-select " stringByAppendingString: identifier]
+                   kind: @"select"];
+}
+
+- (NSArray *) breakpointDetails
+{
+  NSMutableArray *result = [NSMutableArray array];
+  NSEnumerator *e = [[[_breakpoints allKeys]
+      sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
+  NSString *location;
+  while ((location = [e nextObject]))
+    [result
+        addObject: [NSDictionary
+                      dictionaryWithObjectsAndKeys:
+                          location, @"location",
+                          [_conditions objectForKey: location] ?: @"",
+                          @"condition",
+                          [_disabledBreakpoints containsObject: location]
+                              ? @"Disabled"
+                              : (!_ready ? @"Saved"
+                                         : ([_pendingBreakpoints
+                                                containsObject: location]
+                                                    || ![[_breakpoints
+                                                        objectForKey: location]
+                                                        length]
+                                                ? @"Pending"
+                                                : @"Resolved")),
+                          @"status", nil]];
+  return result;
+}
+
+- (void) setCondition: (NSString *)condition forBreakpoint: (NSString *)location
+{
+  if (![location length] || ![_breakpoints objectForKey: location] || _running)
+    return;
+  NSString *number = [_breakpoints objectForKey: location];
+  if (_ready && [number length])
+    {
+      NSString *token = [NSString
+          stringWithFormat: @"%lu", (unsigned long)++_inspectionToken];
+      [_inspectionRequests
+          setObject: [NSDictionary dictionaryWithObjectsAndKeys:
+                                      @"condition", @"kind", location,
+                                      @"location", condition ?: @"", @"value",
+                                      [NSNumber numberWithUnsignedInteger:
+                                                    _inspectionGeneration],
+                                      @"generation", nil]
+             forKey: token];
+      [self command: [NSString stringWithFormat: @"%@-break-condition %@ %@",
+                                               token, number,
+                                               [[self class]
+                                                   quote: condition ?: @""]]];
+    }
+  else
+    {
+      if ([condition length])
+        [_conditions setObject: condition forKey: location];
+      else
+        [_conditions removeObjectForKey: location];
+      [self saveBreakpoints];
+    }
 }
 
 - (void) reset
 {
+  [self clearInspection];
+  [_inspectionRequests removeAllObjects];
+  [_pendingBreakpoints removeAllObjects];
   [_variables reset];
+  _inferiorExited = NO;
+  _inferiorStopped = NO;
   _ready = _running = _restartPending = _pausePending = NO;
+  _inspectionInterruptPending = NO;
   [_pending setLength: 0];
   [_executionFile release];
   _executionFile = nil;
@@ -547,8 +852,9 @@ YCReadValue (NSScanner *scanner)
 
 - (void) consoleCommand: (NSString *)command
 {
-  [self command: [@"-interpreter-exec console "
-                    stringByAppendingString: [[self class] quote: command]]];
+  [self controlCommand: [@"-interpreter-exec console "
+                           stringByAppendingString: [[self class]
+                                                       quote: command]]];
 }
 
 - (void) toggleBreakpointAtFile: (NSString *)file line: (NSUInteger)line
@@ -566,6 +872,8 @@ YCReadValue (NSScanner *scanner)
         [self consoleCommand: [@"clear "
                                  stringByAppendingString: [[self class]
                                                              quote: location]]];
+      [_conditions removeObjectForKey: location];
+      [_pendingBreakpoints removeObject: location];
       [_breakpoints removeObjectForKey: location];
       [_disabledBreakpoints removeObject: location];
       [_resolvedLocations removeObjectForKey: location];
@@ -610,6 +918,8 @@ YCReadValue (NSScanner *scanner)
   NSDictionary *record = [[self class] parseRecord: line];
   NSString *type = [record objectForKey: @"type"],
            *event = [record objectForKey: @"event"];
+  if ([self handleInspectionRecord: record])
+    return;
   if ([record objectForKey: @"token"] && [_variables handleRecord: record])
     return;
   if ((!record || [type isEqual: @"@"]) &&
@@ -631,6 +941,9 @@ YCReadValue (NSScanner *scanner)
                                              [record objectForKey: @"msg"]]];
   if ([event isEqual: @"running"])
     {
+      [self clearInspection];
+      _inferiorExited = NO;
+      _inferiorStopped = NO;
       _running = YES;
       [_executionFile release];
       _executionFile = nil;
@@ -638,16 +951,25 @@ YCReadValue (NSScanner *scanner)
     }
   if ([event isEqual: @"thread-group-exited"])
     {
+      _inferiorExited = YES;
+      _inferiorStopped = NO;
+      [self clearInspection];
       _running = NO;
       [_executionFile release];
       _executionFile = nil;
       _executionLine = 0;
     }
+  BOOL inspectionInterrupted
+      = _inspectionInterruptPending && [event isEqual: @"stopped"] &&
+        [[record objectForKey: @"signal-name"] isEqual: @"SIGINT"];
   if ([event isEqual: @"stopped"])
     {
+      _inferiorExited = [[record objectForKey: @"reason"] hasPrefix: @"exited"];
+      _inferiorStopped = !_inferiorExited;
+      [self clearInspection];
       // An explicit Pause or Restart must remain resumable. A manual
       // Control-C ends the session just like Stop.
-      if (!_pausePending && !_restartPending &&
+      if (!inspectionInterrupted && !_pausePending && !_restartPending &&
           [[record objectForKey: @"reason"] isEqual: @"signal-received"] &&
           [[record objectForKey: @"signal-name"] isEqual: @"SIGINT"])
         [self command: @"-gdb-exit"];
@@ -663,12 +985,20 @@ YCReadValue (NSScanner *scanner)
                                                [record objectForKey: @"reason"]
                                                    ?: @"paused"]];
     }
-  if (_restartPending && [event isEqual: @"stopped"])
+  BOOL restarting = _restartPending && [event isEqual: @"stopped"];
+  if (restarting)
     {
       _restartPending = NO;
-      [self command: @"-exec-run"];
+      [self controlCommand: @"-exec-run"];
     }
   NSDictionary *frame = [record objectForKey: @"frame"];
+  if (frame)
+    {
+      _inferiorStopped = YES;
+      [_executionFile release];
+      _executionFile = nil;
+      _executionLine = 0;
+    }
   NSString *file =
       [frame objectForKey: @"fullname"] ?: [frame objectForKey: @"file"];
   if (file && [[frame objectForKey: @"line"] integerValue] > 0)
@@ -686,7 +1016,10 @@ YCReadValue (NSScanner *scanner)
                    stoppedAtFile: _executionFile
                             line: _executionLine];
     }
-  if (![record objectForKey: @"token"])
+  if (!restarting && !inspectionInterrupted
+      && (frame || [event isEqual: @"stopped"]))
+    [self refreshInspection];
+  if (!restarting && !inspectionInterrupted && ![record objectForKey: @"token"])
     [_variables handleRecord: record];
   NSDictionary *bp = [record objectForKey: @"bkpt"];
   file = [bp objectForKey: @"fullname"] ?: [bp objectForKey: @"file"];
@@ -730,6 +1063,13 @@ YCReadValue (NSScanner *scanner)
             [_disabledBreakpoints removeObject: location];
           if ([bp objectForKey: @"pending"] ||
               [[bp objectForKey: @"addr"] isEqual: @"<PENDING>"])
+            [_pendingBreakpoints addObject: location];
+          else if ([bp objectForKey: @"addr"] || [bp objectForKey: @"line"])
+            [_pendingBreakpoints removeObject: location];
+          if ([bp objectForKey: @"cond"])
+            [_conditions setObject: [bp objectForKey: @"cond"] forKey: location];
+          if ([bp objectForKey: @"pending"] ||
+              [[bp objectForKey: @"addr"] isEqual: @"<PENDING>"])
             [_delegate
                 debuggerBackend: self
                          output:
@@ -748,6 +1088,8 @@ YCReadValue (NSScanner *scanner)
         if ([[_breakpoints objectForKey: location]
                 isEqual: [record objectForKey: @"id"]])
           {
+            [_conditions removeObjectForKey: location];
+            [_pendingBreakpoints removeObject: location];
             [_breakpoints removeObjectForKey: location];
             [_disabledBreakpoints removeObject: location];
             [_resolvedLocations removeObjectForKey: location];

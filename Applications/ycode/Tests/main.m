@@ -1825,6 +1825,7 @@ testProjectFileMembership (YCodeProject *project, NSString *directory)
   YCodeProjectNavigatorController *navigator = [project navigatorController];
   [navigator expandItem: [navigator itemForObject: mainGroup]];
   [navigator selectItem: [navigator itemForObject: reference]];
+  answerCloseAlert (NSAlertFirstButtonReturn);
   [navigator deleteItem: nil];
   testAssert (
       ![[mainGroup children] containsObject: reference] &&
@@ -4835,6 +4836,27 @@ testModelViewer (NSString *directory)
       @"Gorm inspector lists named outlets and responder actions");
   testAssert (![document isEditable] && ![document textView],
               @"Models have no text editing surface");
+  NSTableView *connectionsTable = [document valueForKey: @"_connectionTable"];
+  testAssert ([connectionsTable tableColumnWithIdentifier: @"diagnostic"]
+                  != nil,
+              @"Interface preview exposes connection diagnostics");
+  NSEnumerator *toolbarViews =
+      [[[document editorView] subviews] objectEnumerator];
+  NSView *toolbarView;
+  NSUInteger modelActions = 0;
+  while ((toolbarView = [toolbarViews nextObject]))
+    if ([toolbarView isKindOfClass: [NSButton class]]
+        && ([NSStringFromSelector ([(NSButton *)toolbarView action])
+                isEqual: @"openInInterfaceEditor:"]
+            || [NSStringFromSelector ([(NSButton *)toolbarView action])
+                isEqual: @"refreshPreview:"]
+            || [NSStringFromSelector ([(NSButton *)toolbarView action])
+                isEqual: @"openConnectionSource:"]))
+      modelActions++;
+  testAssert (
+      modelActions == 3,
+      @"Interface preview provides external editing, refresh, and source navigation actions");
+
   NSButton *previewButton
       = (NSButton *)modelWidget ([document editorView], [NSButton class]);
   NSSlider *previewSlider
@@ -5065,6 +5087,26 @@ testModelViewer (NSString *directory)
       [document reloadFromFile]
           && modelViewContains ([document editorView], @"Archived label"),
       @"Repeated model loads retain the preview contents");
+  NSNibOutletConnector *broken = [NSNibOutletConnector new];
+  [broken setSource: @"Unknown controller"];
+  [broken setDestination: @"Window"];
+  [broken setLabel: @"window"];
+  [[container connections] addObject: broken];
+  [broken release];
+  [[NSArchiver archivedDataWithRootObject: container] writeToFile: archive
+                                                      atomically: YES];
+  [[NSFileManager defaultManager]
+      setAttributes: [NSDictionary dictionaryWithObject:
+                                      [NSDate dateWithTimeIntervalSinceNow: 2]
+                                                forKey: NSFileModificationDate]
+       ofItemAtPath: archive
+              error: NULL];
+  [document performSelector: @selector (refreshChangedPreview)];
+  NSArray *connectionRows = [document valueForKey: @"_connections"];
+  testAssert (
+      [[[connectionRows lastObject] objectForKey: @"diagnostic"]
+          isEqual: @"Source object not found"],
+      @"Returning from the interface editor reloads changed archives and identifies broken endpoints");
   [[container connections] removeAllObjects];
   [[NSArchiver archivedDataWithRootObject: container] writeToFile: archive
                                                       atomically: YES];
@@ -5897,6 +5939,7 @@ writeExecutable (NSString *path, NSString *contents)
 {
 @public
   NSMutableString *commands;
+  NSUInteger inspectionInterrupts;
   NSMutableString *output;
   NSString *file;
   NSUInteger line;
@@ -5920,6 +5963,12 @@ writeExecutable (NSString *path, NSString *contents)
   [output release];
   [file release];
   [super dealloc];
+}
+
+- (void) debuggerInterruptInspection: (YCodeDebugger *)debugger
+{
+  inspectionInterrupts++;
+  [commands appendString: @"<interrupt inspection>\n"];
 }
 
 - (void) debugger: (YCodeDebugger *)debugger sendCommand: (NSString *)command
@@ -6129,8 +6178,295 @@ variableReply (YCodeDebugger *debugger, YCodeDebuggerProbe *probe,
   [debugger receiveData: [reply dataUsingEncoding: NSUTF8StringEncoding]];
 }
 static void
+testDebuggerInspection (void)
+{
+  YCodeDebugger *debugger = [YCodeDebugger new];
+  YCodeDebuggerProbe *probe = [YCodeDebuggerProbe new];
+  [debugger setDelegate: probe];
+  NSString *storage = [[NSProcessInfo processInfo] globallyUniqueString];
+  [debugger setBreakpointStorageKey: storage];
+  [debugger toggleBreakpointAtFile: @"/tmp/Inspection.m" line: 4];
+  [debugger setCondition: @"counter > 2" forBreakpoint: @"/tmp/Inspection.m:4"];
+  [debugger setWatchExpressions: [NSArray arrayWithObject: @"counter + 1"]];
+  testAssert ([debugger supportsInspection] &&
+                  [[debugger sessionDescription] isEqual: @"Starting debugger"],
+              @"Inspection is optional and reports debugger initialization");
+  [debugger receiveData: [@"(gdb)\n" dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([probe->commands rangeOfString: @"-c \"counter > 2\""].location
+                  != NSNotFound,
+              @"Saved conditions are included in breakpoint insertion");
+  [debugger
+      receiveData:
+          [@"^done,bkpt={number=\"1\",original-location=\"/tmp/Inspection.m:4\",addr=\"<PENDING>\",pending=\"/tmp/Inspection.m:4\"}\n"
+              dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([[[[debugger breakpointDetails] objectAtIndex: 0]
+                  objectForKey: @"status"] isEqual: @"Pending"],
+              @"Accepted unresolved breakpoints are visibly pending");
+  [debugger
+      receiveData:
+          [@"=breakpoint-modified,bkpt={number=\"1\",fullname=\"/tmp/Inspection.m\",line=\"4\",addr=\"0x1234\"}\n*stopped,reason=\"breakpoint-hit\",thread-id=\"1\",frame={level=\"0\",func=\"main\",fullname=\"/tmp/Inspection.m\",line=\"4\"}\n"
+              dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([[[[debugger breakpointDetails] objectAtIndex: 0]
+                  objectForKey: @"status"] isEqual: @"Resolved"],
+              @"Library loading resolves pending breakpoint state");
+  variableReply (
+      debugger, probe, @"-stack-list-frames",
+      @",stack=[frame={level=\"0\",func=\"main\",fullname=\"/tmp/Inspection.m\",line=\"4\"},frame={level=\"1\",func=\"caller\",fullname=\"/tmp/Inspection.m\",line=\"8\"}]");
+  variableReply (
+      debugger, probe, @"-thread-info",
+      @",threads=[{id=\"1\",state=\"stopped\",frame={func=\"main\"}},{id=\"2\",state=\"stopped\",frame={func=\"worker\"}}]");
+  testAssert ([[debugger stackFrames] count] == 2 &&
+                  [[debugger threads] count] == 2,
+              @"Stopped sessions expose stack frames and threads");
+  NSScrollView *transcript =
+      [[NSScrollView alloc] initWithFrame: NSMakeRect (0, 0, 800, 320)];
+  YCodeVariablesView *view =
+      [[YCodeVariablesView alloc] initWithFrame: [transcript frame]
+                                     transcript: transcript];
+  [view setDebugger: debugger];
+  NSPopUpButton *mode = [view valueForKey: @"_inspectionMode"];
+  [mode selectItemAtIndex: 1];
+  [mode sendAction: [mode action] to: [mode target]];
+  NSOutlineView *outline = [view valueForKey: @"_outline"];
+  testAssert ([outline numberOfRows] == 2,
+              @"Stack selector displays backend frames");
+  NSString *inspectionImage = [[[NSProcessInfo processInfo] environment]
+      objectForKey: @"YCODE_TEST_INSPECTION_IMAGE"];
+  if ([inspectionImage length])
+    {
+      NSWindow *host =
+          [[NSWindow alloc] initWithContentRect: NSMakeRect (100, 100, 900, 360)
+                                      styleMask: NSTitledWindowMask
+                                        backing: NSBackingStoreBuffered
+                                          defer: NO];
+      [host setReleasedWhenClosed: NO];
+      [host setContentView: view];
+      [host makeKeyAndOrderFront: nil];
+      [host display];
+      NSBitmapImageRep *bitmap =
+          [view bitmapImageRepForCachingDisplayInRect: [view bounds]];
+      [view cacheDisplayInRect: [view bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: inspectionImage
+           atomically: YES];
+      [host setContentView: [[[NSView alloc]
+                               initWithFrame: NSMakeRect (0, 0, 100, 100)]
+                               autorelease]];
+      [host close];
+      [host release];
+    }
+  [outline selectRowIndexes: [NSIndexSet indexSetWithIndex: 1]
+       byExtendingSelection: NO];
+  [outline sendAction: [outline doubleAction] to: [outline target]];
+  testAssert ([probe->commands rangeOfString: @"-stack-select-frame 1"].location
+                  != NSNotFound,
+              @"Activating a stack row selects that frame");
+  variableReply (debugger, probe, @"-stack-select-frame", @"");
+  [debugger
+      receiveData:
+          [@"^done,frame={level=\"1\",func=\"caller\",fullname=\"/tmp/Inspection.m\",line=\"8\"}\n"
+              dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([debugger executionLine] == 8,
+              @"Selected frame updates source navigation");
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/Inspection.m\",line=\"8\"}");
+  variableReply (debugger, probe, @"\"counter + 1\"",
+                 @",numchild=\"0\",value=\"4\",type=\"int\"");
+  NSDictionary *watchGroup = [[[debugger variables] groups] objectAtIndex: 0];
+  testAssert ([[watchGroup objectForKey: @"name"] isEqual: @"Watches"] &&
+                  [[[[watchGroup objectForKey: @"children"] objectAtIndex: 0]
+                      objectForKey: @"value"] isEqual: @"4"],
+              @"Watch expressions evaluate in the selected frame");
+  [debugger selectThread: @"2"];
+  variableReply (debugger, probe, @"-thread-select", @"");
+  testAssert ([probe->commands rangeOfString: @"-thread-select 2"].location
+                  != NSNotFound,
+              @"Thread selection uses a structured debugger command");
+  [debugger setCondition: @"bad expression"
+           forBreakpoint: @"/tmp/Inspection.m:4"];
+  NSString *error = [NSString
+      stringWithFormat: @"%@^error,msg=\"Invalid condition\"\n",
+                       variableRequestToken (probe, @"-break-condition")];
+  [debugger receiveData: [error dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([[[[debugger breakpointDetails] objectAtIndex: 0]
+                  objectForKey: @"condition"] isEqual: @"counter > 2"],
+              @"Rejected conditions do not replace the saved condition");
+  [debugger setCondition: @"counter == 3" forBreakpoint: @"/tmp/Inspection.m:4"];
+  variableReply (debugger, probe, @"-break-condition", @"");
+  testAssert ([[[[debugger breakpointDetails] objectAtIndex: 0]
+                  objectForKey: @"condition"] isEqual: @"counter == 3"],
+              @"Accepted conditions are applied and saved");
+  NSString *stale = [NSString
+      stringWithFormat: @"%@^done,stack=[frame={level=\"0\",func=\"stale\"}]\n",
+                       variableRequestToken (probe, @"-stack-list-frames")];
+  [debugger receiveData: [@"*running,thread-id=\"all\"\n"
+                            dataUsingEncoding: NSUTF8StringEncoding]];
+  [debugger receiveData: [stale dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert ([[debugger stackFrames] count] == 0 &&
+                  [[debugger threads] count] == 0,
+              @"Late stack responses cannot repopulate running-session views");
+  [debugger receiveData: [@"*stopped,reason=\"exited-normally\"\n"
+                            dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert (
+      [[debugger sessionDescription] rangeOfString: @"Program exited"].location
+          != NSNotFound,
+      @"Inferior exit is distinct from an ordinary stopped frame");
+  [debugger
+      receiveData:
+          [@"*stopped,reason=\"breakpoint-hit\",frame={level=\"0\",func=\"library_call\",addr=\"0x1234\"}\n"
+              dataUsingEncoding: NSUTF8StringEncoding]];
+  variableReply (debugger, probe, @"-stack-list-frames",
+                 @",stack=[frame={level=\"0\",func=\"library_call\"}]");
+  testAssert ([[debugger sessionDescription] isEqual: @"Stopped"] &&
+                  [[debugger stackFrames] count] == 1 &&
+                  [debugger executionLine] == 0,
+              @"Stops without source information still expose the call stack");
+  YCodeDebugger *restored = [YCodeDebugger new];
+  [restored setBreakpointStorageKey: storage];
+  testAssert ([[restored watchExpressions] containsObject: @"counter + 1"] &&
+                  [[[[restored breakpointDetails] objectAtIndex: 0]
+                      objectForKey: @"condition"] isEqual: @"counter == 3"],
+              @"Watches and conditions survive a new project session");
+  [restored release];
+  [view setDebugger: nil];
+  [view release];
+  [transcript release];
+  [debugger setDelegate: nil];
+  [debugger release];
+  [probe release];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  [defaults removeObjectForKey: storage];
+  [defaults
+      removeObjectForKey: [storage stringByAppendingString: @".conditions"]];
+  [defaults removeObjectForKey: [storage stringByAppendingString: @".watches"]];
+}
+
+static void
+testDebuggerVariableCancellation (void)
+{
+  NSArray *commands = [NSArray
+      arrayWithObjects: @"-exec-run", @"-exec-interrupt", @"-exec-continue",
+                       @"-exec-run", @"-exec-next", @"-exec-step",
+                       @"-exec-finish", @"console \"up\"", @"console \"down\"",
+                       @"-gdb-exit", @"console \"print 1\"",
+                       @"-stack-select-frame", @"-thread-select", nil];
+  NSUInteger action;
+  for (action = 0; action < [commands count]; action++)
+    {
+      if (action == YCodeDebuggerPause)
+        continue;
+      YCodeDebugger *debugger = [YCodeDebugger new];
+      YCodeDebuggerProbe *probe = [YCodeDebuggerProbe new];
+      [debugger setDelegate: probe];
+      id<YCodeDebuggerVariableSource> variables = [debugger variables];
+      [variables setEnabled: YES];
+      [debugger receiveData: [@"(gdb)\n*stopped,reason=\"breakpoint-hit\"\n"
+                                dataUsingEncoding: NSUTF8StringEncoding]];
+      variableReply (debugger, probe, @"-stack-info-frame",
+                     @",frame={fullname=\"/tmp/cancel.c\",line=\"1\"}");
+      variableReply (
+          debugger, probe, @"-stack-list-variables",
+          @",variables=[{name=\"first\"},{name=\"second\"},{name=\"third\"}]");
+      testAssert (
+          [probe->commands rangeOfString: @"\"first\""].location != NSNotFound
+              && [probe->commands rangeOfString: @"\"second\""].location
+                     == NSNotFound
+              && [probe->commands rangeOfString: @"-symbol-info-variables"]
+                         .location
+                     == NSNotFound,
+          @"Only one value read is sent; remaining values and globals stay cancellable");
+      NSString *lateToken = [variableRequestToken (probe, @"\"first\"") copy];
+      [debugger performAction: YCodeDebuggerPause];
+      testAssert (
+          probe->inspectionInterrupts == 0,
+          @"Unavailable debugger actions do not cancel variable reads");
+      [probe->commands setString: @""];
+      if (action <= YCodeDebuggerStop)
+        [debugger performAction: action];
+      else if (action == 10)
+        [debugger consoleCommand: @"print 1"];
+      else if (action == 11)
+        [debugger selectFrame: 1];
+      else
+        [debugger selectThread: @"2"];
+      NSString *command = [commands objectAtIndex: action];
+      testAssert (
+          probe->inspectionInterrupts == 1 &&
+              [probe->commands hasPrefix: @"<interrupt inspection>\n"] &&
+              [probe->commands rangeOfString: command].location != NSNotFound &&
+              [probe->commands rangeOfString: @"-var-"].location == NSNotFound,
+          @"Debugger controls interrupt inspection and bypass queued lookups and cleanup");
+      NSString *controlToken = [variableRequestToken (probe, command) copy];
+      [probe->commands setString: @""];
+      [debugger
+          receiveData:
+              [[NSString
+                  stringWithFormat:
+                      @"%@^done,value=\"42\",type=\"int\",numchild=\"0\"\n^done\n",
+                      lateToken] dataUsingEncoding: NSUTF8StringEncoding]];
+      testAssert (
+          [probe->commands length] == 0,
+          @"Late value replies and unrelated completions cannot restart cancelled lookups");
+      if (action == YCodeDebuggerNext)
+        {
+          [debugger
+              receiveData:
+                  [@"*stopped,reason=\"signal-received\",signal-name=\"SIGINT\"\n"
+                      dataUsingEncoding: NSUTF8StringEncoding]];
+          testAssert (
+              [probe->commands length] == 0,
+              @"Interrupting inspection neither exits GDB nor restarts reads ahead of the step");
+        }
+      if (action == YCodeDebuggerNext)
+        {
+          [debugger
+              receiveData: [[NSString
+                              stringWithFormat:
+                                  @"%@^running\n*running,thread-id=\"all\"\n",
+                                  controlToken]
+                              dataUsingEncoding: NSUTF8StringEncoding]];
+          testAssert (
+              [probe->commands length] == 0,
+              @"Acknowledging a step does not restart reads while the inferior runs");
+          [debugger receiveData: [@"*stopped,reason=\"end-stepping-range\"\n"
+                                    dataUsingEncoding: NSUTF8StringEncoding]];
+        }
+      else
+        {
+          // Failed commands must restore inspection without a stopped event.
+          [debugger
+              receiveData: [[NSString
+                              stringWithFormat:
+                                  @"%@^error,msg=\"Test command rejected\"\n",
+                                  controlToken]
+                              dataUsingEncoding: NSUTF8StringEncoding]];
+        }
+      testAssert (
+          [probe->commands rangeOfString: @"-stack-info-frame"].location
+              != NSNotFound,
+          @"A new stop or rejected control command resumes stopped-frame inspection");
+      variableReply (debugger, probe, @"-stack-info-frame",
+                     @",frame={fullname=\"/tmp/cancel.c\",line=\"2\"}");
+      variableReply (debugger, probe, @"-stack-list-variables",
+                     @",variables=[]");
+      variableReply (debugger, probe, @"-symbol-info-variables",
+                     @",symbols={debug=[]}");
+      [debugger performAction: YCodeDebuggerNext];
+      testAssert (probe->inspectionInterrupts == 1,
+                  @"Completed inspection does not signal GDB when stepping");
+      [lateToken release];
+      [controlToken release];
+      [debugger setDelegate: nil];
+      [debugger release];
+      [probe release];
+    }
+}
+
+static void
 testDebuggerVariables (void)
 {
+  testDebuggerVariableCancellation ();
   NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
   id savedFraction =
       [[defaults objectForKey: @"YCodeDebuggerVariablesFraction"] retain];
@@ -6182,6 +6518,46 @@ testDebuggerVariables (void)
       @",children=[child={name=\"p.x\",exp=\"x\",numchild=\"0\",value=\"11\",type=\"int\"},child={name=\"p.y\",exp=\"y\",numchild=\"0\",value=\"12\",type=\"int\"}]");
   testAssert ([[pair objectForKey: @"children"] count] == 2,
               @"Expanding a structured variable loads its children");
+  [probe->commands setString: @""];
+  [debugger
+      receiveData:
+          [@"*running,thread-id=\"all\"\n*stopped,reason=\"end-stepping-range\"\n"
+              dataUsingEncoding: NSUTF8StringEncoding]];
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/vars.c\",line=\"6\"}");
+  variableReply (debugger, probe, @"-stack-list-variables",
+                 @",variables=[{name=\"counter\"},{name=\"pair\"}]");
+  variableReply (
+      debugger, probe, @"-var-update",
+      [NSString
+          stringWithFormat:
+              @",changelist=[{name=\"%@\",value=\"4\",in_scope=\"true\",type_changed=\"false\"},{name=\"p.x\",value=\"13\",in_scope=\"true\",type_changed=\"false\"}]",
+              [counter objectForKey: @"object"]]);
+  testAssert (
+      [[counter objectForKey: @"value"] isEqual: @"4"] &&
+          [[[[pair objectForKey: @"children"] objectAtIndex: 0]
+              objectForKey: @"value"] isEqual: @"13"]
+          && [[[[variables groups] objectAtIndex: 0] objectForKey: @"children"]
+                 objectAtIndex: 0]
+                 == counter,
+      @"Stepping updates changed roots and children while retaining frame nodes");
+  testAssert (
+      [probe->commands rangeOfString: @"-var-create"].location == NSNotFound &&
+          [probe->commands rangeOfString: @"-var-delete"].location == NSNotFound
+          && [probe->commands rangeOfString: @"-symbol-info-variables"].location
+                 == NSNotFound
+          && [probe->commands rangeOfString: @"--no-values"].location
+                 != NSNotFound,
+      @"An unchanged scope uses one bulk update without recreating variables or rescanning globals");
+  [debugger receiveData: [@"^done\n" dataUsingEncoding: NSUTF8StringEncoding]];
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/vars.c\",line=\"6\"}");
+  variableReply (debugger, probe, @"-stack-list-variables",
+                 @",variables=[{name=\"counter\"},{name=\"pair\"}]");
+  variableReply (debugger, probe, @"-var-update", @",changelist=[]");
+  testAssert ([[counter objectForKey: @"value"] isEqual: @"4"] &&
+                  [[pair objectForKey: @"children"] count] == 2,
+              @"An empty change list preserves values and loaded children");
   NSScrollView *transcript = AUTORELEASE (
       [[NSScrollView alloc] initWithFrame: NSMakeRect (0, 0, 640, 320)]);
   YCodeVariablesView *split =
@@ -6220,6 +6596,50 @@ testDebuggerVariables (void)
       [window close];
       [window release];
     }
+  [debugger receiveData: [@"^done\n" dataUsingEncoding: NSUTF8StringEncoding]];
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/vars.c\",line=\"6\"}");
+  variableReply (debugger, probe, @"-stack-list-variables",
+                 @",variables=[{name=\"counter\"},{name=\"pair\"}]");
+  NSString *changedObject = [[pair objectForKey: @"object"] copy];
+  NSString *updateToken = [variableRequestToken (probe, @"-var-update") copy];
+  [probe->commands setString: @""];
+  NSString *typeReply = [NSString
+      stringWithFormat:
+          @"%@^done,changelist=[{name=\"%@\",in_scope=\"true\",type_changed=\"true\",new_type=\"int\",new_num_children=\"0\"}]\n",
+          updateToken, changedObject];
+  [debugger receiveData: [typeReply dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert (
+      [probe->commands rangeOfString: @"-var-delete"].location != NSNotFound &&
+          [probe->commands rangeOfString: @"-stack-info-frame"].location
+              != NSNotFound
+          && [[variables groups] count] == 0,
+      @"Type changes discard obsolete children and request a fresh frame");
+  [updateToken release];
+  [changedObject release];
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/vars.c\",line=\"6\"}");
+  variableReply (debugger, probe, @"-stack-list-variables", @",variables=[]");
+  variableReply (debugger, probe, @"-symbol-info-variables",
+                 @",symbols={debug=[]}");
+  [debugger receiveData: [@"^done\n" dataUsingEncoding: NSUTF8StringEncoding]];
+  variableReply (debugger, probe, @"-stack-info-frame",
+                 @",frame={fullname=\"/tmp/vars.c\",line=\"7\"}");
+  NSString *scopeToken =
+      [variableRequestToken (probe, @"-stack-list-variables") copy];
+  [probe->commands setString: @""];
+  [debugger
+      receiveData: [[NSString stringWithFormat:
+                                 @"%@^done,variables=[{name=\"newLocal\"}]\n",
+                                 scopeToken]
+                      dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert (
+      [probe->commands rangeOfString: @"-stack-info-frame"].location
+              != NSNotFound
+          && [probe->commands rangeOfString: @"-var-update"].location
+                 == NSNotFound,
+      @"New locals invalidate the cached scope before updating values");
+  [scopeToken release];
   [split setPosition: 380 ofDividerAtIndex: 0];
   CGFloat fraction = [defaults doubleForKey: @"YCodeDebuggerVariablesFraction"];
   testAssert (fraction > 0.5 && fraction < 0.7,
@@ -8271,8 +8691,9 @@ testBuildAndRun (NSString *temporaryDirectory)
       @"#!/bin/sh\nprintf '%s\\n' \"$@\" > debugger-arguments\n"
       @"printf '(gdb) \\n'\nwhile IFS= read -r command; do\n"
       @"printf '%s\\n' \"$command\" >> debugger-commands\n"
-      @"case \"$command\" in\n-exec-run) printf '*running,thread-id=\"all\"\\n*stopped,reason=\"exited-normally\"\\n';;\n"
-      @"-gdb-exit) exit 0;;\n*) printf '^done\\n';;\nesac\ndone\n");
+      @"token=${command%%-*}\noperation=-${command#*-}\n"
+      @"case \"$operation\" in\n-exec-run) printf '%s^running\\n' \"$token\"; printf '*running,thread-id=\"all\"\\n*stopped,reason=\"exited-normally\"\\n';;\n"
+      @"-gdb-exit) exit 0;;\n*) printf '%s^done\\n' \"$token\";;\nesac\ndone\n");
   [[NSUserDefaults standardUserDefaults] setObject: fakeGDB
                                             forKey: @"DebuggerPath"];
   NSString *breakpointStorage =
@@ -10992,6 +11413,210 @@ testCodeUnderstanding (NSString *directory)
   [serverPath release];
 }
 
+static NSDictionary *
+semanticEdit (NSUInteger start, NSUInteger end, NSString *replacement)
+{
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          replacement, @"newText",
+          [NSDictionary
+              dictionaryWithObjectsAndKeys:
+                  [NSDictionary dictionaryWithObjectsAndKeys:
+                                    [NSNumber numberWithInt: 0], @"line",
+                                    [NSNumber numberWithUnsignedInteger: start],
+                                    @"character", nil],
+                  @"start",
+                  [NSDictionary dictionaryWithObjectsAndKeys:
+                                    [NSNumber numberWithInt: 0], @"line",
+                                    [NSNumber numberWithUnsignedInteger: end],
+                                    @"character", nil],
+                  @"end", nil],
+          @"range", nil];
+}
+
+static void
+testSemanticEdits (NSString *directory)
+{
+  NSRange selection;
+  NSString *expanded =
+      [YCodeLanguageServer textForSnippet: @"call(${1:argument}, $1)$0"
+                                selection: &selection];
+  testAssert (
+      [expanded isEqual: @"call(argument, argument)"] && selection.location == 5
+          && selection.length == 8,
+      @"Snippet defaults and mirrors expand with the first argument selected");
+  testAssert (
+      [YCodeLanguageServer textForSnippet: @"${1/value/replacement/}"
+                                selection: NULL]
+          == nil,
+      @"Unsupported snippet transforms are rejected without corrupting source");
+  NSString *path = [directory stringByAppendingPathComponent: @"Semantic.m"];
+  NSString *second = [directory stringByAppendingPathComponent: @"Semantic.h"];
+  NSDictionary *snapshots = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"int value;", path, @"extern int value;",
+                                   second, nil];
+  NSDictionary *changes = [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          [NSArray arrayWithObject: semanticEdit (4, 9, @"count")],
+          [[NSURL fileURLWithPath: path] absoluteString],
+          [NSArray arrayWithObject: semanticEdit (11, 16, @"count")],
+          [[NSURL fileURLWithPath: second] absoluteString], nil];
+  NSArray *parsed = [YCodeProjectReplace
+      changesForWorkspaceEdit: [NSDictionary dictionaryWithObject: changes
+                                                          forKey: @"changes"]
+                    snapshots: snapshots
+                     versions: nil
+                        error: NULL];
+  testAssert (
+      [parsed count] == 2,
+      @"Semantic rename validates edits in multiple files before applying any");
+  NSDictionary *overlap = [NSDictionary
+      dictionaryWithObject: [NSArray arrayWithObjects: semanticEdit (4, 9, @"a"),
+                                                     semanticEdit (5, 8, @"b"),
+                                                     nil]
+                    forKey: [[NSURL fileURLWithPath: path] absoluteString]];
+  testAssert ([YCodeProjectReplace
+                  changesForWorkspaceEdit: [NSDictionary
+                                              dictionaryWithObject: overlap
+                                                            forKey: @"changes"]
+                                snapshots: snapshots
+                                 versions: nil
+                                    error: NULL]
+                  == nil,
+              @"Overlapping server edits reject the entire rename");
+  NSDictionary *outside = [NSDictionary
+      dictionaryWithObject: [NSArray arrayWithObject: semanticEdit (4, 99, @"a")]
+                    forKey: [[NSURL fileURLWithPath: path] absoluteString]];
+  testAssert ([YCodeProjectReplace
+                  changesForWorkspaceEdit: [NSDictionary
+                                              dictionaryWithObject: outside
+                                                            forKey: @"changes"]
+                                snapshots: snapshots
+                                 versions: nil
+                                    error: NULL]
+                  == nil,
+              @"Out-of-range server edits are rejected rather than clamped");
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id mode = [[defaults objectForKey: @"YCodeLanguageServerMode"] retain];
+  id executable = [[defaults objectForKey: @"YCodeLanguageServerPath"] retain];
+  NSString *fixture = [[[NSFileManager defaultManager] currentDirectoryPath]
+      stringByAppendingPathComponent: @"Fixtures/clangd-test-server.py"];
+  [YCodePreferences setLanguageServerMode: @"custom" path: fixture];
+  [[NSFileManager defaultManager] createDirectoryAtPath: directory
+                            withIntermediateDirectories: YES
+                                             attributes: nil
+                                                  error: NULL];
+  [@"all:\n\t@true\n"
+      writeToFile: [directory stringByAppendingPathComponent: @"Makefile"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [@"int val;" writeToFile: path
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  [project readFromURL: [NSURL fileURLWithPath: directory]
+                ofType: @"YCodeMakeProjectType"
+                 error: NULL];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [project addWindowController: window];
+  [window setProject: project];
+  [[window window] setContentSize: NSMakeSize (1000, 700)];
+  [[window window] makeKeyAndOrderFront: nil];
+  YCodeEditorController *editor = [project editorController];
+  [editor openFile: path];
+  YCodeEditorDocument *document = [editor currentDocument];
+  [document setSelectedRange: NSMakeRange (5, 0)];
+  [editor renameSymbol: nil];
+  YCodeProjectReplace *preview = [editor valueForKey: @"_renamePreview"];
+  [[preview valueForKey: @"_replacement"] setStringValue: @"total"];
+  [preview preview: nil];
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 5];
+  while (![[preview valueForKey: @"_apply"] isEnabled] &&
+         [deadline timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert (
+      [[preview valueForKey: @"_apply"] isEnabled] &&
+          [[document content] isEqual: @"int val;"],
+      @"Rename request opens a reviewable preview without modifying source");
+  [[preview valueForKey: @"_apply"] performClick: nil];
+  testAssert (
+      [[document content] isEqual: @"int total;"] && [document isModified] &&
+          [[NSString stringWithContentsOfFile: path
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: @"int val;"],
+      @"Applying rename changes only unsaved editor buffers");
+  [[[document textView] undoManager] undo];
+  testAssert ([[document content] isEqual: @"int val;"],
+              @"Semantic rename is undoable");
+  NSDictionary *before = [NSDictionary dictionaryWithObject: @"int val;"
+                                                     forKey: path];
+  NSDictionary *edit = [NSDictionary
+      dictionaryWithObject:
+          [NSDictionary
+              dictionaryWithObject: [NSArray
+                                       arrayWithObject: semanticEdit (
+                                                           4, 7, @"changed")]
+                            forKey: [[NSURL fileURLWithPath: path]
+                                       absoluteString]]
+                    forKey: @"changes"];
+  [preview showWorkspaceEdit: edit snapshots: before versions: nil];
+  [[document textView] insertText: @"x"];
+  NSString *modified = [[document content] copy];
+  [[preview valueForKey: @"_apply"] performClick: nil];
+  testAssert (
+      [[document content] isEqual: modified],
+      @"Edits after preview invalidate rename instead of overwriting changes");
+  [modified release];
+  [preview close];
+  [[document textView] setString: @"// test\ncal"];
+  [document setSelectedRange: NSMakeRange (11, 0)];
+  NSDictionary *completionContext = [NSDictionary
+      dictionaryWithObjectsAndKeys: path, @"path", @"// test\ncal", @"text",
+                                   [NSNumber numberWithInt: 11], @"offset",
+                                   nil];
+  NSDictionary *completion = [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          @"call", @"label", @"call(${1:argument})$0", @"insertText",
+          [NSNumber numberWithInt: 2], @"insertTextFormat",
+          [NSArray
+              arrayWithObject: semanticEdit (0, 0, @"#include <test.h>\n")],
+          @"additionalTextEdits", nil];
+  [editor activateCodeItem: [NSDictionary
+                               dictionaryWithObjectsAndKeys: completion,
+                                                            @"completion",
+                                                            completionContext,
+                                                            @"context", nil]];
+  testAssert (
+      [[document content]
+          isEqual: @"#include <test.h>\n// test\ncall(argument)"]
+          && [[[document content] substringWithRange: [document selectedRange]]
+              isEqual: @"argument"],
+      @"Completion applies required imports and selects the snippet argument together");
+  [[[document textView] undoManager] undo];
+  testAssert ([[document content] isEqual: @"// test\ncal"],
+              @"Undo restores both the completion and its import edit");
+
+  [document setModified: NO];
+  [window setProject: nil];
+  [window close];
+  [project removeWindowController: window];
+  [window release];
+  [project release];
+  if (mode)
+    [defaults setObject: mode forKey: @"YCodeLanguageServerMode"];
+  else
+    [defaults removeObjectForKey: @"YCodeLanguageServerMode"];
+  if (executable)
+    [defaults setObject: executable forKey: @"YCodeLanguageServerPath"];
+  else
+    [defaults removeObjectForKey: @"YCodeLanguageServerPath"];
+  [mode release];
+  [executable release];
+}
+
 static void
 testCompilationCapture (NSString *temporaryDirectory)
 {
@@ -12090,6 +12715,24 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-ide-workflows"])
+    {
+      testDebugSessionGutter (temporaryDirectory);
+      testHiddenRulersDebugGutter ();
+      testDebuggerInspection ();
+      testSemanticEdits (temporaryDirectory);
+      testModelViewer (temporaryDirectory);
+      testAssert ([[AppController developmentEnvironmentSummary]
+                      rangeOfString: @"Executable:"]
+                          .location
+                      != NSNotFound,
+                  @"Environment diagnostics identify the running executable");
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode IDE workflow checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-project-workflows"])
     {
       [NSApp finishLaunching];
@@ -12156,6 +12799,7 @@ main (void)
     {
       testLanguageServer (temporaryDirectory);
       testCodeUnderstanding (temporaryDirectory);
+      testSemanticEdits (temporaryDirectory);
       testCompilationCapture (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode code understanding checks: %lu failures",
@@ -12219,6 +12863,7 @@ main (void)
       testDebuggerBundles (temporaryDirectory);
       testDebuggerRecords ();
       testDebuggerVariables ();
+      testDebuggerInspection ();
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode debugger bundle checks: %lu failures",
              (unsigned long)failures);
@@ -12322,6 +12967,7 @@ main (void)
   if ([arguments containsObject: @"--check-variables"])
     {
       testDebuggerVariables ();
+      testDebuggerInspection ();
       NSLog (@"Ycode debugger variable checks: %lu failures",
              (unsigned long)failures);
       [pool drain];
@@ -12648,6 +13294,7 @@ main (void)
   testSyntaxHighlighting ();
   testDebuggerBundles (temporaryDirectory);
   testDebuggerVariables ();
+  testDebuggerInspection ();
   testCloseModifiedFiles (temporaryDirectory);
   testFindReplace (temporaryDirectory);
   testFileWatchingPreference (temporaryDirectory);
@@ -13021,6 +13668,7 @@ main (void)
   testWindowResizing (temporaryDirectory);
   testLanguageServer (temporaryDirectory);
   testCodeUnderstanding (temporaryDirectory);
+  testSemanticEdits (temporaryDirectory);
   testCompilationCapture (temporaryDirectory);
   testCompilerSettings (temporaryDirectory);
   testInitialCursorPosition (temporaryDirectory);

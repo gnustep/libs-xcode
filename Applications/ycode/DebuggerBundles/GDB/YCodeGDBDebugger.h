@@ -37,12 +37,22 @@
   NSString *_sourceDirectory;
   NSString *_executionFile;
   NSUInteger _executionLine;
+  BOOL _inferiorExited;
+  BOOL _inferiorStopped;
   BOOL _ready;
   BOOL _running;
   BOOL _restartPending;
   BOOL _pausePending;
+  BOOL _inspectionInterruptPending;
   NSString *_storageKey;
   YCodeGDBVariables *_variables;
+  NSMutableDictionary *_inspectionRequests;
+  NSMutableDictionary *_conditions;
+  NSMutableSet *_pendingBreakpoints;
+  NSArray *_stackFrames;
+  NSArray *_threads;
+  NSUInteger _inspectionToken;
+  NSUInteger _inspectionGeneration;
 }
 
 - (void) setDelegate: (id<YCodeDebuggerBackendDelegate>)delegate;
@@ -64,6 +74,7 @@
 - (BOOL) isRunning;
 - (void) receiveData: (NSData *)data;
 - (void) command: (NSString *)command;
+- (void) interruptVariableRead;
 - (void) consoleCommand: (NSString *)command;
 - (void) toggleBreakpointAtFile: (NSString *)file line: (NSUInteger)line;
 /** Whether the path names a source implementation file, excluding headers. */

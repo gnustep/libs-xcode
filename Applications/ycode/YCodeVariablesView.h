@@ -29,7 +29,13 @@
 /** Vertical variables/transcript split for the debugger tab. */
 @interface YCodeVariablesView : NSSplitView
 {
+  NSArray *_inspectionRows;
   NSOutlineView *_outline;
+  NSView *_inspectionPane;
+  NSPopUpButton *_inspectionMode;
+  NSTextField *_inspectionInput;
+  NSButton *_inspectionApply;
+  NSButton *_inspectionRemove;
   NSScrollView *_variablesScroll;
   NSScrollView *_transcriptScroll;
   YCodeDebugger *_debugger;

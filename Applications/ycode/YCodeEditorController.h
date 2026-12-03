@@ -33,6 +33,7 @@
 extern NSString *const YCodeCurrentDocumentDidChangeNotification;
 
 @class YCodeProject;
+@class YCodeProjectReplace;
 @class YCodeEditorDocument;
 
 /** Editor tabs with close buttons and arrows for navigating overflowing tabs. */
@@ -53,6 +54,7 @@ extern NSString *const YCodeCurrentDocumentDidChangeNotification;
 {
   BOOL _fileWatchingStopped;
   YCodeLanguageServer *_languageServer;
+  YCodeProjectReplace *_renamePreview;
   NSDictionary *_compilerConfiguration;
   YCodeCodeBrowser *_codeBrowser;
   NSMutableDictionary *_codeDiagnostics;
@@ -146,6 +148,10 @@ extern NSString *const YCodeCurrentDocumentDidChangeNotification;
 - (void) showDocumentSymbols: (id)sender;
 - (void) findReferences: (id)sender;
 - (void) completeCode: (id)sender;
+- (void) renameSymbol: (id)sender;
+- (void) requestSemanticRename: (NSString *)name
+                    snapshots: (NSDictionary *)snapshots;
+- (void) showCodeIntelligenceStatus: (id)sender;
 - (void) showCodeDiagnostics: (id)sender;
 - (void) quickOpenFile: (id)sender;
 - (BOOL) canGoToDefinition;

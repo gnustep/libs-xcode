@@ -60,11 +60,16 @@
   NSInteger _documentVersion;
   NSString *_compilationDatabaseDirectory;
   NSArray *_fallbackFlags;
+  NSMutableDictionary *_fileStatus;
+  NSMutableDictionary *_progress;
   BOOL _ready;
   BOOL _failed;
 }
 
 + (NSString *) executablePath;
+/** Expand numeric snippet placeholders; unsupported transformations return nil. */
++ (NSString *) textForSnippet: (NSString *)snippet
+                   selection: (NSRange *)selection;
 + (NSString *) languageIDForPath: (NSString *)path;
 + (NSDictionary *) positionForOffset: (NSUInteger)offset inText: (NSString *)text;
 + (NSUInteger) offsetForPosition: (NSDictionary *)position
@@ -85,5 +90,7 @@
                    offset: (NSUInteger)offset
                   context: (id)context;
 - (BOOL) isRunning;
+- (NSDictionary *) documentVersions;
+- (NSString *) statusDescriptionForPath: (NSString *)path;
 @end
 #endif

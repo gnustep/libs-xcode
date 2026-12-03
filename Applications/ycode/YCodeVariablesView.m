@@ -72,7 +72,34 @@
               @"Variables in the paused frame. Expand a value to inspect its children. Globals are scoped to the current source file."];
       [_variablesScroll setDocumentView: _outline];
       _transcriptScroll = RETAIN (transcript);
-      [self addSubview: _variablesScroll];
+      _inspectionPane = [[NSView alloc] initWithFrame: [self bounds]];
+      [_inspectionPane addSubview: _variablesScroll];
+      _inspectionMode = [[NSPopUpButton alloc] initWithFrame: NSZeroRect
+                                                   pullsDown: NO];
+      [_inspectionMode
+          addItemsWithTitles: [NSArray arrayWithObjects: @"Variables",
+                                                       @"Stack Frames",
+                                                       @"Threads",
+                                                       @"Breakpoints", nil]];
+      [_inspectionMode setTarget: self];
+      [_inspectionMode setAction: @selector (inspectionModeChanged:)];
+      [_inspectionPane addSubview: _inspectionMode];
+      _inspectionInput = [[NSTextField alloc] initWithFrame: NSZeroRect];
+      [[_inspectionInput cell] setPlaceholderString: @"Watch expression"];
+      [_inspectionPane addSubview: _inspectionInput];
+      _inspectionApply = [[NSButton alloc] initWithFrame: NSZeroRect];
+      [_inspectionApply setTitle: @"Add Watch"];
+      [_inspectionApply setTarget: self];
+      [_inspectionApply setAction: @selector (applyInspectionInput:)];
+      [_inspectionPane addSubview: _inspectionApply];
+      _inspectionRemove = [[NSButton alloc] initWithFrame: NSZeroRect];
+      [_inspectionRemove setTitle: @"Remove"];
+      [_inspectionRemove setTarget: self];
+      [_inspectionRemove setAction: @selector (removeWatch:)];
+      [_inspectionPane addSubview: _inspectionRemove];
+      [_outline setTarget: self];
+      [_outline setDoubleAction: @selector (activateInspectionRow:)];
+      [self addSubview: _inspectionPane];
       [self addSubview: _transcriptScroll];
       [self setDelegate: self];
       [self layoutPanes];
@@ -91,6 +118,12 @@
   [_outline setDataSource: nil];
   [_outline setDelegate: nil];
   [self setDelegate: nil];
+  RELEASE (_inspectionRows);
+  RELEASE (_inspectionPane);
+  RELEASE (_inspectionMode);
+  RELEASE (_inspectionInput);
+  RELEASE (_inspectionApply);
+  RELEASE (_inspectionRemove);
   RELEASE (_debugger);
   RELEASE (_outline);
   RELEASE (_variablesScroll);
@@ -138,8 +171,14 @@
   CGFloat height = NSHeight ([self bounds]);
   CGFloat divider = _variablesVisible ? [self dividerThickness] : 0;
   CGFloat left = _variablesVisible ? MAX (0, width - divider) * _fraction : 0;
+  [_inspectionPane setHidden: !_variablesVisible];
+  [_inspectionPane setFrame: NSMakeRect (0, 0, left, height)];
   [_variablesScroll setHidden: !_variablesVisible];
-  [_variablesScroll setFrame: NSMakeRect (0, 0, left, height)];
+  [_variablesScroll setFrame: NSMakeRect (0, 30, left, MAX (0, height - 60))];
+  [_inspectionMode setFrame: NSMakeRect (0, MAX (0, height - 28), left, 26)];
+  [_inspectionInput setFrame: NSMakeRect (0, 2, MAX (0, left - 172), 24)];
+  [_inspectionApply setFrame: NSMakeRect (MAX (0, left - 170), 1, 100, 26)];
+  [_inspectionRemove setFrame: NSMakeRect (MAX (0, left - 68), 1, 68, 26)];
   if (_variablesVisible)
     [_outline sizeToFit];
   [_transcriptScroll
@@ -160,7 +199,7 @@
   CGFloat available = NSWidth ([self bounds]) - [self dividerThickness];
   if (available <= 0)
     return;
-  CGFloat fraction = NSWidth ([_variablesScroll frame]) / available;
+  CGFloat fraction = NSWidth ([_inspectionPane frame]) / available;
   if (fraction < 0.1 || fraction > 0.9)
     return;
   _fraction = fraction;
@@ -215,12 +254,168 @@
   [[self window] invalidateCursorRectsForView: self];
 }
 
+- (NSArray *) buildInspectionRows
+{
+  NSInteger mode = [_inspectionMode indexOfSelectedItem];
+  if (mode == 0)
+    return [[_debugger variables] groups];
+  NSArray *source = mode == 1   ? [_debugger stackFrames]
+                    : mode == 2 ? [_debugger threads]
+                                : [_debugger breakpointDetails];
+  NSMutableArray *rows = [NSMutableArray array];
+  NSEnumerator *e = [source objectEnumerator];
+  NSDictionary *entry;
+  while ((entry = [e nextObject]))
+    {
+      NSMutableDictionary *row =
+          [NSMutableDictionary dictionaryWithDictionary: entry];
+      if (mode == 1)
+        {
+          [row setObject: [entry objectForKey: @"addr"] ?: @"" forKey: @"type"];
+          [row setObject: [NSString
+                             stringWithFormat: @"#%@ %@",
+                                              [entry objectForKey: @"level"]
+                                                  ?: @"",
+                                              [entry objectForKey: @"func"]
+                                                  ?: @"??"]
+                  forKey: @"name"];
+          [row setObject: [NSString stringWithFormat: @"%@:%@", [entry objectForKey: @"fullname"] ?: [entry objectForKey: @"file"] ?: @"", [entry objectForKey: @"line"] ?: @""] forKey: @"value"];
+        }
+      else if (mode == 2)
+        {
+          [row
+              setObject: [NSString
+                            stringWithFormat: @"Thread %@ %@",
+                                             [entry objectForKey: @"id"] ?: @"",
+                                             [entry objectForKey: @"name"]
+                                                 ?: @""]
+                 forKey: @"name"];
+          [row setObject: [entry objectForKey: @"state"] ?: @"" forKey: @"value"];
+          [row setObject: [[entry objectForKey: @"frame"] objectForKey: @"func"]
+                             ?: @""
+                  forKey: @"type"];
+        }
+      else
+        {
+          [row setObject: [entry objectForKey: @"location"] forKey: @"name"];
+          [row setObject: [entry objectForKey: @"condition"] forKey: @"value"];
+          [row setObject: [entry objectForKey: @"status"] forKey: @"type"];
+        }
+      [rows addObject: row];
+    }
+  return rows;
+}
+
+- (NSArray *) inspectionRows
+{
+  return _inspectionRows;
+}
+
+- (void) inspectionModeChanged: (id)sender
+{
+  NSInteger mode = [_inspectionMode indexOfSelectedItem];
+  NSArray *titles
+      = mode == 1
+            ? [NSArray arrayWithObjects: @"Frame", @"Source", @"Address", nil]
+        : mode == 2
+            ? [NSArray arrayWithObjects: @"Thread", @"State", @"Function", nil]
+        : mode == 3
+            ? [NSArray
+                  arrayWithObjects: @"Location", @"Condition", @"Status", nil]
+            : [NSArray arrayWithObjects: @"Name", @"Value", @"Type", nil];
+  NSUInteger i;
+  for (i = 0; i < 3; i++)
+    [[[_outline tableColumns] objectAtIndex: i]
+        setHeaderCell: [[[NSTableHeaderCell alloc]
+                          initTextCell: [titles objectAtIndex: i]] autorelease]];
+  [_outline
+      setToolTip:
+          mode == 1 || mode == 2
+              ? @"Double-click a row to select its frame or thread."
+          : mode == 3
+              ? @"Select a breakpoint to set its condition; double-click to copy its current condition."
+              : @"Expand variables and watches to inspect their children in the selected stopped frame."];
+  [_inspectionInput setHidden: mode == 1 || mode == 2];
+  [_inspectionApply setHidden: mode == 1 || mode == 2];
+  [_inspectionRemove setHidden: mode != 0];
+  [_inspectionApply setTitle: mode == 3 ? @"Set Condition" : @"Add Watch"];
+  [[_inspectionInput cell]
+      setPlaceholderString: mode == 3 ? @"Breakpoint condition (empty clears)"
+                                     : @"Watch expression"];
+  [_inspectionInput setStringValue: @""];
+  [self variablesChanged: nil];
+}
+
+- (void) activateInspectionRow: (id)sender
+{
+  NSDictionary *row = [_outline selectedRow] >= 0
+                          ? [_outline itemAtRow: [_outline selectedRow]]
+                          : nil;
+  NSInteger mode = [_inspectionMode indexOfSelectedItem];
+  if (mode == 1 && row)
+    [_debugger
+        selectFrame: MAX (0, [[row objectForKey: @"level"] integerValue])];
+  if (mode == 2 && row)
+    [_debugger selectThread: [row objectForKey: @"id"]];
+  if (mode == 3 && row)
+    [_inspectionInput setStringValue: [row objectForKey: @"condition"] ?: @""];
+}
+
+- (void) applyInspectionInput: (id)sender
+{
+  if ([_debugger isRunning])
+    return;
+  NSString *expression = [[_inspectionInput stringValue]
+      stringByTrimmingCharactersInSet: [NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  if ([_inspectionMode indexOfSelectedItem] == 3)
+    {
+      NSDictionary *row = [_outline selectedRow] >= 0
+                              ? [_outline itemAtRow: [_outline selectedRow]]
+                              : nil;
+      if (row)
+        [_debugger setCondition: expression
+                  forBreakpoint: [row objectForKey: @"location"]];
+    }
+  else if ([expression length])
+    {
+      NSMutableArray *watches =
+          [NSMutableArray arrayWithArray: [_debugger watchExpressions]];
+      if (![watches containsObject: expression])
+        [watches addObject: expression];
+      [_debugger setWatchExpressions: watches];
+      [_inspectionInput setStringValue: @""];
+    }
+}
+
+- (void) removeWatch: (id)sender
+{
+  if ([_debugger isRunning])
+    return;
+  NSDictionary *row = [_outline selectedRow] >= 0
+                          ? [_outline itemAtRow: [_outline selectedRow]]
+                          : nil;
+  NSString *expression = [row objectForKey: @"name"];
+  NSMutableArray *watches =
+      [NSMutableArray arrayWithArray: [_debugger watchExpressions]];
+  if (expression && [watches containsObject: expression])
+    {
+      [watches removeObject: expression];
+      [_debugger setWatchExpressions: watches];
+    }
+}
+
 - (void) variablesChanged: (NSNotification *)notification
 {
   if (notification && [notification object] != _debugger)
     return;
+  ASSIGN (_inspectionRows, [self buildInspectionRows]);
+  [_inspectionApply
+      setEnabled: [_debugger supportsInspection] && ![_debugger isRunning]];
+  [_inspectionRemove
+      setEnabled: [_debugger supportsInspection] && ![_debugger isRunning]];
   [_outline reloadData];
-  NSEnumerator *groups = [[[_debugger variables] groups] objectEnumerator];
+  NSEnumerator *groups = [[self inspectionRows] objectEnumerator];
   id group;
   while ((group = [groups nextObject]) != nil)
     [_outline expandItem: group];
@@ -230,7 +425,7 @@
     numberOfChildrenOfItem: (id)item
 {
   return item ? [[item objectForKey: @"children"] count]
-              : [[[_debugger variables] groups] count];
+              : [[self inspectionRows] count];
 }
 
 - (id) outlineView: (NSOutlineView *)outline
@@ -238,7 +433,7 @@
            ofItem: (id)item
 {
   return [(item ? [item objectForKey: @"children"]
-                : [[_debugger variables] groups]) objectAtIndex: index];
+                : [self inspectionRows]) objectAtIndex: index];
 }
 
 - (BOOL) outlineView: (NSOutlineView *)outline isItemExpandable: (id)item
