@@ -962,6 +962,7 @@ YCReadValue (NSScanner *scanner)
   BOOL inspectionInterrupted
       = _inspectionInterruptPending && [event isEqual: @"stopped"] &&
         [[record objectForKey: @"signal-name"] isEqual: @"SIGINT"];
+  BOOL exiting = NO;
   if ([event isEqual: @"stopped"])
     {
       _inferiorExited = [[record objectForKey: @"reason"] hasPrefix: @"exited"];
@@ -972,7 +973,10 @@ YCReadValue (NSScanner *scanner)
       if (!inspectionInterrupted && !_pausePending && !_restartPending &&
           [[record objectForKey: @"reason"] isEqual: @"signal-received"] &&
           [[record objectForKey: @"signal-name"] isEqual: @"SIGINT"])
-        [self command: @"-gdb-exit"];
+        {
+          exiting = YES;
+          [self command: @"-gdb-exit"];
+        }
       _pausePending = NO;
       _running = NO;
       [_executionFile release];
@@ -1016,10 +1020,11 @@ YCReadValue (NSScanner *scanner)
                    stoppedAtFile: _executionFile
                             line: _executionLine];
     }
-  if (!restarting && !inspectionInterrupted
+  if (!restarting && !inspectionInterrupted && !exiting
       && (frame || [event isEqual: @"stopped"]))
     [self refreshInspection];
-  if (!restarting && !inspectionInterrupted && ![record objectForKey: @"token"])
+  if (!restarting && !inspectionInterrupted && !exiting
+      && ![record objectForKey: @"token"])
     [_variables handleRecord: record];
   NSDictionary *bp = [record objectForKey: @"bkpt"];
   file = [bp objectForKey: @"fullname"] ?: [bp objectForKey: @"file"];
