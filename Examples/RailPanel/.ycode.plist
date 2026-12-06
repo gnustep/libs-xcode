@@ -1,0 +1,5 @@
+{
+  Executable = "RailPanel.app/RailPanel";
+  CleanTarget = clean;
+  DebuggerBackend = gdb;
+}
