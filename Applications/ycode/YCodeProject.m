@@ -2223,21 +2223,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                      stringByAppendingPathComponent: @".ycode.plist"]];
 }
 
-- (BOOL) createSettingsFile: (NSError **)error
+- (BOOL) saveSettingsFile: (NSError **)error
 {
-  if (![self canCreateSettingsFile])
-    {
-      if (error)
-        *error = [NSError
-            errorWithDomain: NSCocoaErrorDomain
-                       code: NSFileWriteUnknownError
-                   userInfo:
-                       [NSDictionary
-                           dictionaryWithObject:
-                               @"Settings can only be created for a directory or ProjectCenter project without an existing .ycode.plist."
-                                         forKey: NSLocalizedDescriptionKey]];
-      return NO;
-    }
   NSMutableDictionary *settings =
       [NSMutableDictionary dictionaryWithDictionary: _settings];
   [settings removeObjectForKey: @"ProjectCenterMetadata"];
@@ -2268,15 +2255,31 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   return YES;
 }
 
+- (BOOL) createSettingsFile: (NSError **)error
+{
+  if (![self canCreateSettingsFile])
+    {
+      if (error)
+        *error = [NSError
+            errorWithDomain: NSCocoaErrorDomain
+                       code: NSFileWriteUnknownError
+                   userInfo:
+                       [NSDictionary
+                           dictionaryWithObject:
+                               @"Settings can only be created for a directory or ProjectCenter project without an existing .ycode.plist."
+                                         forKey: NSLocalizedDescriptionKey]];
+      return NO;
+    }
+  return [self saveSettingsFile: error];
+}
+
 - (BOOL) saveProjectToPath: (NSString *)path
 {
   if (_directoryProject)
     {
       if (![[path stringByStandardizingPath] isEqual: _projectPath])
         return NO;
-      BOOL saved = [_settings
-          writeToFile: [path stringByAppendingPathComponent: @".ycode.plist"]
-           atomically: YES];
+      BOOL saved = [self saveSettingsFile: NULL];
       if (saved)
         [self updateChangeCount: NSChangeCleared];
       return saved;

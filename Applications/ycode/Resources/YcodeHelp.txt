@@ -48,7 +48,7 @@ Ycode runs make in the folder you opened. Your makefiles remain responsible for 
 
 Build uses make's default target unless you configure another target. Clean uses clean. Tests use check for GNUmakefile projects and test otherwise. Hidden entries and the obj and build directories are omitted from the navigator.
 
-Optional settings are stored in .ycode.plist in the project folder. File > Create .ycode.plist creates and opens this file when it does not exist. Ycode tries to find a built executable and may ask you to choose one. Build first if needed. Cancelling the chooser leaves the settings file uncreated.
+Optional settings are stored in .ycode.plist in the project folder. File > Create .ycode.plist creates and opens this file when it does not exist. Save Project also creates or updates directory-project settings with default Clean and Test targets. An executable is optional when creating settings. Run and Debug discover a built executable or ask you to choose one when none is configured, then save it for immediate use. Build first if needed. Cancelling the chooser leaves settings unchanged.
 
 Example settings:
 
@@ -112,7 +112,7 @@ Project will not open: confirm the selected path exists and is readable. An Xcod
 
 Build tool not found: start Ycode with the GNUstep development environment configured. Makefile projects require make and the tools referenced by their rules. Xcode builds on GNUstep require buildtool; native macOS builds require Xcode's command-line tools. Read Console for the exact failing command.
 
-Run or Debug unavailable: select a runnable target. For a folder project, build the program and configure Executable in .ycode.plist, then reopen the folder. Check that the path points to an executable file rather than an application bundle directory.
+Run or Debug unavailable: select a runnable target. For a folder project, build the program, then use Run or Debug to discover or select and save its executable. Reopen the folder only after editing Executable manually in .ycode.plist. Check that the path points to an executable file rather than an application bundle directory.
 
 Tests fail immediately: confirm the configured test target exists. GNUstep XCTest execution requires xctest on PATH. Read Console for build and runner errors before investigating individual test results.
 

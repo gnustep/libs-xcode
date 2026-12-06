@@ -44,9 +44,11 @@ and folders containing a GNUmakefile or Makefile.
   be selected and copied.
 - Use **File > Create .ycode.plist** for a directory or ProjectCenter project
   without an existing settings file. Xcode projects do not use this command. The command creates and opens the file, preserving current
-  settings, adding the runnable executable, and supplying default Clean and Test
-  targets. If automatic detection is ambiguous, choose the executable in a file
-  panel. Add build targets or architecture environments as needed.
+  settings, adding an identifiable runnable executable, and supplying default
+  Clean and Test targets. Save Project also creates settings for directory
+  projects, even before an executable exists. Run and Debug discover or ask for
+  a missing executable and save the selection. Add build targets or architecture
+  environments as needed.
 
 Ycode also provides **Edit > Replace in Project** with a before/after preview and
 undoable edits, and **Project > Source Control** for local Git status, diffs,

@@ -2128,6 +2128,70 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   [_consoleTextView scrollRangeToVisible: NSMakeRange ([storage length], 0)];
 }
 
+- (NSString *) chooseRunExecutable
+{
+  NSOpenPanel *panel = [NSOpenPanel openPanel];
+  [panel setTitle: @"Choose Project Executable"];
+  [panel
+      setMessage:
+          @"Select the executable to use for Run and Debug. Build first if needed. For an application, select the executable inside its bundle."];
+  [panel setCanChooseDirectories: NO];
+  [panel setCanChooseFiles: YES];
+  [panel setAllowsMultipleSelection: NO];
+  [panel setTreatsFilePackagesAsDirectories: YES];
+  [panel
+      setDirectoryURL: [NSURL fileURLWithPath: [_project projectDirectoryPath]]];
+  return [panel runModal] == NSModalResponseOK ? [[panel URL] path] : nil;
+}
+
+/* Resolve and persist a directory project's executable only for Run/Debug. */
+- (BOOL) prepareRun
+{
+  if (!_project || [[_project buildSystem] isBusy])
+    return NO;
+  if (![_project isDirectoryProject])
+    return YES;
+  id configured = [[_project settings] objectForKey: @"Executable"];
+  if ([configured isKindOfClass: [NSString class]] && [configured length])
+    return YES;
+  NSString *executable = [_project settingsExecutablePath];
+  if (![executable length])
+    {
+      executable = [self chooseRunExecutable];
+      if (![executable length])
+        return NO;
+      BOOL directory = NO;
+      NSFileManager *manager = [NSFileManager defaultManager];
+      if (![manager fileExistsAtPath: executable isDirectory: &directory]
+          || directory || ![manager isExecutableFileAtPath: executable])
+        {
+          NSAlert *alert = AUTORELEASE ([[NSAlert alloc] init]);
+          [alert setMessageText: @"The selected file is not executable."];
+          [alert runModal];
+          return NO;
+        }
+      NSString *root =
+          [[_project projectDirectoryPath] stringByAppendingString: @"/"];
+      if ([executable hasPrefix: root])
+        executable = [executable substringFromIndex: [root length]];
+    }
+  RETAIN (configured);
+  [[_project settings] setObject: executable forKey: @"Executable"];
+  BOOL saved = [_project saveProjectToPath: [_project projectPath]];
+  if (!saved)
+    {
+      if (configured)
+        [[_project settings] setObject: configured forKey: @"Executable"];
+      else
+        [[_project settings] removeObjectForKey: @"Executable"];
+      NSAlert *alert = AUTORELEASE ([[NSAlert alloc] init]);
+      [alert setMessageText: @"The project settings could not be saved."];
+      [alert runModal];
+    }
+  RELEASE (configured);
+  return saved;
+}
+
 - (BOOL) prepareBuild
 {
   if (!_project || [[_project buildSystem] isBusy])
@@ -2219,7 +2283,8 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (IBAction) debugProject: (id)sender
 {
-  if ([self prepareBuild] && [[_project buildSystem] debug])
+  if ([self prepareRun] && [self prepareBuild] &&
+      [[_project buildSystem] debug])
     {
       [_debuggerTextView setString: @""];
       [_bottomTabView selectTabViewItemWithIdentifier: @"debugger"];
@@ -2308,7 +2373,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (IBAction) runProject: (id)sender
 {
-  if ([self prepareBuild])
+  if ([self prepareRun] && [self prepareBuild])
     [_project runProject];
 }
 

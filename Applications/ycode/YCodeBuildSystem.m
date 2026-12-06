@@ -633,7 +633,7 @@
       [self
           reportError:
               [_project isDirectoryProject]
-                  ? @"Set Executable in .ycode.plist and reopen the folder to enable Run and Debug.\n"
+                  ? @"Use Run or Debug to select an executable, or set Executable in .ycode.plist and reopen the folder.\n"
                   : @"The project has no runnable application or command-line target.\n"];
       return NO;
     }

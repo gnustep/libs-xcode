@@ -72,6 +72,27 @@
 #include <errno.h>
 #endif
 
+@interface YCodeWindowController (RunSettingsTesting)
+- (BOOL) prepareRun;
+@end
+
+@interface YCodeRunSettingsTestController : YCodeWindowController
+{
+@public
+  NSString *chosenExecutable;
+  BOOL askedForExecutable;
+}
+
+@end
+@implementation YCodeRunSettingsTestController
+- (NSString *) chooseRunExecutable
+{
+  askedForExecutable = YES;
+  return chosenExecutable;
+}
+
+@end
+
 @interface YCodeTerminalView (Testing)
 - (BOOL) cellAtRow: (NSInteger)row
            column: (int)column
@@ -8247,6 +8268,44 @@ testMakeDirectory (NSString *temporaryDirectory)
               @"Refresh discovers externally added files");
   NSString *settingsPath =
       [directory stringByAppendingPathComponent: @".ycode.plist"];
+  testAssert (![manager fileExistsAtPath: settingsPath],
+              @"Opening and browsing a directory does not create settings");
+  testAssert ([project saveProjectToPath: directory],
+              @"Save Project creates settings before a product exists");
+  NSDictionary *savedDefaults =
+      [NSDictionary dictionaryWithContentsOfFile: settingsPath];
+  testAssert (
+      [[savedDefaults objectForKey: @"CleanTarget"] isEqual: @"clean"] &&
+          [[savedDefaults objectForKey: @"TestTarget"] isEqual: @"test"]
+          && ![savedDefaults objectForKey: @"Executable"],
+      @"Save Project supplies defaults without requiring an executable");
+  [manager removeItemAtPath: settingsPath error: NULL];
+  YCodeRunSettingsTestController *selectionWindow =
+      [[YCodeRunSettingsTestController alloc] init];
+  [selectionWindow setProject: project];
+  testAssert (![selectionWindow prepareRun]
+                  && selectionWindow->askedForExecutable
+                  && ![manager fileExistsAtPath: settingsPath]
+                  && ![[project settings] objectForKey: @"Executable"],
+              @"Cancelling executable selection does not create settings");
+  NSString *chosenTool =
+      [directory stringByAppendingPathComponent: @"Chosen Tool"];
+  writeExecutable (chosenTool, @"#!/bin/sh\nexit 0\n");
+  selectionWindow->chosenExecutable = chosenTool;
+  testAssert (
+      [selectionWindow prepareRun] &&
+          [[[NSDictionary dictionaryWithContentsOfFile: settingsPath]
+              objectForKey: @"Executable"] isEqual: @"Chosen Tool"],
+      @"Run saves a chosen executable using a relative path with spaces");
+  selectionWindow->askedForExecutable = NO;
+  testAssert ([selectionWindow prepareRun]
+                  && !selectionWindow->askedForExecutable,
+              @"Configured executables do not prompt again");
+  [selectionWindow setProject: nil];
+  [selectionWindow release];
+  [manager removeItemAtPath: chosenTool error: NULL];
+  [manager removeItemAtPath: settingsPath error: NULL];
+  [[project settings] removeObjectForKey: @"Executable"];
   BOOL wasEdited = [project isDocumentEdited];
   AppController *app = AUTORELEASE ([[AppController alloc] init]);
   NSMenu *savedMenu = [[NSApp mainMenu] retain];
@@ -8319,6 +8378,34 @@ testMakeDirectory (NSString *temporaryDirectory)
           [[createdSettings objectForKey: @"CustomSetting"]
               isEqual: @"preserved"],
       @"Created settings preserve current values and make target defaults");
+  [manager removeItemAtPath: settingsPath error: NULL];
+  YCodeWindowController *runWindow = [[YCodeWindowController alloc] init];
+  [runWindow setProject: project];
+  testAssert (
+      [runWindow prepareRun] &&
+          [[[NSDictionary dictionaryWithContentsOfFile: settingsPath]
+              objectForKey: @"Executable"] isEqual: @"obj/ExampleTool"],
+      @"Run preparation discovers and saves an executable without reopening");
+  [[project settings] setObject: @"special-clean" forKey: @"CleanTarget"];
+  [[project settings]
+      setObject: [NSDictionary
+                    dictionaryWithObject: [NSDictionary
+                                             dictionaryWithObject: @"custom-cc"
+                                                           forKey: @"CC"]
+                                  forKey: @"arm64"]
+         forKey: @"ArchitectureEnvironments"];
+  testAssert (
+      [project saveProjectToPath: directory] &&
+          [[[NSDictionary dictionaryWithContentsOfFile: settingsPath]
+              objectForKey: @"CleanTarget"] isEqual: @"special-clean"]
+          && [[NSDictionary dictionaryWithContentsOfFile: settingsPath]
+                 objectForKey: @"ArchitectureEnvironments"]
+                 != nil,
+      @"Repeated settings saves preserve custom targets and toolchains");
+  [[project settings] setObject: @"clean" forKey: @"CleanTarget"];
+  [[project settings] removeObjectForKey: @"ArchitectureEnvironments"];
+  [runWindow setProject: nil];
+  [runWindow release];
   NSData *originalSettings = [NSData dataWithContentsOfFile: settingsPath];
   testAssert (![project canCreateSettingsFile]
                   && ![project createSettingsFile: NULL] &&
