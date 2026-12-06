@@ -1,0 +1,26 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    AppController = {
+	Actions = (
+	    "incrementCounter:"
+	);
+	Outlets = (
+	    statusLabel,
+	    window
+	);
+	Super = NSObject;
+    };
+    FirstResponder = {
+	Actions = (
+	    "incrementCounter:"
+	);
+	Super = NSObject;
+    };
+    NSApplication = {
+	Actions = (
+	    "orderFrontStandardAboutPanel:",
+	    "terminate:"
+	);
+	Super = NSResponder;
+    };
+}

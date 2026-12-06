@@ -1,0 +1,5 @@
+{
+  Executable = "FirstApp.app/FirstApp";
+  CleanTarget = clean;
+  DebuggerBackend = gdb;
+}

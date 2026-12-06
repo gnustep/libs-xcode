@@ -20,6 +20,9 @@ which is (LGPLv2.1) for the libraries/framworks.
 
 ### 1.2 Ycode
 
+**New to GNUstep? [Build your first app in Ycode](Documentation/Ycode-Quickstart.md)**
+— a 15-minute Debian walkthrough with a Gorm interface and a live breakpoint.
+
 Ycode is the GNUstep graphical IDE included in this repository. It uses
 libs-xcode to work with Xcode projects and also opens ProjectCenter projects
 and folders containing a GNUmakefile or Makefile.
