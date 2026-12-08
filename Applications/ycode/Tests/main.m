@@ -5367,10 +5367,11 @@ testEditorBundles (void)
   YCodeEditorRegistry *registry = [[YCodeEditorRegistry alloc]
       initWithSearchPaths: resources ? [NSArray arrayWithObject: resources]
                                     : [NSArray array]];
-  testAssert ([[registry editorIdentifiers]
-                  isEqual: [NSArray arrayWithObjects: @"image", @"model",
-                                                    @"sound", @"text", nil]],
-              @"Discover the independently loaded editor bundles");
+  testAssert (
+      [[registry editorIdentifiers]
+          isEqual: [NSArray arrayWithObjects: @"buildtool", @"image", @"model",
+                                            @"sound", @"text", nil]],
+      @"Discover the independently loaded editor bundles");
   Class text = [registry editorClassForFilePath: @"Source.m"];
   Class image = [registry editorClassForFilePath: @"Picture.PNG"];
   Class sound = [registry editorClassForFilePath: @"Audio.WAV"];
@@ -5409,6 +5410,312 @@ testEditorBundles (void)
       [registry editorClassForFilePath: @"Source.m"] == Nil,
       @"An empty registry does not silently create a hard-coded editor");
   [registry release];
+}
+
+/* Bundle API declarations let these tests exercise the dynamically loaded editor. */
+@interface YCodeEditorDocument (BuildtoolTesting)
+- (BOOL) setBuildtoolValue: (id)value
+                   forKey: (NSString *)key
+                    scope: (NSString *)scope
+                    error: (NSString **)error;
+- (BOOL) commitDraft;
+- (BOOL) commitSource;
+- (void) changeMode: (id)sender;
+- (void) changeScope: (id)sender;
+- (void) choiceChanged: (id)sender;
+- (void) resetEntry: (id)sender;
+- (void) filterSettings: (id)sender;
+- (void) controlTextDidChange: (NSNotification *)notification;
+@end
+
+static void
+testBuildtoolEditor (NSString *directory)
+{
+  [[NSFileManager defaultManager] createDirectoryAtPath: directory
+                            withIntermediateDirectories: YES
+                                             attributes: nil
+                                                  error: NULL];
+  NSString *path =
+      [directory stringByAppendingPathComponent: @"buildtool.plist"];
+  [@"all:\n\t@true\n"
+      writeToFile: [directory stringByAppendingPathComponent: @"GNUmakefile"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  YCodeProject *project = AUTORELEASE ([[YCodeProject alloc] init]);
+  testAssert (
+      [project readFromURL: [NSURL fileURLWithPath: directory]
+                    ofType: @"YCodeMakeProjectType"
+                     error: NULL]
+          && [project createBuildtoolConfiguration: NULL] &&
+          [[NSDictionary dictionaryWithContentsOfFile: path] count] == 0,
+      @"Create an empty buildtool configuration in the project folder");
+  NSData *created = [NSData dataWithContentsOfFile: path];
+  testAssert (![project createBuildtoolConfiguration: NULL] &&
+                  [[NSData dataWithContentsOfFile: path] isEqual: created],
+              @"Creating a configuration never replaces an existing file");
+  YCodeProject *unsaved = AUTORELEASE ([[YCodeProject alloc] init]);
+  testAssert (![unsaved createBuildtoolConfiguration: NULL],
+              @"An unsaved project cannot create a buildtool configuration");
+  NSString *fixture
+      = @"{ buildType = linear; headerPaths = (\"/path with spaces\"); additional = (\"-lparent\"); App = { additional = (\"-lchild\"); }; \"# Comment\" = \"Keep me\"; custom = { nested = (one, two); }; copylibs = YES; }";
+  [fixture writeToFile: path
+            atomically: YES
+              encoding: NSUTF8StringEncoding
+                 error: NULL];
+  YCodeEditorDocument *document =
+      [[YCodeEditorDocument alloc] initWithFilePath: path];
+  testAssert (
+      [[[document class] editorIdentifier] isEqual: @"buildtool"] &&
+          [document loadFromFile] && [document isEditable]
+          && ![document isModified],
+      @"buildtool.plist opens in the structured editor without changing the file");
+  testAssert (
+      [[[[YCodeEditorRegistry sharedRegistry]
+          editorClassForFilePath: @"Other.plist"] editorIdentifier]
+          isEqual: @"text"],
+      @"The specialized editor does not capture unrelated property lists");
+  NSView *root = [document editorView];
+  NSWindow *window =
+      [[NSWindow alloc] initWithContentRect: NSMakeRect (0, 0, 920, 680)
+                                  styleMask: NSTitledWindowMask
+                                    backing: NSBackingStoreBuffered
+                                      defer: NO];
+  [window setReleasedWhenClosed: NO];
+  [window setContentView: root];
+  [window orderFront: nil];
+  [window display];
+  NSPopUpButton *choices = [document valueForKey: @"choices"];
+  [choices selectItemWithTitle: @"parallel"];
+  [document choiceChanged: choices];
+  testAssert ([document isModified] && [document saveToFile],
+              @"The build-mode popup changes and saves the setting");
+  NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile: path];
+  testAssert (
+      [[saved objectForKey: @"buildType"] isEqual: @"parallel"] &&
+          [[[saved objectForKey: @"headerPaths"] objectAtIndex: 0]
+              isEqual: @"/path with spaces"]
+          && [[saved objectForKey: @"# Comment"] isEqual: @"Keep me"] &&
+          [[saved objectForKey: @"custom"]
+              isEqual: [NSDictionary
+                          dictionaryWithObject: [NSArray
+                                                   arrayWithObjects: @"one",
+                                                                    @"two",
+                                                                    nil]
+                                        forKey: @"nested"]]
+          && [[saved objectForKey: @"copylibs"] isEqual: @"YES"],
+      @"Form saves preserve paths, unknown dictionaries, comment entries and unsupported keys");
+  NSString *error = nil;
+  testAssert (![document setBuildtoolValue: @"0"
+                                    forKey: @"maxConcurrentOperationCount"
+                                     scope: @""
+                                     error: &error]
+                  && error != nil,
+              @"A nonpositive parallel worker limit is rejected");
+  testAssert (
+      ![document setBuildtoolValue: @"distributed"
+                            forKey: @"buildType"
+                             scope: @""
+                             error: NULL]
+          && ![document setBuildtoolValue: @"parallel"
+                                   forKey: @"buildType"
+                                    scope: @"App"
+                                    error: NULL],
+      @"Unsupported build modes and ineffective target overrides are rejected");
+  testAssert (
+      ![document
+          setBuildtoolValue: [NSDictionary dictionaryWithObject: @"replacement"
+                                                        forKey: @"["]
+                     forKey: @"searchReplace"
+                      scope: @""
+                      error: NULL],
+      @"Invalid script replacement regular expressions are rejected");
+  testAssert ([document setBuildtoolValue: [NSArray arrayWithObject: @"-lnew"]
+                                   forKey: @"additional"
+                                    scope: @"App"
+                                    error: NULL]
+                  && [document saveToFile],
+              @"Linker values can be overridden for a target");
+  saved = [NSDictionary dictionaryWithContentsOfFile: path];
+  testAssert (
+      [[saved objectForKey: @"additional"]
+          isEqual: [NSArray arrayWithObject: @"-lparent"]]
+          && [[[saved objectForKey: @"App"] objectForKey: @"additional"]
+              isEqual: [NSArray arrayWithObject: @"-lnew"]],
+      @"Target edits replace the local list without altering project values");
+  testAssert (
+      [document setBuildtoolValue: nil
+                           forKey: @"additional"
+                            scope: @"App"
+                            error: NULL]
+          && [document saveToFile] &&
+          [[[NSDictionary dictionaryWithContentsOfFile: path]
+              objectForKey: @"App"] objectForKey: @"additional"]
+              == nil,
+      @"Use project value removes the override instead of copying inherited values");
+  // Scope filtering and empty searches must not crash or create empty keys.
+  NSComboBox *scope = [document valueForKey: @"scopeField"];
+  [scope setStringValue: @"App"];
+  [document changeScope: scope];
+  NSArray *visible = [document valueForKey: @"visibleSettings"];
+  testAssert (
+      [visible count] == 5,
+      @"Target scope exposes only the five implemented linker overrides");
+  [scope setStringValue: @""];
+  [document changeScope: scope];
+  [[document valueForKey: @"settingsTable"]
+          selectRowIndexes: [NSIndexSet indexSetWithIndex: 0]
+      byExtendingSelection: NO];
+  [document resetEntry: nil];
+  testAssert ([document saveToFile] &&
+                  [[NSDictionary dictionaryWithContentsOfFile: path]
+                      objectForKey: @"buildType"]
+                      == nil,
+              @"Use default removes an explicit value");
+  NSTextField *search = [document valueForKey: @"search"];
+  [search setStringValue: @"no-such-setting"];
+  [document filterSettings: search];
+  testAssert (
+      [[document valueForKey: @"visibleSettings"] count] == 0 &&
+          [document saveToFile],
+      @"An empty search leaves the document valid and creates no entries");
+  [search setStringValue: @""];
+  [document filterSettings: search];
+  NSData *before = [NSData dataWithContentsOfFile: path];
+  [document setContent: @"{ buildType = parallel; headerPaths = wrong; }"];
+  testAssert (
+      ![document writeContentsToFile] &&
+          [[NSData dataWithContentsOfFile: path] isEqual: before],
+      @"Invalid known value types in Source cannot overwrite the file");
+  [document setContent: @"{ unfinished = "];
+  testAssert (![document writeContentsToFile] &&
+                  [[NSData dataWithContentsOfFile: path] isEqual: before],
+              @"Malformed source cannot overwrite a valid file");
+  [document
+      setContent:
+          @"{ buildType = parallel; maxConcurrentOperationCount = 3; substitutions = { \"-lremove\" = \"\"; }; }"];
+  testAssert ([document saveToFile] && ![document isModified],
+              @"Valid source edits save and clear the dirty state");
+  [fixture writeToFile: path
+            atomically: YES
+              encoding: NSUTF8StringEncoding
+                 error: NULL];
+  [document checkForExternalChanges];
+  testAssert (
+      [document hasExternalChanges],
+      @"External changes are detected even within one timestamp interval");
+  testAssert (
+      [document loadFromFile] && [document editorView] == root
+          && ![document hasExternalChanges],
+      @"Reload keeps the editor view stable and clears the external-change state");
+  NSPopUpButton *mode = [document valueForKey: @"mode"];
+  [mode selectItemAtIndex: 0];
+  [document changeMode: mode];
+  // Exercise pending invalid form input, rather than just the validation helper.
+  NSTableView *settingsTable = [document valueForKey: @"settingsTable"];
+  [settingsTable selectRowIndexes: [NSIndexSet indexSetWithIndex: 2]
+             byExtendingSelection: NO];
+  NSComboBox *field = [document valueForKey: @"field"];
+  [field setStringValue: @"-2"];
+  [document controlTextDidChange:
+                [NSNotification
+                    notificationWithName: NSControlTextDidChangeNotification
+                                  object: field]];
+  before = [NSData dataWithContentsOfFile: path];
+  testAssert (
+      ![document writeContentsToFile] &&
+          [[NSData dataWithContentsOfFile: path] isEqual: before],
+      @"Pending invalid form edits block saving without losing the draft");
+  [field setStringValue: @"4"];
+  testAssert ([document saveToFile] &&
+                  [[[NSDictionary dictionaryWithContentsOfFile: path]
+                      objectForKey: @"maxConcurrentOperationCount"] intValue]
+                      == 4,
+              @"Correcting an invalid form value allows saving");
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--buildtool-editor-screenshot"])
+    {
+      [window display];
+      NSBitmapImageRep *bitmap =
+          [root bitmapImageRepForCachingDisplayInRect: [root bounds]];
+      [root cacheDisplayInRect: [root bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-buildtool-editor.png"
+           atomically: YES];
+    }
+  [@"{ broken = " writeToFile: path
+                   atomically: YES
+                     encoding: NSUTF8StringEncoding
+                        error: NULL];
+  testAssert (
+      [document loadFromFile] && [[document content] isEqual: @"{ broken = "]
+          && ![document writeContentsToFile],
+      @"A malformed plist opens in Source for repair and is not silently replaced");
+  [document setContent: @"{}"];
+  testAssert ([document saveToFile],
+              @"Malformed files can be repaired in Source");
+  // Unknown typed values must survive both form saves and Source previews.
+  NSDictionary *typed = [NSDictionary
+      dictionaryWithObjectsAndKeys: [NSNumber numberWithBool: YES],
+                                   @"customFlag",
+                                   [NSDate
+                                       dateWithTimeIntervalSince1970: 12345],
+                                   @"customDate",
+                                   [@"opaque"
+                                       dataUsingEncoding: NSUTF8StringEncoding],
+                                   @"customData", nil];
+  NSData *binary = [NSPropertyListSerialization
+      dataWithPropertyList: typed
+                    format: NSPropertyListBinaryFormat_v1_0
+                   options: 0
+                     error: NULL];
+  [binary writeToFile: path atomically: YES];
+  testAssert ([document loadFromFile],
+              @"Binary property lists load in the editor");
+  [mode selectItemAtIndex: 0];
+  [document changeMode: mode];
+  testAssert ([document setBuildtoolValue: @"parallel"
+                                   forKey: @"buildType"
+                                    scope: @""
+                                    error: NULL]
+                  && [document saveToFile],
+              @"Form changes save binary property lists");
+  NSPropertyListFormat format;
+  NSDictionary *roundTrip = [NSPropertyListSerialization
+      propertyListWithData: [NSData dataWithContentsOfFile: path]
+                   options: NSPropertyListImmutable
+                    format: &format
+                     error: NULL];
+  testAssert (
+      format == NSPropertyListBinaryFormat_v1_0 &&
+          [[roundTrip objectForKey: @"customDate"]
+              isEqual: [typed objectForKey: @"customDate"]]
+          && [[roundTrip objectForKey: @"customData"]
+              isEqual: [typed objectForKey: @"customData"]]
+          && [[roundTrip objectForKey: @"customFlag"]
+              isKindOfClass: [NSNumber class]],
+      @"Form saves retain binary format and unknown data, date and boolean types");
+  [mode selectItemAtIndex: 1];
+  [document changeMode: mode];
+  [document setContent: [document content]];
+  testAssert (
+      [document saveToFile],
+      @"The XML source preview preserves typed values when edited and saved");
+  roundTrip = [NSPropertyListSerialization
+      propertyListWithData: [NSData dataWithContentsOfFile: path]
+                   options: NSPropertyListImmutable
+                    format: NULL
+                     error: NULL];
+  testAssert (
+      [[roundTrip objectForKey: @"customDate"]
+          isEqual: [typed objectForKey: @"customDate"]]
+          && [[roundTrip objectForKey: @"customData"]
+              isEqual: [typed objectForKey: @"customData"]],
+      @"Source round trips unknown date and data entries without coercion to strings");
+  [window orderOut: nil];
+  [window release];
+  [document release];
 }
 
 static void
@@ -12874,10 +13181,20 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-buildtool-editor"])
+    {
+      testBuildtoolEditor (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode buildtool editor checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-editor-bundles"])
     {
       testEditorBundles ();
       testEditorBundleFiles (temporaryDirectory);
+      testBuildtoolEditor (temporaryDirectory);
       testModelViewer (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode editor bundle checks: %lu failures",
@@ -13775,6 +14092,7 @@ main (void)
   testEditorEditing (temporaryDirectory);
   testEditorBundles ();
   testEditorBundleFiles (temporaryDirectory);
+  testBuildtoolEditor (temporaryDirectory);
   testModelViewer (temporaryDirectory);
   testEditorTabOverflow ();
   testEditorFiles (temporaryDirectory);

@@ -103,6 +103,8 @@
 - (BOOL) canCreateSettingsFile;
 - (NSString *) settingsExecutablePath;
 - (BOOL) createSettingsFile: (NSError **)error;
+/** Create an empty buildtool configuration without replacing an existing file. */
+- (BOOL) createBuildtoolConfiguration: (NSError **)error;
 - (void) refreshDirectoryFiles;
 
 /**

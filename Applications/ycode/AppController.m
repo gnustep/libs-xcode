@@ -283,6 +283,9 @@ YCodeFileURLFromPath (NSString *path)
   [fileMenu
       addItem: YCodeMenuItem (@"Create .ycode.plist",
                              @selector (createProjectSettings:), @"", self)];
+  [fileMenu addItem: YCodeMenuItem (@"Create buildtool.plist",
+                                   @selector (createBuildtoolConfiguration:),
+                                   @"", self)];
   [fileMenu
       addItem: YCodeMenuItem (@"Export ProjectCenter Project...",
                              @selector (exportProjectCenter:), @"", self)];
@@ -764,6 +767,25 @@ YCodeFileURLFromPath (NSString *path)
                    stringByAppendingPathComponent: @".ycode.plist"]];
 }
 
+- (IBAction) createBuildtoolConfiguration: (id)sender
+{
+  YCodeProject *project = [self currentProject];
+  if (![[project projectPath] length])
+    return;
+  NSString *path = [[project projectDirectoryPath]
+      stringByAppendingPathComponent: @"buildtool.plist"];
+  if (![[NSFileManager defaultManager] fileExistsAtPath: path])
+    {
+      NSError *error = nil;
+      if (![project createBuildtoolConfiguration: &error])
+        {
+          [[NSAlert alertWithError: error] runModal];
+          return;
+        }
+    }
+  [[project editorController] openFile: path];
+}
+
 - (IBAction) exportProjectCenter: (id)sender
 {
   YCodeProject *project = [self currentProject];
@@ -1200,6 +1222,8 @@ YCodeFileURLFromPath (NSString *path)
                                                     : @"Open Terminal"];
       return controller != nil;
     }
+  if (action == @selector (createBuildtoolConfiguration:))
+    return [[[self currentProject] projectPath] length] > 0;
   if (action == @selector (createProjectSettings:))
     return [[self currentProject] canCreateSettingsFile];
   if (action == @selector (showProjectCompilerSettings:))

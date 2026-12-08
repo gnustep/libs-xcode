@@ -1,6 +1,6 @@
 # Ycode editor bundles
 
-Ycode loads the Text, Image, Sound, and Model bundles from its `Editors` resources.
+Ycode loads the Text, Image, Sound, Model, and Buildtool bundles from its `Editors` resources.
 It also searches `Library/Ycode/Editors` in the system, local, and user domains,
 using Foundation's platform-specific library paths. Restart Ycode after adding
 an editor. Bundles are native code and remain loaded for the process lifetime.
@@ -37,7 +37,7 @@ ruler, syntax-highlighting, and language services. Image and Sound retain their
 existing preview behavior; sound playback and waveforms remain in the Sound
 inspector. This refactor does not add image or audio editing tools.
 
-Build with `make -C Applications/ycode`. The application build embeds the four
+Build with `make -C Applications/ycode`. The application build embeds the five
 bundles automatically. `make -C Applications/ycode/Tests all` also packages them
 for tests; `ycode_tests --check-editor-bundles` checks discovery and selection.
 The existing editing, external-file, image, and sound tests cover their behavior.
@@ -90,3 +90,44 @@ Other Gorm plugin formats, such as CIB and Gux, are not supported by this bundle
 Add `--model-preview-screenshot` to write a rendered preview to
 `/tmp/ycode-model-preview.png` and a widget fixture to
 `/tmp/ycode-model-widgets.png` for visual inspection.
+
+## Buildtool configuration editor
+
+Choose **File > Create buildtool.plist** with a saved project open to create an
+empty configuration in its project folder and open the editor. If the file
+already exists, the command opens it without replacing it.
+
+Selecting a file named `buildtool.plist` opens the Buildtool bundle. Other plist
+files continue to use Text. The form groups settings by category and offers
+search, build-mode choices, platform suggestions, editable lists and mapping
+tables, and path choosers. Select a row and double-click a list or mapping cell
+to edit it. Help shows the actual key, expected value, default behavior, and
+whether a value is explicit or inherited. Save also commits the active cell or
+field; invalid values remain available to correct and prevent saving.
+
+Leave Target blank for project settings, or select/type an exact target name
+and click Use scope. Project targets and existing custom dictionaries are
+suggested. Target scope offers only the five linking settings currently read
+through target configuration lookup. Editing an inherited list or mapping
+creates a replacement override. Use project value removes the override; Use
+default removes a project key. Skipped targets can be selected from project
+targets when a project is attached to the editor.
+
+Source edits the entire property list, including unknown entries and older
+settings. Source previews use XML to preserve property-list value types;
+form-only saves retain the input plist format. Source edits save in the format
+entered. Unknown values and `"# Comment"` entries survive form edits; textual
+comments, key order, and original whitespace are not preserved. Malformed UTF-8
+text plists open in Source for repair; unreadable or non-text malformed files
+report a load failure. External changes are checked before saving using a byte
+snapshot, with the host's overwrite/reload/cancel prompt.
+
+The schema in `Buildtool/Settings.plist` describes supported settings and scopes.
+`cpus` and `copylibs` are retained but identified as unsupported; the implemented
+parallel worker limit is `maxConcurrentOperationCount`. Choosing a setup script
+does not run it. Buildtool still reads the file from its working directory; the
+editor does not change the build invocation or build configuration semantics.
+
+`ycode_tests --check-editor-bundles` covers the editor's save, validation,
+inheritance, repair, and conflict behavior. Add `--buildtool-editor-screenshot`
+to write a rendered form preview to `/tmp/ycode-buildtool-editor.png`.

@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<array>
+	<dict>
+		<key>key</key>
+		<string>buildType</string>
+		<key>label</key>
+		<string>Build mode</string>
+		<key>category</key>
+		<string>General</string>
+		<key>kind</key>
+		<string>choice</string>
+		<key>help</key>
+		<string>Linear compiles one file at a time (default). Parallel uses concurrent compilation. Distributed builds are not implemented.</string>
+		<key>choices</key>
+		<array>
+			<string>linear</string>
+			<string>parallel</string>
+		</array>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>target</string>
+		<key>label</key>
+		<string>Toolchain / platform</string>
+		<key>category</key>
+		<string>General</string>
+		<key>kind</key>
+		<string>string</string>
+		<key>help</key>
+		<string>Usually leave unset. msvc selects the Visual Studio-specific build paths. linux and msys2 are conventional values, not separate selectable Xcode targets.</string>
+		<key>suggestions</key>
+		<array>
+			<string>msvc</string>
+			<string>linux</string>
+			<string>msys2</string>
+		</array>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>maxConcurrentOperationCount</string>
+		<key>label</key>
+		<string>Parallel worker limit</string>
+		<key>category</key>
+		<string>General</string>
+		<key>kind</key>
+		<string>integer</string>
+		<key>help</key>
+		<string>Positive integer. Only used with parallel builds. Unset uses the available processor count. The older documented key cpus is not read by the builder.</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>headerPaths</string>
+		<key>label</key>
+		<string>Header search paths</string>
+		<key>category</key>
+		<string>Search Paths</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Additional header directories. Enter each path as a separate row, without shell quoting.</string>
+		<key>browse</key>
+		<string>directory</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>linkerPaths</string>
+		<key>label</key>
+		<string>Library search paths</string>
+		<key>category</key>
+		<string>Search Paths</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Additional library search directories (-L). Target overrides replace the project list.</string>
+		<key>scope</key>
+		<true/>
+		<key>browse</key>
+		<string>directory</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>ignored</string>
+		<key>label</key>
+		<string>Ignored libraries / frameworks</string>
+		<key>category</key>
+		<string>Linking</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Names of libraries or frameworks to ignore, for example VideoToolbox. These extend the built-in ignored list.</string>
+		<key>scope</key>
+		<true/>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>additional</string>
+		<key>label</key>
+		<string>Additional linker flags</string>
+		<key>category</key>
+		<string>Linking</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Additional linker arguments, for example -lgdi32. Enter one argument per row.</string>
+		<key>scope</key>
+		<true/>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>mapped</string>
+		<key>label</key>
+		<string>Framework mappings</string>
+		<key>category</key>
+		<string>Linking</string>
+		<key>kind</key>
+		<string>map</string>
+		<key>help</key>
+		<string>Map a framework or library name to linker flags, for example curl to -llibcurl. These extend the built-in mappings.</string>
+		<key>scope</key>
+		<true/>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>substitutions</string>
+		<key>label</key>
+		<string>Linker substitutions</string>
+		<key>category</key>
+		<string>Linking</string>
+		<key>kind</key>
+		<string>map</string>
+		<key>help</key>
+		<string>Replace a linker argument, for example -lSomeLibrary with -lReplacement. An empty replacement removes that argument.</string>
+		<key>scope</key>
+		<true/>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>remappedSource</string>
+		<key>label</key>
+		<string>Source replacements</string>
+		<key>category</key>
+		<string>Source Files</string>
+		<key>kind</key>
+		<string>map</string>
+		<key>help</key>
+		<string>Map a resolved source path to an alternate source path. Both columns contain paths; for example /project/Source.m to /project/Portable.m.</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>skippedSource</string>
+		<key>label</key>
+		<string>Skipped sources</string>
+		<key>category</key>
+		<string>Source Files</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Resolved source paths to omit from compilation. Match the paths used by the project.</string>
+		<key>browse</key>
+		<string>file</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>skippedTarget</string>
+		<key>label</key>
+		<string>Skipped targets</string>
+		<key>category</key>
+		<string>Source Files</string>
+		<key>kind</key>
+		<string>list</string>
+		<key>help</key>
+		<string>Exact Xcode target names to skip. This setting applies to the whole project.</string>
+		<key>suggest</key>
+		<string>targets</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>additionalCFlags</string>
+		<key>label</key>
+		<string>Additional compiler flags</string>
+		<key>category</key>
+		<string>Compiler</string>
+		<key>kind</key>
+		<string>string</string>
+		<key>help</key>
+		<string>Extra compiler flags as a single string, for example -DPORTABLE -I"/path with spaces". Preserve any shell quoting required by the flags.</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>setupScript</string>
+		<key>label</key>
+		<string>Environment setup script</string>
+		<key>category</key>
+		<string>Scripts</string>
+		<key>kind</key>
+		<string>string</string>
+		<key>help</key>
+		<string>Path to the setup script used by command execution. Choosing a file does not execute it.</string>
+		<key>browse</key>
+		<string>file</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>searchReplace</string>
+		<key>label</key>
+		<string>Shell script replacements</string>
+		<key>category</key>
+		<string>Scripts</string>
+		<key>kind</key>
+		<string>map</string>
+		<key>help</key>
+		<string>Regular-expression patterns and replacement templates applied to shell build phase scripts. Replacement templates may use capture groups such as $1.</string>
+		<key>regex</key>
+		<true/>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>cpus</string>
+		<key>label</key>
+		<string>cpus (unsupported)</string>
+		<key>category</key>
+		<string>Advanced</string>
+		<key>kind</key>
+		<string>unsupported</string>
+		<key>help</key>
+		<string>Legacy documented key; the builder does not read it. Use Parallel worker limit instead. Existing values are preserved; edit or remove them in Source.</string>
+	</dict>
+	<dict>
+		<key>key</key>
+		<string>copylibs</string>
+		<key>label</key>
+		<string>copylibs (unsupported)</string>
+		<key>category</key>
+		<string>Advanced</string>
+		<key>kind</key>
+		<string>unsupported</string>
+		<key>help</key>
+		<string>Documented key without a current implementation. Existing values are preserved; edit or remove them in Source.</string>
+	</dict>
+</array>
+</plist>

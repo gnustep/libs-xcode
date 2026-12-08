@@ -6,15 +6,17 @@
                 Foundation = "`gnustep-config --base-libs`";
                 AppKit = "`gnustep-config --gui-libs`";
                 CoreFoundation = "-lgnustep-corebase";
+                CFNetwork = "-lgnustep-corenetwork";
                 CoreGraphics = "-lopal";
                 Carbon = "-lgnustep-boron -lgnustep-corebase -lopal -licui18n";
                 OpenGL = "-lGL -lGLU";
+                Quartz = "-lQuartzCore";
                 libobjc.A = "-lobjc";
                 libiconv.2 = "";
         };
         
-        Ignored = ("IOKit", "Quartz", "QuartzCore",
+        Ignored = ("IOKit",
                    "QuickTime", "ApplicationServices",
-                   "SystemConfiguration", "Security",
+                   "Security",
                    "libiconv.2","liby");
 }

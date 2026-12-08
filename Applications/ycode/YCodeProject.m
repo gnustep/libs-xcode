@@ -2212,6 +2212,30 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
              : nil;
 }
 
+- (BOOL) createBuildtoolConfiguration: (NSError **)error
+{
+  NSString *path = [[self projectDirectoryPath]
+      stringByAppendingPathComponent: @"buildtool.plist"];
+  if (![_projectPath length] ||
+      [[NSFileManager defaultManager] fileExistsAtPath: path])
+    {
+      if (error)
+        *error = [NSError
+            errorWithDomain: NSCocoaErrorDomain
+                       code: NSFileWriteUnknownError
+                   userInfo:
+                       [NSDictionary
+                           dictionaryWithObject:
+                               @"Open a saved project without an existing buildtool.plist before creating a configuration."
+                                         forKey: NSLocalizedDescriptionKey]];
+      return NO;
+    }
+  return [@"{\n}\n" writeToFile: path
+                     atomically: YES
+                       encoding: NSUTF8StringEncoding
+                          error: error];
+}
+
 - (BOOL) canCreateSettingsFile
 {
   return (_directoryProject ||

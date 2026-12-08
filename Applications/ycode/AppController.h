@@ -123,6 +123,7 @@
 /** Saves project structure while keeping source-file Save independent. */
 - (IBAction) saveProject: (id)sender;
 - (IBAction) createProjectSettings: (id)sender;
+- (IBAction) createBuildtoolConfiguration: (id)sender;
 - (IBAction) exportProjectCenter: (id)sender;
 
 /**

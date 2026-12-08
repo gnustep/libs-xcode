@@ -36,6 +36,22 @@ make clean
 
 With any project it is possible to use a propertly list file called buildtool.plist.  This propery file allows you to set specific paramters to alter the behavior of the build for whatever platform you are building on.
 
+In Ycode, choose **File > Create buildtool.plist** to create and open an empty
+configuration in the project folder (or open the existing file).
+Ycode provides an organized editor for this file: select `buildtool.plist` to
+browse settings by category, see supported choices and help, and edit lists or
+mappings. The Source view provides access to unknown and legacy entries. See
+[the editor guide](../Applications/ycode/EditorBundles/README.md#buildtool-configuration-editor).
+The file must still be in buildtool's working directory.
+
+The implementation currently reads `maxConcurrentOperationCount`, rather than
+`cpus`, for the parallel worker limit. `copylibs` has no current consumer.
+Target-specific overrides currently apply to `linkerPaths`, `ignored`, `mapped`,
+`substitutions`, and `additional`; they replace the corresponding project values.
+Other settings are read from project scope. The older example and descriptions
+below include legacy settings; the editor identifies these rather than treating
+them as active options.
+
 An example property list is here:
 
 ```
