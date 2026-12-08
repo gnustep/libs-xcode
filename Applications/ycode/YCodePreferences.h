@@ -32,6 +32,9 @@ extern NSString *YCodeIssueColorsDidChangeNotification;
 extern NSString *YCodeColumnGuideDidChangeNotification;
 extern NSString *YCodeLanguageServerPreferencesDidChangeNotification;
 @interface YCodePreferences : NSObject
+/** Open buildtool.plist in Source instead of Form; disabled by default. */
++ (BOOL) buildtoolSourceEnabled;
++ (void) setBuildtoolSourceEnabled: (BOOL)enabled;
 /** Optional clangd mode: automatic (default), disabled, or custom. */
 + (NSString *) languageServerMode;
 + (NSString *) languageServerPath;

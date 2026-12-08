@@ -34,6 +34,7 @@
   NSColorWell *_columnGuideColorWell;
   NSButton *_matchingDelimitersCheckbox;
   NSButton *_wordCompletionCheckbox;
+  NSButton *_buildtoolSourceCheckbox;
   NSPopUpButton *_languageServerMode;
   NSTextField *_languageServerPath;
   NSTextField *_languageServerStatus;

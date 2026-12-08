@@ -5463,6 +5463,54 @@ testBuildtoolEditor (NSString *directory)
             atomically: YES
               encoding: NSUTF8StringEncoding
                  error: NULL];
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id oldSourcePreference =
+      [[defaults objectForKey: @"YCodeBuildtoolSourceEnabled"] retain];
+  [defaults removeObjectForKey: @"YCodeBuildtoolSourceEnabled"];
+  testAssert (![YCodePreferences buildtoolSourceEnabled],
+              @"Buildtool Source preference defaults to off");
+  AppController *preferences = [AppController new];
+  [preferences showPrefPanel: nil];
+  NSPopUpButton *groups = [preferences valueForKey: @"preferencesGroup"];
+  [groups selectItemWithTitle: @"Editor"];
+  [groups sendAction: [groups action] to: [groups target]];
+  NSButton *sourceCheckbox =
+      [preferences valueForKey: @"buildtoolSourceCheckbox"];
+  testAssert ([sourceCheckbox state] == NSOffState,
+              @"Source preference checkbox starts unchecked");
+  [sourceCheckbox performClick: nil];
+  testAssert ([YCodePreferences buildtoolSourceEnabled],
+              @"Source preference checkbox persists the enabled setting");
+  [preferences showPrefPanel: nil];
+  testAssert ([sourceCheckbox state] == NSOnState,
+              @"Reopened preferences reflect the saved Source setting");
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--buildtool-editor-screenshot"])
+    {
+      NSView *view =
+          [[preferences valueForKey: @"preferencesPanel"] contentView];
+      [view display];
+      NSBitmapImageRep *bitmap =
+          [view bitmapImageRepForCachingDisplayInRect: [view bounds]];
+      [view cacheDisplayInRect: [view bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-buildtool-preferences.png"
+           atomically: YES];
+    }
+  [[preferences valueForKey: @"preferencesPanel"] orderOut: nil];
+  [preferences release];
+  YCodeEditorDocument *sourceDocument =
+      [[YCodeEditorDocument alloc] initWithFilePath: path];
+  testAssert (
+      [sourceDocument loadFromFile] &&
+          [[sourceDocument valueForKey: @"mode"] indexOfSelectedItem] == 1
+          && ![sourceDocument isModified] &&
+          [[sourceDocument content] rangeOfString: @"buildType"].location
+              != NSNotFound,
+      @"Enabled preference opens a clean buildtool editor in Source");
+  [sourceDocument release];
+  [YCodePreferences setBuildtoolSourceEnabled: NO];
   YCodeEditorDocument *document =
       [[YCodeEditorDocument alloc] initWithFilePath: path];
   testAssert (
@@ -5475,6 +5523,8 @@ testBuildtoolEditor (NSString *directory)
           editorClassForFilePath: @"Other.plist"] editorIdentifier]
           isEqual: @"text"],
       @"The specialized editor does not capture unrelated property lists");
+  testAssert ([[document valueForKey: @"mode"] indexOfSelectedItem] == 0,
+              @"Disabled Source preference opens the buildtool form");
   NSView *root = [document editorView];
   NSWindow *window =
       [[NSWindow alloc] initWithContentRect: NSMakeRect (0, 0, 920, 680)
@@ -5716,6 +5766,13 @@ testBuildtoolEditor (NSString *directory)
   [window orderOut: nil];
   [window release];
   [document release];
+  if (oldSourcePreference)
+    [defaults setObject: oldSourcePreference
+                 forKey: @"YCodeBuildtoolSourceEnabled"];
+  else
+    [defaults removeObjectForKey: @"YCodeBuildtoolSourceEnabled"];
+  [defaults synchronize];
+  [oldSourcePreference release];
 }
 
 static void

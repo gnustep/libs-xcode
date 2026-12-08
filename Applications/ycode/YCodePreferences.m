@@ -37,6 +37,20 @@ NSString *YCodeLanguageServerPreferencesDidChangeNotification
     = @"YCodeLanguageServerPreferencesDidChange";
 
 @implementation YCodePreferences
++ (BOOL) buildtoolSourceEnabled
+{
+  return [[NSUserDefaults standardUserDefaults]
+      boolForKey: @"YCodeBuildtoolSourceEnabled"];
+}
+
++ (void) setBuildtoolSourceEnabled: (BOOL)enabled
+{
+  [[NSUserDefaults standardUserDefaults]
+      setBool: enabled
+       forKey: @"YCodeBuildtoolSourceEnabled"];
+  [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 + (NSString *) languageServerMode
 {
   NSString *mode = [[NSUserDefaults standardUserDefaults]

@@ -1795,6 +1795,11 @@ YCodeFileURLFromPath (NSString *path)
   [self refreshLanguageServerPreferences];
 }
 
+- (void) changeBuildtoolSource: (NSButton *)sender
+{
+  [YCodePreferences setBuildtoolSourceEnabled: [sender state] == NSOnState];
+}
+
 - (void) changeWordCompletion: (NSButton *)sender
 {
   [YCodePreferences setWordCompletionEnabled: [sender state] == NSOnState];
@@ -1933,7 +1938,7 @@ YCodeFileURLFromPath (NSString *path)
   if (!_preferencesPanel)
     {
       _preferencesPanel = [[YCodePreferencesPanel alloc]
-          initWithContentRect: NSMakeRect (0, 0, 390, 500)
+          initWithContentRect: NSMakeRect (0, 0, 390, 540)
                     styleMask: NSTitledWindowMask | NSClosableWindowMask
                       backing: NSBackingStoreBuffered
                         defer: NO];
@@ -1942,7 +1947,7 @@ YCodeFileURLFromPath (NSString *path)
       [_preferencesPanel center];
       NSView *content = [_preferencesPanel contentView];
       _preferencesGroup = AUTORELEASE ([[NSPopUpButton alloc]
-          initWithFrame: NSMakeRect (20, 458, 350, 28)
+          initWithFrame: NSMakeRect (20, 498, 350, 28)
               pullsDown: NO]);
       [_preferencesGroup
           addItemsWithTitles: [NSArray arrayWithObjects: @"Editor Colors",
@@ -1958,8 +1963,18 @@ YCodeFileURLFromPath (NSString *path)
           [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 450)]);
       [content addSubview: _colorPreferencesView];
       _editorPreferencesView = AUTORELEASE (
-          [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 450)]);
+          [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 490)]);
       [content addSubview: _editorPreferencesView];
+      _buildtoolSourceCheckbox = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (20, 441, 350, 28)]);
+      [_buildtoolSourceCheckbox setButtonType: NSSwitchButton];
+      [_buildtoolSourceCheckbox setTitle: @"Open buildtool.plist as source"];
+      [_buildtoolSourceCheckbox setTarget: self];
+      [_buildtoolSourceCheckbox setAction: @selector (changeBuildtoolSource:)];
+      [_buildtoolSourceCheckbox
+          setToolTip:
+              @"Applies when opening a buildtool.plist editor. Form remains available from its view selector."];
+      [_editorPreferencesView addSubview: _buildtoolSourceCheckbox];
       _showEditorRulers = AUTORELEASE (
           [[NSButton alloc] initWithFrame: NSMakeRect (20, 401, 350, 28)]);
       [_showEditorRulers setButtonType: NSSwitchButton];
@@ -2123,6 +2138,9 @@ YCodeFileURLFromPath (NSString *path)
       [_colorPreferencesView addSubview: reset];
     }
   [self refreshEditorColorWells];
+  [_buildtoolSourceCheckbox setState: [YCodePreferences buildtoolSourceEnabled]
+                                         ? NSOnState
+                                         : NSOffState];
   [_wordCompletionCheckbox setState: [YCodePreferences wordCompletionEnabled]
                                         ? NSOnState
                                         : NSOffState];

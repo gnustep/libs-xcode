@@ -113,6 +113,10 @@ creates a replacement override. Use project value removes the override; Use
 default removes a project key. Skipped targets can be selected from project
 targets when a project is attached to the editor.
 
+**Preferences > Editor > Open buildtool.plist as source** starts newly opened
+editors in Source. It is off by default; the Form/Source selector remains
+available for each document.
+
 Source edits the entire property list, including unknown entries and older
 settings. Source previews use XML to preserve property-list value types;
 form-only saves retain the input plist format. Source edits save in the format

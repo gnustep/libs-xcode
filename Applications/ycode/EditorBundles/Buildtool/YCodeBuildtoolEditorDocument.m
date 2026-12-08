@@ -25,6 +25,7 @@
 #import "YCodeEditorDocument.h"
 #import "YCodeEditorController.h"
 #import "YCodeProject.h"
+#import "YCodePreferences.h"
 #import "YCodeBuildtoolConfiguration.h"
 #import <XCode/XCode.h>
 
@@ -132,6 +133,7 @@ YCBuildtoolTable (NSView *parent, NSRect frame, NSArray *titles, id owner)
   BOOL _sourceDirty;
 }
 
+- (void) changeMode: (id)sender;
 - (void) refreshSettings;
 - (void) showSetting;
 - (BOOL) commitDraft;
@@ -290,6 +292,11 @@ YCBuildtoolTable (NSView *parent, NSRect frame, NSArray *titles, id owner)
       YCBuildtoolButton (_canvas, @"Save", NSMakeRect (765, 576, 100, 32),
                          self, @selector (save:));
       [self refreshSettings];
+      if ([YCodePreferences buildtoolSourceEnabled])
+        {
+          [_mode selectItemAtIndex: 1];
+          [self changeMode: _mode];
+        }
     }
   return self;
 }
