@@ -46,6 +46,7 @@ typedef struct
   NSInteger _selectionStart, _selectionEnd;
   BOOL _cursorVisible, _alternateScreen, _mouseReporting;
   BOOL _ended;
+  BOOL _outputOnly;
   BOOL _blinkOn, _cursorBlink;
   int _cursorShape;
   NSTimeInterval _lastBlink;
@@ -60,6 +61,11 @@ typedef struct
 - (void) copy: (id)sender;
 - (void) paste: (id)sender;
 - (void) selectAll: (id)sender;
+/** Clear the screen for read-only process output, stopping any shell.
+ * Newlines advance to column zero; carriage returns and ANSI controls retain
+ * their terminal semantics. Feed subsequent chunks with consumeData:.
+ */
+- (void) resetOutput;
 /** Feed terminal bytes, preserving parser state across partial sequences. */
 - (void) consumeData: (NSData *)data;
 /** Queue input for the PTY without blocking on a slow reader. */

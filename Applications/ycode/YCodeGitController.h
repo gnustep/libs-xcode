@@ -26,6 +26,7 @@
 #define YCODE_GIT_CONTROLLER_H
 #import <AppKit/AppKit.h>
 @class YCodeWindowController;
+@class YCodeTerminalView;
 /** Git status, review, staging, repository-wide commits and pushing. */
 @interface YCodeGitController
     : NSObject <NSTableViewDataSource, NSTableViewDelegate>
@@ -34,6 +35,7 @@
   NSPanel *_panel;
   NSTableView *_table;
   NSTextView *_details;
+  YCodeTerminalView *_progress;
   NSTextField *_message;
   NSTextField *_status;
   NSTextView *_body;

@@ -29,6 +29,7 @@
 #import "YCodeEditorDocument.h"
 #import "YCodePreferences.h"
 #import "YCodeANSITranscript.h"
+#import "YCodeTerminalView.h"
 
 #ifndef _WIN32
 #include <signal.h>
@@ -57,6 +58,8 @@ YCGitUnmerged (NSString *status)
 
 @interface YCodeGitController (Internal)
 - (void) setDetailsOutput: (NSString *)output;
+- (BOOL) usesProgressTerminal;
+- (void) showProgressTerminal;
 - (NSArray *) repositoryDocuments;
 - (BOOL) finishExtendedOperation: (NSString *)operation
                          output: (NSString *)output;
@@ -218,6 +221,9 @@ YCGitUnmerged (NSString *status)
       [_details setAutoresizingMask: NSViewWidthSizable];
       [scroll setDocumentView: _details];
       [content addSubview: scroll];
+      _progress = [[YCodeTerminalView alloc] initWithFrame: [scroll frame]];
+      [_progress setHidden: YES];
+      [content addSubview: _progress];
       _message =
           [[NSTextField alloc] initWithFrame: NSMakeRect (12, 158, 976, 26)];
       [[_message cell]
@@ -281,6 +287,7 @@ YCGitUnmerged (NSString *status)
   [_panel release];
   [_table release];
   [_details release];
+  [_progress release];
   [_message release];
   [_status release];
   [_buttons release];
@@ -830,8 +837,32 @@ YCGitUnmerged (NSString *status)
            operation: @"new file diff"];
 }
 
+- (BOOL) usesProgressTerminal
+{
+  return [_operation isEqual: @"push"] || [_operation isEqual: @"fetch"] ||
+         [_operation isEqual: @"pull"];
+}
+
+- (void) showProgressTerminal
+{
+  [[_details enclosingScrollView] setHidden: YES];
+  [_progress setHidden: NO];
+  [_progress resetOutput];
+}
+
 - (void) setDetailsOutput: (NSString *)output
 {
+  if ([self usesProgressTerminal])
+    {
+      [self showProgressTerminal];
+      [_progress consumeData: [output dataUsingEncoding: NSUTF8StringEncoding]];
+    }
+  else
+    {
+      [_progress setHidden: YES];
+      [[_details enclosingScrollView] setHidden: NO];
+    }
+
   /* Each update contains the complete transcript, including any partial escape
      sequence at its end. Decode afresh so styles cannot leak between commands. */
   YCodeANSITranscript *decoder = [[YCodeANSITranscript alloc]
@@ -1264,6 +1295,8 @@ YCGitUnmerged (NSString *status)
         && ![operation isEqual: @"check clean"]
         && ![operation isEqual: @"conflict stage"];
 
+  if ([self usesProgressTerminal])
+    [self showProgressTerminal];
   _task = [NSTask new];
   _pipe = [NSPipe new];
   NSMutableArray *args =
@@ -1344,7 +1377,12 @@ YCGitUnmerged (NSString *status)
                                                              [data length]))]];
       if ([data length] > room)
         _truncated = YES;
-      if (_streamOutput)
+      if ([self usesProgressTerminal])
+        [_progress
+            consumeData: [data subdataWithRange: NSMakeRange (
+                                                   0, MIN (room,
+                                                           [data length]))]];
+      else if (_streamOutput)
         {
           NSString *progress = AUTORELEASE ([[NSString alloc]
               initWithData: _output

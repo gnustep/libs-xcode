@@ -281,7 +281,8 @@ terminalCellString (const YCodeTerminalGlyph *cell)
   if (![[self window] isVisible] || [self isHiddenOrHasHiddenAncestor]
       || ![self superview])
     return;
-  if (_cursorVisible && !_scrollOffset && [self cursorCanBlink])
+  if (!_outputOnly && _cursorVisible && !_scrollOffset &&
+      [self cursorCanBlink])
     {
       YCodeTerminalPosition cursor = _cursor;
       [self invalidateCursorAt: cursor];
@@ -404,6 +405,16 @@ terminalCellString (const YCodeTerminalGlyph *cell)
   [_history removeLastObject];
   _scrollOffset = MIN (_scrollOffset, (NSInteger)[_history count]);
   return 1;
+}
+
+- (void) resetOutput
+{
+  [self stop];
+  _outputOnly = YES;
+  [self clearHistory];
+  [_terminal reset: YES];
+  /* Pipes do not perform the PTY newline-to-CRLF conversion. */
+  [self consumeData: [@"\033[20h" dataUsingEncoding: NSUTF8StringEncoding]];
 }
 
 - (void) consumeData: (NSData *)data
@@ -613,6 +624,7 @@ terminalCellString (const YCodeTerminalGlyph *cell)
     }
   ASSIGN (_directory, directory);
   _ended = NO;
+  _outputOnly = NO;
   _blinkOn = YES;
   _lastBlink = [NSDate timeIntervalSinceReferenceDate];
   [self clearHistory];
@@ -931,7 +943,8 @@ terminalCellString (const YCodeTerminalGlyph *cell)
             [NSGraphicsContext restoreGraphicsState];
           }
       }
-  if (_cursorVisible && !_scrollOffset && (![self cursorCanBlink] || _blinkOn))
+  if (!_outputOnly && _cursorVisible && !_scrollOffset
+      && (![self cursorCanBlink] || _blinkOn))
     {
       YCodeTerminalPosition cursor = _cursor;
       [_cursorColor set];
@@ -986,7 +999,7 @@ terminalCellString (const YCodeTerminalGlyph *cell)
   if (![characters length])
     return;
   unichar c = [characters characterAtIndex: 0];
-  if (_ended && (c == '\r' || c == '\n'))
+  if (!_outputOnly && _ended && (c == '\r' || c == '\n'))
     {
       [self restart: nil];
       return;
@@ -1002,6 +1015,8 @@ terminalCellString (const YCodeTerminalGlyph *cell)
       [self setNeedsDisplay: YES];
       return;
     }
+  if (_outputOnly)
+    return;
   BOOL redraw = _scrollOffset != 0 || _selectionStart >= 0;
   _scrollOffset = 0;
   _selectionStart = _selectionEnd = -1;
@@ -1042,7 +1057,8 @@ terminalCellString (const YCodeTerminalGlyph *cell)
 
 - (BOOL) reportMouse: (NSEvent *)event button: (int)button pressed: (BOOL)pressed
 {
-  if (!_mouseReporting || ([event modifierFlags] & NSShiftKeyMask))
+  if (_outputOnly || !_mouseReporting
+      || ([event modifierFlags] & NSShiftKeyMask))
     return NO;
   NSPoint p = [self convertPoint: [event locationInWindow] fromView: nil];
   [_terminal mouseAtRow: MIN (_rows - 1, MAX (0, (int)(p.y / _cellHeight)))
