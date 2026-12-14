@@ -585,60 +585,111 @@ make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-ide-workflow
 
 ## Source control
 
-**Project > Source Control...** (**Product** on macOS) opens a Git panel for the
-repository containing the project folder. Git must be available on `PATH`.
-The panel shows the entire repository, including changes outside a project
-subdirectory. **Refresh** reads current saved-file status. The two status
-characters describe the index and working tree; `??` means untracked and `U`
-indicates an unmerged conflict.
+**Project > Source Control...** (**Product** on macOS) opens the Git repository
+containing the project. Git must be on `PATH`. The panel covers the entire
+repository, including files outside the project subdirectory. **Refresh** reads
+saved-file status, local branches, remotes, upstream and ahead/behind counts.
+Counts describe the last fetched remote state; **Fetch** updates it. Detached HEAD
+is shown explicitly and must be switched to a local branch before Push or Pull.
 
-Select files and choose **Diff** or **Staged Diff** to review changes. With no
-selection these commands review the whole repository. Untracked files appear in
-status but do not appear in Git diffs until staged; **Open File** opens them for
-inspection. **Stage** stages selected paths, including deletions; save modified
-editor tabs first. **Unstage** removes selected changes from the index while
-preserving working files, including before the first commit. Renames include
-both their original and new paths.
+The permanent **Commit All** scope line reports the number of saved changed paths
+and explains that selection and partial staging do not exclude files. The table's
+two status characters describe the index and working tree; `??` means untracked,
+and `U` (also `AA` or `DD`) identifies an unresolved conflict.
 
-Select one or more tracked files and choose **Revert…** to restore their last
-committed versions (HEAD), discarding both staged and unstaged changes. The
-confirmation lists every affected path and defaults to Cancel. Deleted files
-are restored; staged new files absent from HEAD are removed. Renames restore
-both paths. This operation cannot be undone in the editor. Save or close files
-with unsaved editor edits first. Untracked files are refused and left unchanged;
-Revert requires an existing commit. Open text editors refresh after success,
-and Git errors are displayed in the output area.
+### Review and commit
 
-Enter a message and choose **Commit All Changes** to save modified editor files
-inside the repository, stage all non-ignored additions, modifications, and deletions,
-and commit them, irrespective of the row selection. This includes changes outside
-the project subdirectory and replaces any partially staged version with the current
-file contents. Open files in other Ycode project windows within the repository are
-included. External-change conflicts or failed saves stop the commit. Resolve merge
-conflicts and explicitly Stage their resolutions first; Commit refuses unmerged paths.
-Ignored untracked files and changes inside nested repositories are not committed.
-Changes made after staging starts belong to a later commit.
+Select files and choose **Diff** or **Staged Diff**. With no selection, the review
+covers the repository. Diff includes new files without staging them; additions and
+removals have distinct colors. Binary files receive Git's binary-difference summary.
+Double-click a file or choose **Open File** to inspect it in the editor.
+**Stage** and **Unstage** operate on selected paths, including deletions and both
+sides of renames. Unsaved buffers in any project window must be saved before Stage.
+Unstage preserves working files, including before the first commit.
 
-Git's configured identity, hooks and signing settings still apply. Errors appear
-in the output area; the message is retained after a failed commit. If staging
-succeeds but committing fails or is cancelled, changes remain staged. Saving files
-before a failure is not rolled back. **History** shows the latest 50 commit summaries.
+Enter a subject in the commit field and an optional multiline message in the text
+area below it. **Commit All Changes** saves modified repository buffers across all
+open project windows, stages current additions, modifications and deletions, and
+commits them regardless of the table selection. This replaces partial staging with
+current disk contents. Ignored untracked files and the contents of nested repositories
+are excluded. Unsaved project-document metadata is not an editor buffer; save the
+project first when changing its structure. Changes made after staging starts need
+a later commit. External-change conflicts and failed saves stop the operation.
 
-Choose **Push** to run `git push` using Git's configured remote and upstream.
-Push is separate from Commit and sends existing commits; it does not save or commit
-working changes. Configure the remote/upstream and authentication using Git in the
-terminal first. Missing upstreams, authentication errors, and rejected pushes appear
-in the output area. Ycode does not force-push or automatically pull after a rejection.
-Terminal credential prompting is disabled; configured credential helpers and SSH
-agents can provide authentication. Commands run in the background; **Cancel** stops
-the active Git process. Refresh afterward to inspect local state; a cancelled push
-may already have updated the remote.
+Resolve Git conflicts and explicitly Stage their resolutions before committing.
+Identity, hooks and signing settings still apply. Failures retain the subject and
+body. Cancellation or failure may leave files saved or staged; Ycode does not roll
+those changes back. It does not remove Git lock files after interrupted operations.
 
-Double-click a conflicted file to edit its conflict markers in Ycode, save it,
-and Stage it after resolving the conflict. This is manual conflict resolution;
-there is no three-way merge editor. Branch switching, fetching and pulling remain
-available through the integrated terminal. Working changes are discarded only
-through the confirmed Revert action. Gorm remains the external interface editor.
+**History** loads 50 commits into the selector above the review area. Choose one
+and **Show Commit** to inspect its full message, changed-file summary and patch.
+**More History** increases the loaded history by 50. Reviews and command output
+are bounded to 8 MiB and report truncation.
+
+### Remotes, branches and synchronization
+
+Enter a remote name and URL, then choose **Save Remote** to add it or update its
+fetch URL. Select a configured remote (or type its name and press Return) to load
+its URL. If Git has a separate push URL, the destination summary displays that
+actual push URL; Save Remote does not change a separately configured push URL.
+Git credential helpers, SSH agents and SSH configuration remain authoritative.
+Interactive credential entry is available through Terminal, not the Git panel.
+
+The **Local branch** field lists existing local branches and accepts a new name.
+**New Branch** creates and switches to it. **Switch Branch** selects an existing
+local branch. Both require saved editors and a clean repository, including no
+untracked files; Ycode does not automatically stash or discard work.
+
+The **Remote branch** field chooses the destination branch; blank means the
+current local branch name. **Push** explicitly sends the current HEAD to that
+branch on the selected remote and establishes its upstream. It does not save or
+commit working changes. The summary displays the selected destination. A successful
+push refreshes branch state. Push never requests a force update.
+
+**Fetch** downloads the selected remote's refs without changing working files.
+**Set Upstream** associates the current local branch with the selected remote
+branch, which must already have been fetched. **Pull (FF only)** updates from the
+selected remote branch only when a fast-forward is possible. It requires a clean
+repository and saved editor buffers; it never automatically merges, rebases or
+stashes. Divergence and rejected pushes are reported without rewriting history.
+Open editors refresh after successful Pull or branch switching, preserving edits
+made while Git was running through the normal external-change conflict handling.
+
+### Conflicts and reverting
+
+**Conflicts** selects the unresolved paths. Select one and choose **Merge View**
+to inspect Base, Ours and Theirs (Git index stages 1, 2 and 3) side by side, with
+an editable resolution below. These stage labels follow Git semantics, including
+during a rebase. Missing stages are marked unavailable. For UTF-8 text files,
+**Apply to Editor** creates an undoable, unsaved editor change. Save the file and
+Stage it explicitly to mark it resolved. If the file or any open buffer changed
+since preview, reopen Merge View. Deleted, binary or non-UTF-8 files require manual
+resolution through the editor or Terminal; their available stages can be inspected.
+
+**Revert…** restores selected tracked paths to HEAD in both the index and working
+tree. Its confirmation lists the affected paths and defaults to Cancel. Deleted
+files are restored; staged new files absent from HEAD are removed. Untracked files
+are refused. Revert requires an existing commit and cannot be undone in the editor.
+Unsaved edits in any project window block it before confirmation. Open editors in
+all windows are checked for external changes after completion.
+
+### Progress, cancellation and deadlines
+
+Git output streams while operations run, including network progress and hooks.
+**Cancel** stops the operation and its ordinary descendants: the bundled runner
+uses an isolated process group on POSIX and a kill-on-close job on Windows. POSIX
+cancellation escalates from termination to a forced kill after one second. A child
+that keeps the output pipe open after Git exits is also stopped; detached processes
+cannot keep the panel indefinitely waiting on that pipe.
+
+The default per-command deadline is five minutes. Set the `YCodeGitCommandTimeout`
+user default to a number of seconds (at least one) to adjust it, for example
+`defaults write Ycode YCodeGitCommandTimeout 900`. After cancellation or timeout,
+inspect repository state before retrying: a push may already have updated the remote.
+Authentication failures include guidance to check helpers/agents or use Terminal.
+Deliberately detached processes that escape a POSIX process group are outside its
+termination scope. No remote operation is performed just by opening or refreshing
+the panel.
 
 ## Makefile folders
 

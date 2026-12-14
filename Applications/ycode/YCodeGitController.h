@@ -36,6 +36,35 @@
   NSTextView *_details;
   NSTextField *_message;
   NSTextField *_status;
+  NSTextView *_body;
+  NSTextField *_summary;
+  NSTextField *_scope;
+  NSComboBox *_remote;
+  NSTextField *_remoteURL;
+  NSComboBox *_branch;
+  NSTextField *_upstream;
+  NSPopUpButton *_history;
+  NSArray *_remotes;
+  NSString *_branchSummary;
+  NSString *_pushURL;
+  NSUInteger _historyLimit;
+  NSTimer *_timer;
+  NSTimeInterval _started;
+  NSTimeInterval _cancelTime;
+  NSTimeInterval _exitTime;
+  int _processID;
+  BOOL _timedOut;
+  BOOL _streamOutput;
+  NSString *_nextOperation;
+  NSArray *_nextArguments;
+  NSMutableArray *_reviewPaths;
+  NSMutableString *_reviewOutput;
+  NSPanel *_conflictPanel;
+  NSMutableArray *_conflictViews;
+  NSTextView *_resolution;
+  NSString *_conflictPath;
+  NSString *_conflictSnapshot;
+  NSUInteger _conflictStage;
   NSMutableArray *_buttons;
   NSArray *_entries;
   NSString *_directory;
@@ -72,9 +101,22 @@
 - (IBAction) history: (id)sender;
 /** Save repository editors, stage all non-ignored changes, and commit. */
 - (IBAction) commit: (id)sender;
-/** Push using Git's configured remote and upstream. */
+/** Publish HEAD to the selected remote branch and establish its upstream. */
 - (IBAction) push: (id)sender;
 - (IBAction) openFile: (id)sender;
 - (IBAction) cancel: (id)sender;
+- (IBAction) fetch: (id)sender;
+/** Update from the selected remote branch only when a fast-forward is possible. */
+- (IBAction) pull: (id)sender;
+- (IBAction) saveRemote: (id)sender;
+- (IBAction) remoteChanged: (id)sender;
+- (IBAction) setUpstream: (id)sender;
+- (IBAction) createBranch: (id)sender;
+- (IBAction) switchBranch: (id)sender;
+- (IBAction) conflicts: (id)sender;
+- (IBAction) reviewConflict: (id)sender;
+- (IBAction) applyResolution: (id)sender;
+- (IBAction) showCommit: (id)sender;
+- (IBAction) moreHistory: (id)sender;
 @end
 #endif

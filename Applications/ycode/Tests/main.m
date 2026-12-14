@@ -12596,6 +12596,9 @@ captureWorkflowPanel (id controller, NSString *filename)
   if (![directory length])
     return;
   NSPanel *panel = [controller valueForKey: @"_panel"];
+  [panel makeKeyAndOrderFront: nil];
+  [[NSRunLoop currentRunLoop]
+      runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]];
   [panel display];
   NSView *view = [panel contentView];
   NSBitmapImageRep *bitmap =
@@ -12605,6 +12608,432 @@ captureWorkflowPanel (id controller, NSString *filename)
                                       properties: [NSDictionary dictionary]];
   [data writeToFile: [directory stringByAppendingPathComponent: filename]
          atomically: YES];
+}
+
+static void
+testGitCollaboration (NSString *temporaryDirectory)
+{
+#ifndef _WIN32
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root =
+      [temporaryDirectory stringByAppendingPathComponent: @"Git Collaboration"];
+  NSString *remote = [temporaryDirectory
+      stringByAppendingPathComponent: @"Collaboration Remote.git"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"ycode@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"init", @"--bare", remote, nil]);
+  NSString *file = [root stringByAppendingPathComponent: @"shared.txt"];
+  [@"base\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Main.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  [window showWindow: nil];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  [git diff: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+base"].location
+          != NSNotFound,
+      @"Review displays a new file as an addition without staging it");
+  [[git valueForKey: @"_message"] setStringValue: @"Initial subject"];
+  [[git valueForKey: @"_body"] setString: @"First body line\nSecond body line"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *message = workflowGit (
+      root, [NSArray arrayWithObjects: @"log", @"-1", @"--format=%B", nil]);
+  testAssert (
+      [message rangeOfString:
+                   @"Initial subject\n\nFirst body line\nSecond body line"]
+              .location
+          != NSNotFound,
+      @"Commit preserves a subject and multiline body");
+  NSString *mainBranch = [YCodeGitController branchForDirectory: root];
+  [[git valueForKey: @"_remote"] setStringValue: @"origin"];
+  [[git valueForKey: @"_remoteURL"] setStringValue: remote];
+  [git saveRemote: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: remote]
+              .location
+          != NSNotFound,
+      @"Remote setup displays the actual push URL");
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (
+          root, [NSArray arrayWithObjects: @"rev-parse", @"@{upstream}", nil])
+          isEqual: workflowGit (root, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Publishing a branch establishes its upstream");
+  [[git valueForKey: @"_branch"] setStringValue: @"topic"];
+  [git createBranch: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[YCodeGitController branchForDirectory: root] isEqual: @"topic"],
+              @"Create Branch switches to the new local branch");
+  [[git valueForKey: @"_branch"] setStringValue: mainBranch];
+  [git switchBranch: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[YCodeGitController branchForDirectory: root] isEqual: mainBranch],
+      @"Switch Branch selects an existing branch");
+
+  /* Another project window in the same repository must protect its buffers. */
+  YCodeProject *sibling = [YCodeProject new];
+  [sibling
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Sibling.xcodeproj"]];
+  YCodeWindowController *other = [YCodeWindowController new];
+  [other setProject: sibling];
+  [other showWindow: nil];
+  [[window editorController] openFile: file];
+  [[other editorController] openFile: file];
+  YCodeEditorDocument *otherDocument =
+      [[other editorController] documentForFilePath: file];
+  [otherDocument setContent: @"unsaved sibling\n"];
+  [otherDocument setModified: YES];
+  [@"disk change\n" writeToFile: file
+                     atomically: YES
+                       encoding: NSUTF8StringEncoding
+                          error: NULL];
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  selectWorkflowGitPaths (git, [NSArray arrayWithObject: @"shared.txt"]);
+  [git stage: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_status"] stringValue]
+              rangeOfString: @"all project windows"]
+                  .location
+              != NSNotFound,
+      @"Stage refuses unsaved sibling-window edits even when the owner has a clean copy");
+  [git revert: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_status"] stringValue]
+              rangeOfString: @"unsaved edits"]
+                  .location
+              != NSNotFound,
+      @"Revert checks every project's buffers before showing confirmation");
+  [[git valueForKey: @"_branch"] setStringValue: @"topic"];
+  [git switchBranch: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[YCodeGitController branchForDirectory: root] isEqual: mainBranch],
+      @"Branch switching refuses unsaved sibling editors");
+  [@"base\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [otherDocument setModified: NO];
+  [otherDocument reloadFromFile];
+  [[[window editorController] documentForFilePath: file]
+      checkForExternalChanges];
+  [other close];
+  [other release];
+  [sibling release];
+
+  /* Simulate another developer and fetch/pull their commit using the panel. */
+  NSString *peer =
+      [temporaryDirectory stringByAppendingPathComponent: @"Peer Clone"];
+  workflowGit (root, [NSArray arrayWithObjects: @"clone", @"--branch",
+                                               mainBranch, remote, peer, nil]);
+  workflowGit (
+      peer, [NSArray arrayWithObjects: @"config", @"user.name", @"Peer", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"peer@example.invalid", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  [@"peer edit\n"
+      writeToFile: [peer stringByAppendingPathComponent: @"shared.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  workflowGit (
+      peer, [NSArray arrayWithObjects: @"commit", @"-am", @"Peer change", nil]);
+  workflowGit (peer, [NSArray arrayWithObject: @"push"]);
+  [git fetch: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: @"+0 -1"]
+              .location
+          != NSNotFound,
+      @"Fetch refreshes upstream ahead/behind counts");
+  [git pull: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (root,
+                    [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+          isEqual: workflowGit (peer, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Pull fast-forwards to the selected remote branch");
+  testAssert ([[[[window editorController] documentForFilePath: file] content]
+                  isEqual: @"peer edit\n"],
+              @"Pull refreshes open editors");
+  [git setUpstream: nil];
+  waitForWorkflowGit (git);
+  [git history: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_history"] numberOfItems] == 2,
+              @"History exposes selectable commits");
+  [git showCommit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+peer edit"]
+              .location
+          != NSNotFound,
+      @"Commit review includes its changed-file patch");
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 100,
+              @"More History expands the history window");
+
+  /* Refuse divergent Pull without creating a merge or rewriting local history. */
+  NSString *base = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  [@"ours\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Local divergence"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *ours = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  [@"theirs\n" writeToFile: [peer stringByAppendingPathComponent: @"shared.txt"]
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  workflowGit (peer, [NSArray arrayWithObjects: @"commit", @"-am",
+                                               @"Peer divergence", nil]);
+  workflowGit (peer, [NSArray arrayWithObject: @"push"]);
+  [git pull: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound
+          && [[workflowGit (
+              root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+              stringByTrimmingCharactersInSet: [NSCharacterSet
+                                                  newlineCharacterSet]]
+              isEqual: ours],
+      @"Divergent Pull fails without merging or rebasing");
+
+  /* A three-way index provides deterministic base/ours/theirs without a modal merge. */
+  NSString *theirs = [@"origin/" stringByAppendingString: mainBranch];
+  workflowGit (root, [NSArray arrayWithObjects: @"read-tree", @"-i", @"-m",
+                                               base, ours, theirs, nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  [git conflicts: nil];
+  testAssert ([[git valueForKey: @"_table"] numberOfSelectedRows] == 1,
+              @"Conflicts navigates to unmerged paths");
+  [git reviewConflict: nil];
+  waitForWorkflowGit (git);
+  captureWorkflowPanel (
+      [NSDictionary dictionaryWithObject: [git valueForKey: @"_conflictPanel"]
+                                  forKey: @"_panel"],
+      @"git-merge.png");
+  NSArray *stages = [git valueForKey: @"_conflictViews"];
+  testAssert ([stages count] == 3 &&
+                  [[[stages objectAtIndex: 0] string] isEqual: @"peer edit\n"] &&
+                  [[[stages objectAtIndex: 1] string] isEqual: @"ours\n"] &&
+                  [[[stages objectAtIndex: 2] string] isEqual: @"theirs\n"],
+              @"Merge View shows the actual three Git index stages");
+  [[git valueForKey: @"_resolution"] setString: @"resolved\n"];
+  [git applyResolution: nil];
+  YCodeEditorDocument *document =
+      [[window editorController] documentForFilePath: file];
+  testAssert ([[document content] isEqual: @"resolved\n"] &&
+                  [document isModified],
+              @"Merge resolution is an unsaved editor edit");
+  [[[document textView] undoManager] undo];
+  testAssert ([[document content] isEqual: @"ours\n"],
+              @"Merge resolution can be undone");
+  [document setModified: NO];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"reset", @"--mixed", @"HEAD", nil]);
+
+  /* Live output and cancellation of TERM-resistant hook descendants. */
+  NSString *hooks = [root stringByAppendingPathComponent: @".git/hooks"];
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               hooks, nil]);
+  NSString *hook = [hooks stringByAppendingPathComponent: @"pre-commit"];
+  [@"#!/bin/sh\ntrap '' TERM\necho live-hook-output\nsleep 30 &\necho $! > .git/ycode-child-pid\nwait\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"pending hook commit\n" writeToFile: file
+                             atomically: YES
+                               encoding: NSUTF8StringEncoding
+                                  error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Cancelled hook commit"];
+  [git commit: nil];
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 10];
+  while ([git isBusy] && [deadline timeIntervalSinceNow] > 0 &&
+         [[[git valueForKey: @"_details"] string]
+             rangeOfString: @"live-hook-output"]
+                 .location
+             == NSNotFound)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert ([git isBusy] &&
+                  [[[git valueForKey: @"_details"] string]
+                      rangeOfString: @"live-hook-output"]
+                          .location
+                      != NSNotFound,
+              @"Git output streams while a hook is still running");
+  [git cancel: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_message"] stringValue]
+              isEqual: @"Cancelled hook commit"],
+      @"Cancellation releases the panel even when descendants ignore TERM");
+#ifdef __linux__
+  int childPID =
+      [[NSString stringWithContentsOfFile: [root stringByAppendingPathComponent:
+                                                    @".git/ycode-child-pid"]
+                                 encoding: NSUTF8StringEncoding
+                                    error: NULL] intValue];
+  NSString *childState = [NSString
+      stringWithContentsOfFile: [NSString
+                                   stringWithFormat: @"/proc/%d/stat", childPID]
+                      encoding: NSUTF8StringEncoding
+                         error: NULL];
+  testAssert (
+      childPID > 0
+          && (!childState ||
+              [childState rangeOfString: @") Z"].location != NSNotFound),
+      @"Cancellation kills the hook's child process, not just the Git parent");
+#endif
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id savedTimeout = [[defaults objectForKey: @"YCodeGitCommandTimeout"] retain];
+  [defaults setDouble: 1 forKey: @"YCodeGitCommandTimeout"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_timedOut"] boolValue],
+              @"A command deadline stops a stalled hook");
+  if (savedTimeout)
+    [defaults setObject: savedTimeout forKey: @"YCodeGitCommandTimeout"];
+  else
+    [defaults removeObjectForKey: @"YCodeGitCommandTimeout"];
+  [savedTimeout release];
+  [manager removeItemAtPath: hook error: NULL];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_entries"] count] == 0,
+              @"Git remains usable after cancellation and timeout");
+  /* A hook can leave a child holding stdout after Git itself has exited. */
+  [@"#!/bin/sh\necho parent-will-exit\nsleep 30 &\nexit 0\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"inherited pipe\n" writeToFile: file
+                        atomically: YES
+                          encoding: NSUTF8StringEncoding
+                             error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Inherited pipe commit"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![git isBusy] && [[git valueForKey: @"_timedOut"] boolValue],
+      @"A descendant holding stdout after Git exits cannot leave the panel busy");
+  [manager removeItemAtPath: hook error: NULL];
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  /* Branch metadata must distinguish detached HEAD from an unnamed branch. */
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"checkout", @"--detach", @"HEAD", nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: @"detached"]
+              .location
+          != NSNotFound,
+      @"Detached HEAD is explicit in repository state");
+  [[git valueForKey: @"_branch"] setStringValue: mainBranch];
+  [git switchBranch: nil];
+  waitForWorkflowGit (git);
+  captureWorkflowPanel (git, @"git-collaboration.png");
+  /* Closing the actual panel must release a live process, not merely hide it. */
+  [@"#!/bin/sh\necho close-hook-start\nsleep 30 &\nwait\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"closing panel\n" writeToFile: file
+                       atomically: YES
+                         encoding: NSUTF8StringEncoding
+                            error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Panel close"];
+  [git commit: nil];
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 10];
+  while ([git isBusy] && [deadline timeIntervalSinceNow] > 0 &&
+         [[[git valueForKey: @"_details"] string]
+             rangeOfString: @"close-hook-start"]
+                 .location
+             == NSNotFound)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert ([git isBusy], @"Close fixture reaches a running Git command");
+  [[git valueForKey: @"_panel"] close];
+  testAssert (![git isBusy] && [[git valueForKey: @"_closed"] boolValue] &&
+                  [git valueForKey: @"_timer"] == nil,
+              @"Panel closure stops Git and releases its deadline timer");
+  [git show];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![[git valueForKey: @"_closed"] boolValue],
+      @"Source Control can reopen after cancelling through panel closure");
+
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+#endif
 }
 
 static void
@@ -12716,6 +13145,8 @@ testGitCommitAndPush (NSString *temporaryDirectory)
                                                remote, nil]);
   workflowGit (root, [NSArray arrayWithObjects: @"config", @"push.default",
                                                @"current", nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
   [git push: nil];
   waitForWorkflowGit (git);
   NSString *branch = [YCodeGitController branchForDirectory: root];
@@ -13421,6 +13852,7 @@ main (void)
   if ([arguments containsObject: @"--check-git-commit-push"])
     {
       testGitCommitAndPush (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode Git commit and push checks: %lu failures",
              (unsigned long)failures);
@@ -13432,6 +13864,7 @@ main (void)
       [NSApp finishLaunching];
       testApplicationStartup ();
       testGitCommitAndPush (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode project workflow checks: %lu failures",
@@ -13757,6 +14190,7 @@ main (void)
       testResultNavigation (temporaryDirectory);
       testSearchAndTestNavigator (temporaryDirectory);
       testGitCommitAndPush (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode test navigation checks: %lu failures",
@@ -14392,6 +14826,7 @@ main (void)
   testResultNavigation (temporaryDirectory);
   testSearchAndTestNavigator (temporaryDirectory);
   testGitCommitAndPush (temporaryDirectory);
+  testGitCollaboration (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);
   testMakefileOpening (temporaryDirectory);
   testMakeDirectory (temporaryDirectory);

@@ -39,6 +39,7 @@ for editor in Text Image Sound Model; do
 done
 test -x "$app_contents/Resources/Debuggers/GDB.bundle/Contents/MacOS/GDB"
 test -x "$app_contents/Resources/YCodeTestHost.bundle/Contents/MacOS/YCodeTestHost"
+test -x "$app_contents/Resources/ycode-git-process"
 
 xcrun --sdk macosx clang -fno-objc-arc -fobjc-exceptions \
   -I "$repo_dir/Tools/buildtool" -F "$products_dir" \

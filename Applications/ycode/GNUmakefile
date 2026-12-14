@@ -49,7 +49,7 @@ ADDITIONAL_INCLUDE_DIRS += -I../..
 #
 # Resource files
 #
-Ycode_RESOURCE_FILES = CompilerCapture/obj/ycode-compiler-capture \
+Ycode_RESOURCE_FILES = GitProcess/obj/ycode-git-process$(EXEEXT) CompilerCapture/obj/ycode-compiler-capture \
 COPYING \
 TestHost/YCodeTestHost.bundle \
 Resources/Ycode.tiff \
