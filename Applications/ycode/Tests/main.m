@@ -13796,6 +13796,59 @@ testPrinting (void)
   [document release];
 }
 
+static void
+testGitOutputEscapes (void)
+{
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: nil];
+  NSTextView *details = [git valueForKey: @"_details"];
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject:
+                @"\033[31mred\033[0m normal\033]0;hidden title\007\033[2K!"];
+  testAssert (
+      [[details string] isEqual: @"red normal!"],
+      @"Git output decodes ANSI colors and consumes OSC and cursor controls");
+  NSTextStorage *storage = [details textStorage];
+  NSColor *red = [storage attribute: NSForegroundColorAttributeName
+                            atIndex: 0
+                     effectiveRange: NULL];
+  NSColor *normal = [storage attribute: NSForegroundColorAttributeName
+                               atIndex: 3
+                        effectiveRange: NULL];
+  testAssert (![red isEqual: normal] &&
+                  [normal isEqual: [YCodePreferences terminalForegroundColor]],
+              @"ANSI reset restores the Git terminal foreground");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"ready \033[3"];
+  testAssert ([[details string] isEqual: @"ready "],
+              @"Git streaming output hides incomplete escape sequences");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"ready \033[32mdone\033[39m!"];
+  testAssert ([[details string] isEqual: @"ready done!"],
+              @"Git cumulative output completes a split escape sequence");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"new command"];
+  testAssert ([[[details textStorage] attribute: NSForegroundColorAttributeName
+                                        atIndex: 0
+                                 effectiveRange: NULL]
+                  isEqual: [YCodePreferences terminalForegroundColor]],
+              @"Git styles do not leak into the next command");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"\033[1mheader\033[0m\n+added\n-removed\n"];
+  [git performSelector: @selector (colorDiff)];
+  testAssert (
+      [[details string] isEqual: @"header\n+added\n-removed\n"]
+          && ![[[details textStorage] attribute: NSForegroundColorAttributeName
+                                        atIndex: 7
+                                 effectiveRange: NULL]
+              isEqual: [[details textStorage]
+                               attribute: NSForegroundColorAttributeName
+                                 atIndex: 14
+                          effectiveRange: NULL]],
+      @"Git diff highlighting uses decoded line positions");
+  [git release];
+}
+
 int
 main (void)
 {
@@ -13849,8 +13902,17 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-git-output"])
+    {
+      testGitOutputEscapes ();
+      NSLog (@"Ycode Git output checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-git-commit-push"])
     {
+      testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
@@ -13863,6 +13925,7 @@ main (void)
     {
       [NSApp finishLaunching];
       testApplicationStartup ();
+      testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
@@ -14189,6 +14252,7 @@ main (void)
     {
       testResultNavigation (temporaryDirectory);
       testSearchAndTestNavigator (temporaryDirectory);
+      testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
@@ -14825,6 +14889,7 @@ main (void)
   testProjectCenterExport (temporaryDirectory);
   testResultNavigation (temporaryDirectory);
   testSearchAndTestNavigator (temporaryDirectory);
+  testGitOutputEscapes ();
   testGitCommitAndPush (temporaryDirectory);
   testGitCollaboration (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);

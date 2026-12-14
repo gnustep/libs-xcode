@@ -28,6 +28,7 @@
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
 #import "YCodePreferences.h"
+#import "YCodeANSITranscript.h"
 
 #ifndef _WIN32
 #include <signal.h>
@@ -55,6 +56,7 @@ YCGitUnmerged (NSString *status)
 }
 
 @interface YCodeGitController (Internal)
+- (void) setDetailsOutput: (NSString *)output;
 - (NSArray *) repositoryDocuments;
 - (BOOL) finishExtendedOperation: (NSString *)operation
                          output: (NSString *)output;
@@ -807,7 +809,7 @@ YCGitUnmerged (NSString *status)
 {
   if (![_reviewPaths count])
     {
-      [_details setString: _reviewOutput];
+      [self setDetailsOutput: _reviewOutput];
       [self colorDiff];
       [_status
           setStringValue:
@@ -826,6 +828,17 @@ YCGitUnmerged (NSString *status)
                                                @"--no-textconv", @"--", empty,
                                                path, nil]
            operation: @"new file diff"];
+}
+
+- (void) setDetailsOutput: (NSString *)output
+{
+  /* Each update contains the complete transcript, including any partial escape
+     sequence at its end. Decode afresh so styles cannot leak between commands. */
+  YCodeANSITranscript *decoder = [[YCodeANSITranscript alloc]
+         initWithFont: [YCodePreferences terminalFont]
+      foregroundColor: [YCodePreferences terminalForegroundColor]];
+  [[_details textStorage] setAttributedString: [decoder decode: output]];
+  [decoder release];
 }
 
 - (void) colorDiff
@@ -1012,7 +1025,7 @@ YCGitUnmerged (NSString *status)
               [[_history lastItem] setRepresentedObject: hash];
             }
         }
-      [_details setString: output];
+      [self setDetailsOutput: output];
       [_status
           setStringValue:
               _truncated
@@ -1036,8 +1049,9 @@ YCGitUnmerged (NSString *status)
       || [operation isEqual: @"fetch"] || [operation isEqual: @"pull"] ||
       [operation isEqual: @"switch branch"] || [operation isEqual: @"push"])
     {
-      [_details setString: [NSString stringWithFormat: @"Git %@ complete.\n%@",
-                                                     operation, output]];
+      [self
+          setDetailsOutput: [NSString stringWithFormat: @"Git %@ complete.\n%@",
+                                                      operation, output]];
       if ([operation isEqual: @"pull"] || [operation isEqual: @"switch branch"])
         {
           NSEnumerator *documents =
@@ -1336,7 +1350,7 @@ YCGitUnmerged (NSString *status)
               initWithData: _output
                   encoding: NSUTF8StringEncoding]);
           if (progress)
-            [_details setString: progress];
+            [self setDetailsOutput: progress];
         }
       [[_pipe fileHandleForReading] readInBackgroundAndNotify];
     }
@@ -1390,8 +1404,8 @@ YCGitUnmerged (NSString *status)
   if (_cancelled)
     {
       if (_timedOut)
-        [_details
-            setString:
+        [self
+            setDetailsOutput:
                 [output
                     stringByAppendingString:
                         @"\nGit exceeded its deadline or a child process kept output open. Check authentication, hooks and connectivity before retrying."]];
@@ -1419,7 +1433,7 @@ YCGitUnmerged (NSString *status)
   if (_exitStatus != 0
       && !([operation isEqual: @"new file diff"] && _exitStatus == 1))
     {
-      [_details setString: output];
+      [self setDetailsOutput: output];
       [_status
           setStringValue: [NSString
                              stringWithFormat:
@@ -1427,8 +1441,8 @@ YCGitUnmerged (NSString *status)
                                  operation, _exitStatus]];
       if ([operation isEqual: @"push"] || [operation isEqual: @"fetch"] ||
           [operation isEqual: @"pull"])
-        [_details
-            setString:
+        [self
+            setDetailsOutput:
                 [output
                     stringByAppendingString:
                         @"\nCheck the selected remote/branch and Git credentials. Use a credential helper or SSH agent; interactive authentication is available in Terminal. Rejected updates are never forced."]];
@@ -1529,10 +1543,10 @@ YCGitUnmerged (NSString *status)
       [self runArguments: args operation: @"unstage"];
       return;
     }
-  [_details setString: _truncated
-                          ? [output stringByAppendingString:
-                                        @"\n[Output truncated at 8 MiB]"]
-                          : output];
+  [self setDetailsOutput: _truncated
+                             ? [output stringByAppendingString:
+                                           @"\n[Output truncated at 8 MiB]"]
+                             : output];
   if ([operation isEqual: @"staged diff"] ||
       [operation isEqual: @"commit review"])
     [self colorDiff];

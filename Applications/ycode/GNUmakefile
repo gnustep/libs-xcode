@@ -74,6 +74,7 @@ Resources/ProjectCenterIcons/FileJava.tiff
 #
 Ycode_HEADER_FILES = \
 YCodeGitController.h \
+YCodeANSITranscript.h \
 YCodeProjectReplace.h \
 YCodeTerminalView.h \
 YCodeTerminalTypes.h \
@@ -114,6 +115,7 @@ YCodeControlIcons.h
 #
 Ycode_OBJC_FILES = \
 YCodeGitController.m \
+YCodeANSITranscript.m \
 YCodeProjectReplace.m \
 YCodeTerminalView.m \
 YCodeTerminalParser.m \
