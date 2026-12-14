@@ -16,7 +16,9 @@
         };
         
         Ignored = ("IOKit",
-                   "QuickTime", "ApplicationServices",
+                   "QuickTime",
+                   "ApplicationServices",
                    "Security",
-                   "libiconv.2","liby");
+                   "libiconv.2",
+                   "liby");
 }
