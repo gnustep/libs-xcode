@@ -228,6 +228,9 @@ YCGitUnmerged (NSString *status)
           [[NSTextField alloc] initWithFrame: NSMakeRect (12, 158, 976, 26)];
       [[_message cell]
           setPlaceholderString: @"Commit subject — all repository changes"];
+      [_message setTarget: self];
+      [_message setAction: @selector (commit:)];
+      [[_message cell] setSendsActionOnEndEditing: NO];
       [_message setAutoresizingMask: NSViewWidthSizable];
       [content addSubview: _message];
       NSScrollView *bodyScroll = AUTORELEASE (
