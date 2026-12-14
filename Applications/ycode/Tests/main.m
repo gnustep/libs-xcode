@@ -12608,6 +12608,228 @@ captureWorkflowPanel (id controller, NSString *filename)
 }
 
 static void
+testGitCommitAndPush (NSString *temporaryDirectory)
+{
+#ifndef _WIN32
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root =
+      [temporaryDirectory stringByAppendingPathComponent: @"Commit And Push"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"test@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  NSString *first = [root stringByAppendingPathComponent: @"First File.txt"];
+  NSString *deleted = [root stringByAppendingPathComponent: @"Deleted.txt"];
+  [@"original\n" writeToFile: first
+                  atomically: YES
+                    encoding: NSUTF8StringEncoding
+                       error: NULL];
+  [@"delete me\n" writeToFile: deleted
+                   atomically: YES
+                     encoding: NSUTF8StringEncoding
+                        error: NULL];
+  [@"ignored.txt\n"
+      writeToFile: [root stringByAppendingPathComponent: @".gitignore"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Example.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  [window showWindow: nil];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  NSTextField *message = [git valueForKey: @"_message"];
+  [message setStringValue: @"Initial all-files commit"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[git valueForKey: @"_entries"] count] == 0
+          && ![[message stringValue] length],
+      @"Commit includes untracked files without manual staging, including an unborn branch");
+  [@"staged version\n" writeToFile: first
+                        atomically: YES
+                          encoding: NSUTF8StringEncoding
+                             error: NULL];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"add", @"--", @"First File.txt", nil]);
+  [[window editorController] openFile: first];
+  YCodeEditorDocument *editorDocument =
+      [[window editorController] documentForFilePath: first];
+  [editorDocument setContent: @"latest unsaved version\n"];
+  [editorDocument setModified: YES];
+  [manager removeItemAtPath: deleted error: NULL];
+  [@"new\n" writeToFile: [root stringByAppendingPathComponent: @"New.txt"]
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  [@"ignored\n"
+      writeToFile: [root stringByAppendingPathComponent: @"ignored.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [message setStringValue: @"All changes $(literal)"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (
+          root,
+          [NSArray arrayWithObjects: @"show", @"HEAD:First File.txt", nil])
+          isEqual: @"latest unsaved version\n"]
+          && ![editorDocument isModified],
+      @"Commit saves editor contents and replaces an older staged version");
+  NSString *files = workflowGit (
+      root,
+      [NSArray arrayWithObjects: @"ls-tree", @"--name-only", @"HEAD", nil]);
+  testAssert (
+      [files rangeOfString: @"New.txt"].location != NSNotFound &&
+          [files rangeOfString: @"Deleted.txt"].location == NSNotFound &&
+          [files rangeOfString: @"ignored.txt"].location == NSNotFound &&
+          [[git valueForKey: @"_entries"] count] == 0,
+      @"Commit includes additions and deletions but respects ignored files");
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+              .location
+          != NSNotFound,
+      @"Push without a remote reports failure");
+  NSString *remote = [temporaryDirectory
+      stringByAppendingPathComponent: @"Remote With Spaces.git"];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"init", @"--bare", remote, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"remote", @"add", @"origin",
+                                               remote, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"push.default",
+                                               @"current", nil]);
+  [git push: nil];
+  waitForWorkflowGit (git);
+  NSString *branch = [YCodeGitController branchForDirectory: root];
+  testAssert (
+      [workflowGit (remote,
+                    [NSArray arrayWithObjects: @"rev-parse", branch, nil])
+          isEqual: workflowGit (root, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Push publishes the committed branch to a local bare remote");
+  [message setStringValue: @"Retain failed message"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[message stringValue] isEqual: @"Retain failed message"] &&
+          [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound,
+      @"Failed commit retains its message and reports the Git error");
+  [@"changed\n" writeToFile: [root stringByAppendingPathComponent: @"New.txt"]
+                 atomically: YES
+                   encoding: NSUTF8StringEncoding
+                      error: NULL];
+  NSString *head = workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil]);
+  NSString *lock = [root stringByAppendingPathComponent: @".git/index.lock"];
+  [@"locked" writeToFile: lock
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([workflowGit (
+                  root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+                  isEqual: head]
+                  && [[[git valueForKey: @"_status"] stringValue]
+                         rangeOfString: @"stage all for commit failed"]
+                             .location
+                         != NSNotFound,
+              @"Failed staging does not proceed to commit");
+  [manager removeItemAtPath: lock error: NULL];
+  /* Build an unmerged index without invoking an interactive merge driver. */
+  [@"conflicting version\n" writeToFile: first
+                             atomically: YES
+                               encoding: NSUTF8StringEncoding
+                                  error: NULL];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"add", @"--", @"First File.txt", nil]);
+  NSString *tree = [workflowGit (root, [NSArray arrayWithObject: @"write-tree"])
+      stringByTrimmingCharactersInSet: [NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"read-tree", @"--reset", @"HEAD", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"read-tree", @"-i", @"-m",
+                                               @"HEAD^", @"HEAD", tree, nil]);
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (root, [NSArray arrayWithObjects: @"ls-files", @"-u", nil])
+          length]
+              > 0
+          && [[[git valueForKey: @"_status"] stringValue]
+                 rangeOfString: @"Resolve conflicts"]
+                     .location
+                 != NSNotFound
+          &&
+          [workflowGit (root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD",
+                                                        nil]) isEqual: head],
+      @"Commit refuses unresolved conflicts without silently staging their resolution");
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"reset", @"--mixed", @"HEAD", nil]);
+  [message setStringValue: @"Commit before rejected push"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *remoteHead = workflowGit (
+      remote, [NSArray arrayWithObjects: @"rev-parse", branch, nil]);
+  NSString *hooks = [remote stringByAppendingPathComponent: @"hooks"];
+  workflowGit (remote, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                                 hooks, nil]);
+  NSString *hook = [hooks stringByAppendingPathComponent: @"pre-receive"];
+  [@"#!/bin/sh\necho rejected-by-test >&2\nexit 1\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager
+      setAttributes: [NSDictionary
+                        dictionaryWithObject: [NSNumber
+                                                 numberWithUnsignedLong: 0755]
+                                      forKey: NSFilePosixPermissions]
+       ofItemAtPath: hook
+              error: NULL];
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (remote, [NSArray arrayWithObjects: @"rev-parse", branch,
+                                                      nil]) isEqual: remoteHead]
+          &&
+          [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound
+          && [[[git valueForKey: @"_details"] string]
+                 rangeOfString: @"rejected-by-test"]
+                     .location
+                 != NSNotFound,
+      @"Rejected push preserves remote history and displays the server error");
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+#endif
+}
+
+static void
 testProjectWorkflows (NSString *temporaryDirectory)
 {
   NSFileManager *manager = [NSFileManager defaultManager];
@@ -13196,10 +13418,20 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-git-commit-push"])
+    {
+      testGitCommitAndPush (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode Git commit and push checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-project-workflows"])
     {
       [NSApp finishLaunching];
       testApplicationStartup ();
+      testGitCommitAndPush (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode project workflow checks: %lu failures",
@@ -13524,6 +13756,7 @@ main (void)
     {
       testResultNavigation (temporaryDirectory);
       testSearchAndTestNavigator (temporaryDirectory);
+      testGitCommitAndPush (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode test navigation checks: %lu failures",
@@ -14158,6 +14391,7 @@ main (void)
   testProjectCenterExport (temporaryDirectory);
   testResultNavigation (temporaryDirectory);
   testSearchAndTestNavigator (temporaryDirectory);
+  testGitCommitAndPush (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);
   testMakefileOpening (temporaryDirectory);
   testMakeDirectory (temporaryDirectory);

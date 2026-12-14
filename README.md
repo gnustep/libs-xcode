@@ -52,7 +52,9 @@ and folders containing a GNUmakefile or Makefile.
 
 Ycode also provides **Edit > Replace in Project** with a before/after preview and
 undoable edits, and **Project > Source Control** for local Git status, diffs,
-staging, commits, and history. Gorm remains the interface editor.
+staging, commits of all current non-ignored changes, pushing, and history.
+Commit saves open repository files first; Push uses Git's configured remote and
+upstream. Gorm remains the interface editor.
 
 ![Ycode development environment](https://github.com/user-attachments/assets/0fa131b6-b02a-4870-bfd1-d2d78d511e27)
 

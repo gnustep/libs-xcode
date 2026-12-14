@@ -609,20 +609,36 @@ with unsaved editor edits first. Untracked files are refused and left unchanged;
 Revert requires an existing commit. Open text editors refresh after success,
 and Git errors are displayed in the output area.
 
-Enter a message and choose **Commit Staged Changes** to commit all staged changes
-in the repository, irrespective of the row selection. **History** shows the
-latest 50 commit summaries. Git's configured identity, hooks and signing settings
-still apply. Errors appear in the output area; the message is retained after a
-failed commit. Commands run in the background; **Cancel** stops the active Git
-process, after which Refresh reports the repository's current state.
+Enter a message and choose **Commit All Changes** to save modified editor files
+inside the repository, stage all non-ignored additions, modifications, and deletions,
+and commit them, irrespective of the row selection. This includes changes outside
+the project subdirectory and replaces any partially staged version with the current
+file contents. Open files in other Ycode project windows within the repository are
+included. External-change conflicts or failed saves stop the commit. Resolve merge
+conflicts and explicitly Stage their resolutions first; Commit refuses unmerged paths.
+Ignored untracked files and changes inside nested repositories are not committed.
+Changes made after staging starts belong to a later commit.
+
+Git's configured identity, hooks and signing settings still apply. Errors appear
+in the output area; the message is retained after a failed commit. If staging
+succeeds but committing fails or is cancelled, changes remain staged. Saving files
+before a failure is not rolled back. **History** shows the latest 50 commit summaries.
+
+Choose **Push** to run `git push` using Git's configured remote and upstream.
+Push is separate from Commit and sends existing commits; it does not save or commit
+working changes. Configure the remote/upstream and authentication using Git in the
+terminal first. Missing upstreams, authentication errors, and rejected pushes appear
+in the output area. Ycode does not force-push or automatically pull after a rejection.
+Terminal credential prompting is disabled; configured credential helpers and SSH
+agents can provide authentication. Commands run in the background; **Cancel** stops
+the active Git process. Refresh afterward to inspect local state; a cancelled push
+may already have updated the remote.
 
 Double-click a conflicted file to edit its conflict markers in Ycode, save it,
 and Stage it after resolving the conflict. This is manual conflict resolution;
-there is no three-way merge editor. Branch switching, fetching, pushing and
-pulling remain available through the integrated terminal. The panel does not
-perform network operations. Working changes are discarded only through the
-confirmed Revert action. Gorm remains the external
-interface editor.
+there is no three-way merge editor. Branch switching, fetching and pulling remain
+available through the integrated terminal. Working changes are discarded only
+through the confirmed Revert action. Gorm remains the external interface editor.
 
 ## Makefile folders
 

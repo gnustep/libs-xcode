@@ -107,21 +107,30 @@
       [scroll setDocumentView: _details];
       [content addSubview: scroll];
       _message =
-          [[NSTextField alloc] initWithFrame: NSMakeRect (12, 74, 658, 26)];
+          [[NSTextField alloc] initWithFrame: NSMakeRect (12, 74, 560, 26)];
       [[_message cell]
           setPlaceholderString:
-              @"Commit message (commits all staged changes in this repository)"];
+              @"Commit message (saves and commits all changes in this repository)"];
       [_message setAutoresizingMask: NSViewWidthSizable];
       [content addSubview: _message];
       NSButton *commit = AUTORELEASE (
-          [[NSButton alloc] initWithFrame: NSMakeRect (678, 72, 210, 30)]);
-      [commit setTitle: @"Commit Staged Changes"];
+          [[NSButton alloc] initWithFrame: NSMakeRect (580, 72, 210, 30)]);
+      [commit setTitle: @"Commit All Changes"];
       [commit setBezelStyle: NSRoundedBezelStyle];
       [commit setTarget: self];
       [commit setAction: @selector (commit:)];
       [commit setAutoresizingMask: NSViewMinXMargin];
       [content addSubview: commit];
       [_buttons addObject: commit];
+      NSButton *push = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (798, 72, 90, 30)]);
+      [push setTitle: @"Push"];
+      [push setBezelStyle: NSRoundedBezelStyle];
+      [push setTarget: self];
+      [push setAction: @selector (push:)];
+      [push setAutoresizingMask: NSViewMinXMargin];
+      [content addSubview: push];
+      [_buttons addObject: push];
       _status =
           [[NSTextField alloc] initWithFrame: NSMakeRect (12, 8, 876, 56)];
       [_status setEditable: NO];
@@ -150,6 +159,7 @@
   [_root release];
   [_operation release];
   [_pendingPaths release];
+  [_commitMessage release];
   [_output release];
   [super dealloc];
 }
@@ -442,6 +452,42 @@
                                  operation, _exitStatus]];
       return;
     }
+  if ([operation isEqual: @"check commit status"])
+    {
+      NSArray *entries
+          = _truncated ? nil : [[self class] entriesFromStatusData: _output];
+      if (!entries)
+        {
+          [_status setStringValue:
+                       @"Cannot check repository changes. Commit stopped."];
+          return;
+        }
+      NSEnumerator *enumerator = [entries objectEnumerator];
+      NSDictionary *entry;
+      while ((entry = [enumerator nextObject]) != nil)
+        {
+          NSString *status = [entry objectForKey: @"status"];
+          if ([status rangeOfString: @"U"].location != NSNotFound ||
+              [status isEqual: @"AA"] || [status isEqual: @"DD"])
+            {
+              [_status
+                  setStringValue:
+                      @"Resolve conflicts and stage their resolutions before committing. No changes were staged."];
+              return;
+            }
+        }
+      [self runArguments: [NSArray
+                             arrayWithObjects: @"add", @"-A", @"--", @".", nil]
+               operation: @"stage all for commit"];
+      return;
+    }
+  if ([operation isEqual: @"stage all for commit"])
+    {
+      [self runArguments: [NSArray arrayWithObjects: @"commit", @"-m",
+                                                   _commitMessage, nil]
+               operation: @"commit"];
+      return;
+    }
   if ([operation isEqual: @"repository"])
     {
       if (_truncated || ![output hasSuffix: @"\n"])
@@ -711,7 +757,7 @@
 - (IBAction) commit: (id)sender
 {
   NSString *message = [_message stringValue];
-  if (_task || !_root)
+  if (_task || _closed || !_root)
     return;
   if (![[message stringByTrimmingCharactersInSet:
                      [NSCharacterSet whitespaceAndNewlineCharacterSet]]
@@ -720,8 +766,48 @@
       [_status setStringValue: @"Enter a commit message first."];
       return;
     }
-  [self runArguments: [NSArray arrayWithObjects: @"commit", @"-m", message, nil]
-           operation: @"commit"];
+  /* Include editors from every open project window in this repository. */
+  NSMutableSet *documents =
+      [NSMutableSet setWithArray: [[_owner editorController] openDocuments]];
+  NSEnumerator *windows = [[NSApp windows] objectEnumerator];
+  NSWindow *window;
+  while ((window = [windows nextObject]) != nil)
+    {
+      id controller = [window windowController];
+      if ([controller isKindOfClass: [YCodeWindowController class]])
+        [documents
+            addObjectsFromArray: [[controller editorController] openDocuments]];
+    }
+  NSString *prefix =
+      [[_root stringByResolvingSymlinksInPath] stringByAppendingString: @"/"];
+  NSEnumerator *enumerator = [documents objectEnumerator];
+  YCodeEditorDocument *document;
+  while ((document = [enumerator nextObject]) != nil)
+    if ([document isModified] &&
+        [[[document filePath] stringByResolvingSymlinksInPath]
+            hasPrefix: prefix])
+      {
+        [document checkForExternalChanges];
+        if ([document hasExternalChanges] || ![document saveToFile])
+          {
+            [_status
+                setStringValue:
+                    @"Commit stopped: resolve external changes and save repository files first."];
+            return;
+          }
+      }
+  ASSIGN (_commitMessage, message);
+  [self runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
+                                               @"-z", @"--untracked-files=all",
+                                               nil]
+           operation: @"check commit status"];
+}
+
+- (IBAction) push: (id)sender
+{
+  if (_task || _closed || !_root)
+    return;
+  [self runArguments: [NSArray arrayWithObject: @"push"] operation: @"push"];
 }
 
 - (IBAction) openFile: (id)sender

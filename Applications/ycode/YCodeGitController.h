@@ -26,7 +26,7 @@
 #define YCODE_GIT_CONTROLLER_H
 #import <AppKit/AppKit.h>
 @class YCodeWindowController;
-/** Local Git status, review, staging and commits. No network operations. */
+/** Git status, review, staging, repository-wide commits and pushing. */
 @interface YCodeGitController
     : NSObject <NSTableViewDataSource, NSTableViewDelegate>
 {
@@ -42,6 +42,7 @@
   NSString *_root;
   NSString *_operation;
   NSArray *_pendingPaths;
+  NSString *_commitMessage;
   NSTask *_task;
   NSPipe *_pipe;
   NSMutableData *_output;
@@ -69,7 +70,10 @@
 - (IBAction) diff: (id)sender;
 - (IBAction) stagedDiff: (id)sender;
 - (IBAction) history: (id)sender;
+/** Save repository editors, stage all non-ignored changes, and commit. */
 - (IBAction) commit: (id)sender;
+/** Push using Git's configured remote and upstream. */
+- (IBAction) push: (id)sender;
 - (IBAction) openFile: (id)sender;
 - (IBAction) cancel: (id)sender;
 @end
