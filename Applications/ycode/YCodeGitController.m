@@ -27,6 +27,7 @@
 #import "YCodeProject.h"
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
+#import "YCodePreferences.h"
 
 #ifndef _WIN32
 #include <signal.h>
@@ -207,7 +208,11 @@ YCGitUnmerged (NSString *status)
       [scroll setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
       _details = [[NSTextView alloc] initWithFrame: [scroll bounds]];
       [_details setEditable: NO];
-      [_details setFont: [NSFont userFixedPitchFontOfSize: 12]];
+      [_details setFont: [YCodePreferences terminalFont]];
+      [_details setBackgroundColor: [YCodePreferences terminalBackgroundColor]];
+      [_details setTextColor: [YCodePreferences terminalForegroundColor]];
+      [_details setTextContainerInset: NSMakeSize (10, 8)];
+      [scroll setBackgroundColor: [YCodePreferences terminalBackgroundColor]];
       [_details setAutoresizingMask: NSViewWidthSizable];
       [scroll setDocumentView: _details];
       [content addSubview: scroll];
@@ -828,7 +833,7 @@ YCGitUnmerged (NSString *status)
   NSString *text = [_details string];
   NSTextStorage *storage = [_details textStorage];
   [storage addAttribute: NSForegroundColorAttributeName
-                  value: [NSColor textColor]
+                  value: [YCodePreferences terminalForegroundColor]
                   range: NSMakeRange (0, [text length])];
   NSUInteger offset = 0;
   while (offset < [text length])
