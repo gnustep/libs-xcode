@@ -27,6 +27,7 @@
 #import <AppKit/AppKit.h>
 @class YCodeWindowController;
 @class YCodeEditorController;
+
 /** Preview literal project replacements and apply them as unsaved, undoable edits. */
 @interface YCodeProjectReplace
     : NSObject <NSTableViewDataSource, NSTableViewDelegate,
@@ -46,20 +47,66 @@
   NSMutableArray *_changes;
 }
 
+/**
+ * Initializes the panel for its non-retained owning project window
+ * controller.
+ */
 - (id) initWithWindowController: (YCodeWindowController *)owner;
+
+/**
+ * Shows the panel and refreshes its displayed state.
+ */
 - (void) show;
+
+/**
+ * Displays a semantic-rename error in the preview panel.
+ */
 - (void) showRenameError: (NSString *)error;
+
+/**
+ * Returns whether the current preview is still awaiting a rename with
+ * <var>name</var>.
+ */
 - (BOOL) acceptsRenameNamed: (NSString *)name;
+
+/**
+ * Opens semantic-rename controls for the specified editor controller.
+ */
 - (void) showRenameForEditor: (YCodeEditorController *)editor;
+
+/**
+ * Validates a language-server workspace edit against captured text and
+ * versions, then displays its preview.
+ */
 - (void) showWorkspaceEdit: (id)edit
                 snapshots: (NSDictionary *)snapshots
                  versions: (NSDictionary *)versions;
+
+/**
+ * Converts a supported workspace edit into validated change dictionaries.
+ * Returns nil and an error message for unsupported, overlapping, or stale
+ * edits.
+ */
 + (NSArray *) changesForWorkspaceEdit: (id)edit
                            snapshots: (NSDictionary *)snapshots
                             versions: (NSDictionary *)versions
                                error: (NSString **)error;
+
+/**
+ * Closes the panel and stops its pending work.
+ */
 - (void) close;
+
+/**
+ * Collects matching project text and displays proposed replacements without
+ * changing files.
+ */
 - (IBAction) preview: (id)sender;
+
+/**
+ * Applies selected preview changes as undoable editor edits after verifying
+ * snapshots; files remain unsaved.
+ */
 - (IBAction) apply: (id)sender;
 @end
 #endif

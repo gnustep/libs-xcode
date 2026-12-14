@@ -25,11 +25,23 @@
 #ifndef YCODE_DEBUGGER_VARIABLES_H
 #define YCODE_DEBUGGER_VARIABLES_H
 #import <Foundation/Foundation.h>
-/* Nodes are dictionaries with name, value, type, numchild and children keys.
+/** Nodes are dictionaries with name, value, type, numchild and children keys.
  * Backends may keep additional private keys for lazy child loading. */
 @protocol YCodeDebuggerVariableSource <NSObject>
+/**
+ * Returns the root variable groups for the current stopped frame.
+ */
 - (NSArray *) groups;
+
+/**
+ * Enables or disables variable inspection and its associated requests.
+ */
 - (void) setEnabled: (BOOL)enabled;
+
+/**
+ * Requests children for <var>node</var>; results populate its mutable
+ * children collection asynchronously.
+ */
 - (void) loadChildren: (NSMutableDictionary *)node;
 @end
 #endif

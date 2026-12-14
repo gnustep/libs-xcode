@@ -36,10 +36,33 @@
   NSMutableArray *_bundles;
 }
 
+/**
+ * Returns the process-wide registry, loading bundles from the standard search
+ * paths.
+ */
 + (YCodeEditorRegistry *) sharedRegistry;
+
+/**
+ * Initializes an independent registry using the supplied bundle search
+ * directories.
+ */
 - (id) initWithSearchPaths: (NSArray *)paths;
+
+/**
+ * Loads and validates a bundle at <var>path</var>, returning YES if its
+ * provider is registered.
+ */
 - (BOOL) loadBundleAtPath: (NSString *)path;
+
+/**
+ * Returns the identifiers of all registered editor classes.
+ */
 - (NSArray *) editorIdentifiers;
+
+/**
+ * Returns the highest-priority editor class that can open <var>path</var>,
+ * using the text editor as fallback.
+ */
 - (Class) editorClassForFilePath: (NSString *)path;
 @end
 #endif

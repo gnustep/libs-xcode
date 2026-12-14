@@ -30,42 +30,116 @@
 
 @class YCodeProject;
 
+/**
+ * Build-system lifecycle state. Busy states describe active work; success,
+ * failure, and cancellation describe the latest completed operation.
+ */
 typedef enum
 {
+  /** No operation has started. */
   YCodeBuildStatusIdle,
+  /** A build is active. */
   YCodeBuildStatusBuilding,
+  /** The selected executable is running. */
   YCodeBuildStatusRunning,
+  /** A clean operation is active. */
   YCodeBuildStatusCleaning,
+  /** Test execution is active. */
   YCodeBuildStatusTesting,
+  /** The latest operation succeeded. */
   YCodeBuildStatusSuccess,
+  /** The latest operation failed. */
   YCodeBuildStatusFailed,
+  /** The operation was cancelled. */
   YCodeBuildStatusCancelled
 } YCodeBuildStatus;
 
+/**
+ * Marker protocol for build-system delegates. Optional event methods are
+ * declared in the NSObject category of the same name.
+ */
 @protocol YCodeBuildSystemDelegate <NSObject>
 @end
 
-/* Informal delegate methods are dispatched only when implemented. */
+/** Informal delegate methods are dispatched only when implemented. */
 @interface NSObject (YCodeBuildSystemDelegate)
+/**
+ * Receives a chunk of debugger console output.
+ */
 - (void) buildSystem: (id)buildSystem
     didReceiveDebuggerOutput: (NSString *)output;
+
+/**
+ * Receives the stopped debugger's source path and one-based line number.
+ */
 - (void) buildSystem: (id)buildSystem
       stoppedAtFile: (NSString *)file
                line: (NSUInteger)line;
+
+/**
+ * Notifies the delegate that a build has started.
+ */
 - (void) buildSystemDidStartBuild: (id)buildSystem;
+
+/**
+ * Notifies the delegate that a build finished and indicates whether it
+ * succeeded.
+ */
 - (void) buildSystemDidFinishBuild: (id)buildSystem success: (BOOL)success;
+
+/**
+ * Notifies the delegate that the selected executable has started.
+ */
 - (void) buildSystemDidStartRun: (id)buildSystem;
+
+/**
+ * Notifies the delegate that execution has finished.
+ */
 - (void) buildSystemDidFinishRun: (id)buildSystem;
+
+/**
+ * Notifies the delegate that test execution has started.
+ */
 - (void) buildSystemDidStartTests: (id)buildSystem;
+
+/**
+ * Notifies the delegate that testing finished and indicates whether the tests
+ * succeeded.
+ */
 - (void) buildSystemDidFinishTests: (id)buildSystem success: (BOOL)success;
+
+/**
+ * Notifies the delegate that cleaning has started.
+ */
 - (void) buildSystemDidStartClean: (id)buildSystem;
+
+/**
+ * Notifies the delegate that cleaning has finished.
+ */
 - (void) buildSystemDidFinishClean: (id)buildSystem;
+
+/**
+ * Notifies the delegate that the active operation was cancelled.
+ */
 - (void) buildSystemDidCancel: (id)buildSystem;
+
+/**
+ * Receives a chunk of standard output from the active process.
+ */
 - (void) buildSystem: (id)buildSystem didReceiveOutput: (NSString *)output;
+
+/**
+ * Receives a chunk of standard error from the active process; the chunk is
+ * not necessarily a complete diagnostic.
+ */
 - (void) buildSystem: (id)buildSystem didReceiveError: (NSString *)error;
 
 @end
 
+/**
+ * Coordinates asynchronous builds, cleaning, tests, execution, and debugger
+ * transport for a project. Delegate callbacks report progress and output.
+ */
 @interface YCodeBuildSystem : NSObject <YCodeDebuggerDelegate>
 {
   YCodeProject *_project;
@@ -104,86 +178,231 @@ typedef enum
   NSMutableDictionary *_buildEnvironment;
 }
 
+/* Initialization */
 /**
- * Initialization
+ * Returns the normalized architecture of the current host.
  */
-/** Architecture selection is persisted per project; nil uses the native toolchain. */
 + (NSString *) hostArchitecture;
+
+/**
+ * Returns the saved project architecture override, or nil for the native
+ * toolchain.
+ */
 - (NSString *) architecture;
+
+/**
+ * Saves the project architecture override; nil restores the native toolchain
+ * selection.
+ */
 - (void) setArchitecture: (NSString *)architecture;
+
+/**
+ * Returns architecture choices supported by the current build environment.
+ */
 - (NSArray *) availableArchitectures;
 
+/**
+ * Initializes the receiver for <var>project</var>.
+ */
 - (id) initWithProject: (YCodeProject *)project;
 
+/* Project association */
 /**
- * Project association
+ * Returns the project associated with this controller.
  */
 - (YCodeProject *) project;
+
+/**
+ * Sets the project associated with this controller.
+ */
 - (void) setProject: (YCodeProject *)project;
 
+/* Delegate */
 /**
- * Delegate
+ * Returns the non-retained delegate receiving build-system events.
  */
 - (id<YCodeBuildSystemDelegate>) delegate;
+
+/**
+ * Sets the delegate that receives callbacks; the delegate is not retained.
+ */
 - (void) setDelegate: (id<YCodeBuildSystemDelegate>)delegate;
 
+/* Build status */
 /**
- * Build status
+ * Returns the latest build or process status.
  */
 - (YCodeBuildStatus) status;
+
+/**
+ * Returns whether a build is in progress.
+ */
 - (BOOL) isBuilding;
+
+/**
+ * Returns whether the selected executable is in the running build-system
+ * state.
+ */
 - (BOOL) isRunning;
+
+/**
+ * Returns whether an operation is already in progress.
+ */
 - (BOOL) isBusy;
 
+/* Build configuration */
 /**
- * Build configuration
+ * Returns the directory containing the project's compilation database, or nil
+ * when none is found.
  */
 - (NSString *) compilationDatabaseDirectory;
+
+/**
+ * Returns the selected build configuration name.
+ */
 - (NSString *) buildConfiguration;
+
+/**
+ * Sets the selected build configuration name.
+ */
 - (void) setBuildConfiguration: (NSString *)configuration;
+
+/**
+ * Returns the selected build target name.
+ */
 - (NSString *) targetName;
+
+/**
+ * Locates the executable for the selected target, or returns nil if
+ * unavailable.
+ */
 - (NSString *) findExecutable;
+
+/**
+ * Sets the selected build target name.
+ */
 - (void) setTargetName: (NSString *)name;
+
+/**
+ * Returns the selected scheme name.
+ */
 - (NSString *) scheme;
+
+/**
+ * Sets the selected scheme name.
+ */
 - (void) setScheme: (NSString *)scheme;
 
+/* Build operations */
 /**
- * Build operations
+ * Starts an asynchronous build; returns NO if it cannot be started or another
+ * operation is active.
  */
 - (BOOL) build;
+
+/**
+ * Starts an asynchronous clean; returns NO if it cannot be started or another
+ * operation is active.
+ */
 - (BOOL) clean;
+
 /** Build the runnable target, then launch it only if the build succeeds. */
 - (BOOL) run;
+
 /** Build then open a GDB/MI session for the selected executable. */
 - (BOOL) debug;
+
+/**
+ * Returns the debugger session associated with this build system.
+ */
 - (YCodeDebugger *) debugger;
+
+/**
+ * Returns whether a debugger session is active.
+ */
 - (BOOL) isDebugging;
+
+/**
+ * Returns whether a build is pending before a debugger session starts.
+ */
 - (BOOL) isPreparingDebugSession;
+
+/**
+ * Builds and runs the selected test bundles; returns whether the operation
+ * was started.
+ */
 - (BOOL) test;
+
+/**
+ * Starts an archive operation, using the Xcode archive action or the make
+ * install target. Returns NO if the operation cannot start.
+ */
 - (BOOL) archive;
+
+/**
+ * Cancels the active process and any pending build, run, test, or debugger
+ * follow-up.
+ */
 - (void) stop;
 
+/* Build output */
 /**
- * Build output
+ * Returns the accumulated standard-output transcript.
  */
 - (NSString *) buildOutput;
+
+/**
+ * Returns the accumulated standard-error transcript.
+ */
 - (NSString *) buildErrors;
+
+/**
+ * Clears the accumulated standard-output and standard-error transcripts.
+ */
 - (void) clearOutput;
 
+/* Build environment */
 /**
- * Build environment
+ * Returns the environment overrides passed to build processes.
  */
 - (NSDictionary *) buildEnvironment;
-- (void) setBuildEnvironment: (NSDictionary *)environment;
-- (void) setEnvironmentVariable: (NSString *)value forKey: (NSString *)key;
 
 /**
- * Build system detection
+ * Sets the environment overrides passed to build processes.
+ */
+- (void) setBuildEnvironment: (NSDictionary *)environment;
+
+/**
+ * Sets the build environment override named by <var>key</var> to
+ * <var>value</var>.
+ */
+- (void) setEnvironmentVariable: (NSString *)value forKey: (NSString *)key;
+
+/* Build system detection */
+/**
+ * Returns the detected build-system identifier, or <code>unknown</code> if
+ * none is recognized.
  */
 - (NSString *) detectedBuildSystem;
+
+/**
+ * Returns whether the project path identifies an Xcode project package.
+ */
 - (BOOL) hasXcodeProject;
+
+/**
+ * Returns whether the project directory contains a supported makefile.
+ */
 - (BOOL) hasMakefile;
+
+/**
+ * Returns whether the project directory contains CMakeLists.txt.
+ */
 - (BOOL) hasCMakeLists;
+
+/**
+ * Returns whether the project directory contains GNUmakefile.
+ */
 - (BOOL) hasGNUmakefile;
 
 @end

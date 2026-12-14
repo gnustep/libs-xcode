@@ -39,13 +39,40 @@
   id _target;
 }
 
+/**
+ * Initializes a browser that sends item activation to the non-retained
+ * <var>target</var>.
+ */
 - (id) initWithTarget: (id)target;
+
+/**
+ * Opens the browser with the supplied item dictionaries and window title.
+ */
 - (void) showItems: (NSArray *)items title: (NSString *)title;
+
+/**
+ * Replaces the browser's items and reapplies the current filter.
+ */
 - (void) updateItems: (NSArray *)items;
+
+/**
+ * Returns whether the browser is visible with <var>title</var>.
+ */
 - (BOOL) isShowingTitle: (NSString *)title;
+
+/**
+ * Closes the panel and stops its pending work.
+ */
 - (void) close;
 @end
+/**
+ * Informal protocol for activation of code-browser results.
+ */
 @interface NSObject (YCodeCodeBrowserTarget)
+/**
+ * Activates a selected result dictionary, navigating to its location or
+ * applying its completion.
+ */
 - (void) activateCodeItem: (NSDictionary *)item;
 @end
 #endif

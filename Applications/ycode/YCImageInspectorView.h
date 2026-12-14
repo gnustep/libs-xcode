@@ -24,5 +24,9 @@
 
 #import "YCFileInspectorView.h"
 
+/**
+ * Read-only image inspector extending file metadata with pixel dimensions,
+ * color space, sample depth, and transparency information.
+ */
 @interface YCImageInspectorView : YCFileInspectorView
 @end

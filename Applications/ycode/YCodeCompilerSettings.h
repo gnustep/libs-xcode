@@ -26,7 +26,13 @@
 #define YCODE_COMPILER_SETTINGS_H
 #import <AppKit/AppKit.h>
 @class YCodeProject;
+
+/**
+ * Posted when saved compiler overrides change so language-server
+ * configurations can be refreshed.
+ */
 extern NSString *YCodeCompilerSettingsDidChangeNotification;
+
 /** Per-user compiler overrides. A nil project addresses global defaults. */
 @interface YCodeCompilerSettings : NSObject
 {
@@ -38,22 +44,78 @@ extern NSString *YCodeCompilerSettingsDidChangeNotification;
   NSTextField *_status;
 }
 
+/**
+ * Returns the user-defaults key for project compiler overrides; nil selects
+ * global settings.
+ */
 + (NSString *) defaultsKeyForProject: (YCodeProject *)project;
+
+/**
+ * Returns the saved compiler overrides for <var>project</var>, or global settings
+ * for nil.
+ */
 + (NSDictionary *) settingsForProject: (YCodeProject *)project;
+
+/**
+ * Persists compiler settings and posts the compiler-settings change
+ * notification.
+ */
 + (void) saveSettings: (NSDictionary *)settings
           forProject: (YCodeProject *)project;
+
+/**
+ * Returns one compiler argument per nonempty line, trimming surrounding
+ * whitespace. Quotes and spaces within a line are preserved rather than
+ * shell-parsed.
+ */
 + (NSArray *) flagsFromText: (NSString *)text;
-/** Resolve the source database without modifying it. */
+
+/**
+ * Returns resolved compiler settings and source-database metadata without
+ * modifying the database. The dictionary includes an error entry when
+ * configuration cannot be resolved.
+ */
 + (NSDictionary *) configurationForProject: (YCodeProject *)project
                                sourcePath: (NSString *)path;
-/** Prepare private compiler commands with overrides, or report an error. */
+
+/**
+ * Returns a configuration dictionary containing private compiler-command
+ * files with overrides applied, or an error entry describing why preparation
+ * failed. Release temporary files with +removePreparedConfiguration:.
+ */
 + (NSDictionary *) prepareConfiguration: (NSDictionary *)configuration;
+
+/**
+ * Removes temporary files owned by a prepared compiler configuration.
+ */
 + (void) removePreparedConfiguration: (NSDictionary *)configuration;
+
+/**
+ * Returns a diagnostic explaining unavailable definition lookup for the
+ * configuration.
+ */
 + (NSString *) noDefinitionMessageForConfiguration:
     (NSDictionary *)configuration;
+
+/**
+ * Initializes the receiver for <var>project</var>.
+ */
 - (id) initWithProject: (YCodeProject *)project;
+
+/**
+ * Shows the panel and refreshes its displayed state.
+ */
 - (void) show;
+
+/**
+ * Saves the compiler-settings form and notifies consumers of the new
+ * overrides.
+ */
 - (void) apply: (id)sender;
+
+/**
+ * Updates the compiler-settings form when inheritance is toggled.
+ */
 - (void) changeInheritance: (id)sender;
 @end
 #endif

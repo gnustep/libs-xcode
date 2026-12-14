@@ -27,6 +27,7 @@
 #import <AppKit/AppKit.h>
 @class YCodeWindowController;
 @class YCodeTerminalView;
+
 /** Git status, review, staging, repository-wide commits and pushing. */
 @interface YCodeGitController
     : NSObject <NSTableViewDataSource, NSTableViewDelegate>
@@ -85,40 +86,143 @@
   int _exitStatus;
 }
 
+/**
+ * Initializes the panel for its non-retained owning project window
+ * controller.
+ */
 - (id) initWithWindowController: (YCodeWindowController *)owner;
+
+/**
+ * Shows the repository panel and starts a status refresh.
+ */
 - (void) show;
+
+/**
+ * Closes the panel, cancels active Git work, and prevents new operations.
+ */
 - (void) close;
+
+/**
+ * Returns whether an operation is already in progress.
+ */
 - (BOOL) isBusy;
+
 /** Return the current local branch, or nil outside Git or with detached HEAD. */
 + (NSString *) branchForDirectory: (NSString *)directory;
-/** Decode porcelain v1 -z, including rename source paths. */
+
+/** Decode NUL-delimited porcelain v1 output, including rename source paths. */
 + (NSArray *) entriesFromStatusData: (NSData *)data;
+
+/**
+ * Refreshes repository status, branches, remote URLs, and upstream metadata.
+ */
 - (IBAction) refresh: (id)sender;
+
+/**
+ * Stages the selected paths after checking for unsaved editor contents. Does
+ * nothing when no paths are selected.
+ */
 - (IBAction) stage: (id)sender;
+
+/**
+ * Removes the selected changes from the index while preserving working files.
+ */
 - (IBAction) unstage: (id)sender;
+
 /** Confirm and restore selected tracked paths to HEAD in the index and worktree. */
 - (IBAction) revert: (id)sender;
+
+/**
+ * Displays unstaged changes, including the contents of untracked files.
+ */
 - (IBAction) diff: (id)sender;
+
+/**
+ * Displays the diff of staged changes against HEAD.
+ */
 - (IBAction) stagedDiff: (id)sender;
+
+/**
+ * Loads recent commit history for the repository.
+ */
 - (IBAction) history: (id)sender;
+
 /** Save repository editors, stage all non-ignored changes, and commit. */
 - (IBAction) commit: (id)sender;
+
 /** Publish HEAD to the selected remote branch and establish its upstream. */
 - (IBAction) push: (id)sender;
+
+/**
+ * Opens the selected repository file in an editor, or opens conflict review
+ * for an unmerged path.
+ */
 - (IBAction) openFile: (id)sender;
+
+/**
+ * Requests cancellation of the current Git operation and its child processes.
+ */
 - (IBAction) cancel: (id)sender;
+
+/**
+ * Fetches the selected remote with streamed progress output.
+ */
 - (IBAction) fetch: (id)sender;
+
 /** Update from the selected remote branch only when a fast-forward is possible. */
 - (IBAction) pull: (id)sender;
+
+/**
+ * Adds or updates the named remote using the URL entered in the panel.
+ */
 - (IBAction) saveRemote: (id)sender;
+
+/**
+ * Refreshes the URL and upstream summary for the selected remote.
+ */
 - (IBAction) remoteChanged: (id)sender;
+
+/**
+ * Sets the current branch's upstream to the selected remote branch.
+ */
 - (IBAction) setUpstream: (id)sender;
+
+/**
+ * Validates and creates the named local branch.
+ */
 - (IBAction) createBranch: (id)sender;
+
+/**
+ * Switches to the selected local branch after checking for unsaved or
+ * uncommitted changes.
+ */
 - (IBAction) switchBranch: (id)sender;
+
+/**
+ * Selects conflicted paths in the repository status table.
+ */
 - (IBAction) conflicts: (id)sender;
+
+/**
+ * Opens the selected conflict's base, ours, and theirs versions with an
+ * editable resolution.
+ */
 - (IBAction) reviewConflict: (id)sender;
+
+/**
+ * Applies the reviewed resolution to the editor as an undoable, unsaved
+ * change.
+ */
 - (IBAction) applyResolution: (id)sender;
+
+/**
+ * Displays the selected commit's metadata and patch.
+ */
 - (IBAction) showCommit: (id)sender;
+
+/**
+ * Increases the history limit and reloads the commit list.
+ */
 - (IBAction) moreHistory: (id)sender;
 @end
 #endif

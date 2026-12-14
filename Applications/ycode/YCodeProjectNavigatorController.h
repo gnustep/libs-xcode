@@ -31,6 +31,10 @@
 @class YCodeProject;
 @class YCodeProjectNavigatorItem;
 
+/**
+ * Builds and maintains the project outline, resolves file paths, and handles
+ * navigator editing actions.
+ */
 @interface YCodeProjectNavigatorController
     : NSObject <NSOutlineViewDataSource, NSOutlineViewDelegate>
 {
@@ -46,47 +50,103 @@
   NSMenu *_contextMenu;
 }
 
+/* Project association */
 /**
- * Project association
+ * Returns the project associated with this controller.
  */
 - (YCodeProject *) project;
+
+/**
+ * Sets the project associated with this controller.
+ */
 - (void) setProject: (YCodeProject *)project;
 
+/* Outline view association */
 /**
- * Outline view association
+ * Returns the outline view displaying the project tree.
  */
 - (NSOutlineView *) outlineView;
-- (void) setOutlineView: (NSOutlineView *)outlineView;
 
 /**
- * Project tree management
+ * Sets the outline view displaying the project tree.
+ */
+- (void) setOutlineView: (NSOutlineView *)outlineView;
+
+/* Project tree management */
+/**
+ * Invalidates cached navigator items and reloads the project tree.
  */
 - (void) projectDidChange;
+
+/**
+ * Refreshes application-product icons after build output changes.
+ */
 - (void) refreshApplicationIcons;
+
+/**
+ * Rebuilds the navigator hierarchy from the current project.
+ */
 - (void) reloadProjectTree;
+
+/**
+ * Returns the top-level navigator items.
+ */
 - (NSArray *) rootItems;
+
+/**
+ * Returns the project-resolved filesystem path for <var>item</var>, or nil if
+ * it does not represent a file.
+ */
 - (NSString *) resolvedFilePathForNavigatorItem:
     (YCodeProjectNavigatorItem *)item;
 
+/* Item management */
 /**
- * Item management
+ * Returns the navigator item associated with a project-model object.
  */
 - (YCodeProjectNavigatorItem *) itemForObject: (id)object;
+
+/**
+ * Expands the specified item in the outline view.
+ */
 - (void) expandItem: (YCodeProjectNavigatorItem *)item;
+
+/**
+ * Selects and reveals the specified navigator item.
+ */
 - (void) selectItem: (YCodeProjectNavigatorItem *)item;
 
+/* File operations */
 /**
- * File operations
+ * Prompts for files to add to the project.
  */
 - (IBAction) addFile: (id)sender;
-- (IBAction) addGroup: (id)sender;
-- (IBAction) deleteItem: (id)sender;
-- (IBAction) renameItem: (id)sender;
 
 /**
- * Context menu
+ * Prompts for a new group name and adds it to the project.
+ */
+- (IBAction) addGroup: (id)sender;
+
+/**
+ * Handles removal of selected navigator items, including the user's
+ * reference-removal or Trash choice.
+ */
+- (IBAction) deleteItem: (id)sender;
+
+/**
+ * Begins renaming the selected navigator item.
+ */
+- (IBAction) renameItem: (id)sender;
+
+/* Context menu */
+/**
+ * Returns the navigator context menu.
  */
 - (NSMenu *) contextMenu;
+
+/**
+ * Creates the navigator's contextual actions menu.
+ */
 - (void) setupContextMenu;
 
 @end

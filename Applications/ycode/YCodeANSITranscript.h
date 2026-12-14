@@ -26,7 +26,7 @@
 #define YCODE_ANSI_TRANSCRIPT_H
 #import <AppKit/AppKit.h>
 
-/* Stateful ANSI transcript decoder. Cursor controls are consumed: these panes
+/** Stateful ANSI transcript decoder. Cursor controls are consumed: these panes
    are append-only transcripts, rather than terminal emulators. */
 @interface YCodeANSITranscript : NSObject
 {
@@ -38,8 +38,22 @@
   BOOL _bold;
 }
 
+/**
+ * Initializes an ANSI transcript decoder with the base font and default
+ * foreground color used after a style reset.
+ */
 - (id) initWithFont: (NSFont *)font foregroundColor: (NSColor *)color;
+
+/**
+ * Returns attributed text for the next output chunk. ANSI style and
+ * partial-sequence state persist between calls; cursor controls and control
+ * strings are consumed without screen emulation.
+ */
 - (NSAttributedString *) decode: (NSString *)text;
+
+/**
+ * Sets the font used to display editor text.
+ */
 - (void) setFont: (NSFont *)font;
 @end
 

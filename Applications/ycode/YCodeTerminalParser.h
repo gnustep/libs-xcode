@@ -15,7 +15,7 @@
 #import <AppKit/NSEvent.h>
 #import <Foundation/Foundation.h>
 
-/* UTF-8 VT100/ANSI terminal with the xterm extensions used by text programs.
+/** UTF-8 VT100/ANSI terminal with the xterm extensions used by text programs.
    All state belongs to this instance; the screen is a non-owning delegate. */
 @interface YCodeTerminalParser : NSObject
 {
@@ -43,17 +43,64 @@
   NSMutableData *controlString;
 }
 
+/**
+ * Initializes an independent terminal of the specified cell dimensions. The
+ * screen callback object is not retained.
+ */
 - (id) initWithTerminalScreen: (id<YCodeTerminalScreen>)screen
                        width: (int)width
                       height: (int)height;
+
+/**
+ * Consumes the specified byte count, preserving UTF-8 and escape-sequence
+ * state across calls.
+ */
 - (void) processBytes: (const char *)bytes length: (NSUInteger)length;
+
+/**
+ * Resizes the terminal cell grid and updates screen and scrollback state.
+ */
 - (void) setTerminalScreenWidth: (int)width height: (int)height;
+
+/**
+ * Encodes a key event according to the terminal's active input modes and
+ * sends it through the screen callback.
+ */
 - (void) handleKeyEvent: (NSEvent *)event;
+
+/**
+ * Sends UTF-8 text through the screen callback, converting line feeds to
+ * carriage returns and honoring bracketed-paste mode.
+ */
 - (void) sendString: (NSString *)text;
+
+/**
+ * Resets terminal modes and parser state. A hard reset also clears screen
+ * contents and restores the palette.
+ */
 - (void) reset: (BOOL)hard;
+
+/**
+ * Copies the glyph at a zero-based row and column into <var>glyph</var>.
+ * Returns NO for coordinates outside the grid.
+ */
 - (BOOL) getGlyph: (YCodeTerminalGlyph *)glyph row: (int)row column: (int)column;
+
+/**
+ * Resolves an indexed terminal color through the current palette; other color
+ * kinds retain their meaning.
+ */
 - (YCodeTerminalColor) resolvedColor: (YCodeTerminalColor)color;
+
+/**
+ * Sends a focus event when terminal focus reporting is enabled.
+ */
 - (void) focusChanged: (BOOL)focused;
+
+/**
+ * Encodes a mouse event at zero-based cell coordinates according to the
+ * active mouse-reporting mode.
+ */
 - (void) mouseAtRow: (int)row
             column: (int)column
             button: (int)button

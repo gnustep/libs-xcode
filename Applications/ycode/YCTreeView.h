@@ -28,6 +28,10 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 
+/**
+ * Placeholder view retained for the project navigator interface; it currently
+ * adds no behavior to NSView.
+ */
 @interface YCTreeView : NSView
 {
 }

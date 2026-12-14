@@ -24,7 +24,7 @@
 
 #import <Foundation/Foundation.h>
 
-/* Notifications arrive on the main thread. Linux directory projects share one
+/** Notifications arrive on the main thread. Linux directory projects share one
    event source and thread across their directories. */
 @interface YCodeFileWatcher : NSObject
 {
@@ -42,12 +42,30 @@
   void *_stopHandle;
 }
 
-/* A nil paths argument watches directory membership instead of selected files. */
+/** A nil paths argument watches directory membership instead of selected files. */
 - (id) initWithDirectory: (NSString *)directory paths: (NSArray *)paths;
+
+/**
+ * Returns the selected file paths watched by this watcher, or nil for
+ * directory-membership monitoring.
+ */
 - (NSArray *) paths;
+
+/**
+ * Returns the directory monitored by the watcher.
+ */
 - (NSString *) directory;
-/* Linux: attach/detach directories to this event source. */
+
+/** Linux: attach/detach directories to this event source. */
 - (BOOL) addDirectory: (NSString *)directory;
+
+/**
+ * Detaches a directory from this watcher's shared Linux event source.
+ */
 - (void) removeDirectory: (NSString *)directory;
+
+/**
+ * Stops the watcher and releases its operating-system event sources.
+ */
 - (void) stop;
 @end

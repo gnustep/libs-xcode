@@ -25,6 +25,10 @@
 #ifndef _YCODECONTROLICONS_H_
 #define _YCODECONTROLICONS_H_
 #import <AppKit/AppKit.h>
-/** Shared, resolution-independent drawing for toolbar and menu controls. */
+/**
+ * Returns a shared, named control image drawn at the requested point size.
+ * Icons are cached by name and size; callers that need to resize or modify an
+ * image should copy it first.
+ */
 NSImage *YCodeControlIcon (NSString *name, CGFloat size);
 #endif
