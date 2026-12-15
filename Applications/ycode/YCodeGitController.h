@@ -50,6 +50,8 @@
   NSArray *_remotes;
   NSString *_branchSummary;
   NSString *_pushURL;
+  NSArray *_githubArguments;
+  NSString *_githubRemote;
   NSUInteger _historyLimit;
   NSTimer *_timer;
   NSTimeInterval _started;
@@ -149,6 +151,12 @@
 
 /** Save repository editors, stage all non-ignored changes, and commit. */
 - (IBAction) commit: (id)sender;
+
+/**
+ * Creates a GitHub repository and uploads committed history using gh.
+ * Offers Git initialization for projects that do not yet have a repository.
+ */
+- (IBAction) shareOnGitHub: (id)sender;
 
 /** Publish HEAD to the selected remote branch and establish its upstream. */
 - (IBAction) push: (id)sender;

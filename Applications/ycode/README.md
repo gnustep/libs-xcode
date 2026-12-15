@@ -671,6 +671,28 @@ and **Show Commit** to inspect its full message, changed-file summary and patch.
 **More History** increases the loaded history by 50. Reviews and command output
 are bounded to 8 MiB and report truncation.
 
+### Create a GitHub repository
+
+Choose **Share on GitHub…** in Source Control to create a repository and upload
+committed history using the GitHub CLI (`gh`). Install `gh` on Ycode's PATH and
+run `gh auth login --hostname github.com` in Terminal first. For HTTPS Git
+credentials, run `gh auth setup-git` if needed; SSH agents also remain supported.
+
+For a project without Git, this action first offers to initialize a repository
+in the project directory. Review the files and `.gitignore`, save the project,
+and use **Commit All Changes** before choosing **Share on GitHub…** again.
+Sharing requires a local branch, at least one commit, and a clean working tree.
+
+Enter a repository name (or `owner/name` for an organization), a new remote name,
+and **Private** (the default) or **Public** visibility. **Create and Upload**
+runs `gh repo create --source … --remote … --push` for the whole repository
+shown in the dialog. Existing remotes are never replaced. Subsequent uploads
+use **Push**. Progress and cancellation use the Git panel's existing controls.
+
+If creation succeeds but uploading fails or is cancelled, the GitHub repository
+may already exist. Refresh and inspect the remote, then use **Push** to finish;
+Ycode does not delete repositories or retry creation automatically.
+
 ### Remotes, branches and synchronization
 
 Enter a remote name and URL, then choose **Save Remote** to add it or update its

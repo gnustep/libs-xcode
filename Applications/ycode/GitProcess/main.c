@@ -22,7 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
-/* Run Git in an isolated process group (POSIX) or kill-on-close job (Windows).
+/* Run Git or GitHub CLI in an isolated process group (POSIX) or kill-on-close job (Windows).
    The IDE owns cancellation and deadlines. Arguments never pass through a shell. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +67,13 @@ quote_argument (char *out, const char *arg)
 int
 main (int argc, char **argv)
 {
+  const char *tool = "git";
+  if (argc > 1 && strcmp (argv[1], "--github") == 0)
+    {
+      tool = "gh";
+      argc--;
+      argv++;
+    }
 #ifdef _WIN32
   HANDLE job = CreateJobObject (NULL, NULL);
   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
@@ -94,7 +101,7 @@ main (int argc, char **argv)
       CloseHandle (job);
       return 127;
     }
-  out = quote_argument (command, "git");
+  out = quote_argument (command, tool);
   for (i = 1; i < argc; i++)
     {
       *out++ = ' ';
@@ -111,7 +118,8 @@ main (int argc, char **argv)
                        CREATE_SUSPENDED | CREATE_NO_WINDOW, NULL, NULL,
                        &startup, &process))
     {
-      fprintf (stderr, "Ycode: cannot launch Git (%lu)\n", GetLastError ());
+      fprintf (stderr, "Ycode: cannot launch %s (%lu)\n", tool,
+               GetLastError ());
       free (command);
       CloseHandle (job);
       return 127;
@@ -140,9 +148,10 @@ main (int argc, char **argv)
       perror ("Ycode: cannot isolate Git process group");
       return 127;
     }
-  argv[0] = "git";
-  execvp ("git", argv);
-  perror ("Ycode: cannot launch Git");
+  argv[0] = (char *)tool;
+  execvp (tool, argv);
+  fprintf (stderr, "Ycode: cannot launch %s: ", tool);
+  perror (NULL);
   return 127;
 #endif
 }

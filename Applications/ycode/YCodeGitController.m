@@ -257,7 +257,7 @@ YCGitUnmerged (NSString *status)
       [content addSubview: commit];
       [_buttons addObject: commit];
       NSButton *push = AUTORELEASE (
-          [[NSButton alloc] initWithFrame: NSMakeRect (678, 70, 310, 30)]);
+          [[NSButton alloc] initWithFrame: NSMakeRect (678, 70, 100, 30)]);
       [push setTitle: @"Push"];
       [push setBezelStyle: NSRoundedBezelStyle];
       [push setTarget: self];
@@ -265,6 +265,15 @@ YCGitUnmerged (NSString *status)
       [push setAutoresizingMask: NSViewMinXMargin];
       [content addSubview: push];
       [_buttons addObject: push];
+      NSButton *share = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (786, 70, 202, 30)]);
+      [share setTitle: @"Share on GitHub…"];
+      [share setBezelStyle: NSRoundedBezelStyle];
+      [share setTarget: self];
+      [share setAction: @selector (shareOnGitHub:)];
+      [share setAutoresizingMask: NSViewMinXMargin];
+      [content addSubview: share];
+      [_buttons addObject: share];
       _status =
           [[NSTextField alloc] initWithFrame: NSMakeRect (12, 8, 976, 48)];
       [_status setEditable: NO];
@@ -312,6 +321,8 @@ YCGitUnmerged (NSString *status)
   [_remotes release];
   [_branchSummary release];
   [_pushURL release];
+  [_githubArguments release];
+  [_githubRemote release];
   [_nextArguments release];
   [_nextOperation release];
   [_reviewPaths release];
@@ -372,8 +383,9 @@ YCGitUnmerged (NSString *status)
   while ((button = [buttons nextObject]) != nil)
     {
       SEL action = [button action];
-      BOOL enabled
-          = !_task && (_root != nil || action == @selector (refresh:));
+      BOOL enabled = !_task
+                     && (_root != nil || action == @selector (refresh:)
+                         || action == @selector (shareOnGitHub:));
       if (action == @selector (cancel:))
         enabled = _task != nil;
       if (action == @selector (stage:) || action == @selector (unstage:)
@@ -843,7 +855,7 @@ YCGitUnmerged (NSString *status)
 - (BOOL) usesProgressTerminal
 {
   return [_operation isEqual: @"push"] || [_operation isEqual: @"fetch"] ||
-         [_operation isEqual: @"pull"];
+         [_operation isEqual: @"pull"] || [_operation isEqual: @"github create"];
 }
 
 - (void) showProgressTerminal
@@ -906,6 +918,67 @@ YCGitUnmerged (NSString *status)
 
 - (BOOL) finishExtendedOperation: (NSString *)operation output: (NSString *)output
 {
+  if ([operation isEqual: @"github HEAD"])
+    {
+      [self
+          runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
+                                                 @"-z",
+                                                 @"--untracked-files=all", nil]
+             operation: @"github clean"];
+      return YES;
+    }
+  if ([operation isEqual: @"github clean"])
+    {
+      if ([_output length] || _truncated || ![self editorsAreSaved])
+        {
+          [_status
+              setStringValue:
+                  @"Save and commit all changes before sharing on GitHub. Ignored files are not uploaded."];
+          return YES;
+        }
+      [self runArguments: [NSArray arrayWithObject: @"remote"]
+               operation: @"github remotes"];
+      return YES;
+    }
+  if ([operation isEqual: @"github remotes"])
+    {
+      if (_truncated ||
+          [[output componentsSeparatedByString: @"\n"]
+              containsObject: _githubRemote])
+        {
+          [_status
+              setStringValue:
+                  @"That remote already exists. Choose another remote name, or use Push for an existing repository."];
+          return YES;
+        }
+      [self runArguments: [NSArray arrayWithObjects: @"auth", @"status",
+                                                   @"--hostname",
+                                                   @"github.com", nil]
+               operation: @"github auth"];
+      return YES;
+    }
+  if ([operation isEqual: @"github auth"])
+    {
+      [self runArguments: _githubArguments operation: @"github create"];
+      return YES;
+    }
+  if ([operation isEqual: @"github create"])
+    {
+      [self setDetailsOutput:
+                [@"GitHub repository created and committed history uploaded.\n"
+                    stringByAppendingString: output]];
+      [_remote setStringValue: _githubRemote];
+      [self refresh: nil];
+      return YES;
+    }
+  if ([operation isEqual: @"initialize repository"])
+    {
+      [self
+          setDetailsOutput:
+              @"Git initialized. Review files and .gitignore, enter a commit message and Commit All Changes, then choose Share on GitHub again."];
+      [self refresh: nil];
+      return YES;
+    }
   if ([operation isEqual: @"check clean"])
     {
       if ([_output length] || _truncated || ![self editorsAreSaved])
@@ -1290,6 +1363,9 @@ YCGitUnmerged (NSString *status)
   _streamOutput
       = ![operation isEqual: @"repository"] && ![operation isEqual: @"status"]
         && ![operation isEqual: @"check commit status"]
+        && ![operation isEqual: @"github clean"]
+        && ![operation isEqual: @"github HEAD"]
+        && ![operation isEqual: @"github remotes"]
         && ![operation isEqual: @"metadata"] && ![operation isEqual: @"branches"]
         && ![operation isEqual: @"remotes"]
         && ![operation isEqual: @"remote URL"]
@@ -1302,9 +1378,13 @@ YCGitUnmerged (NSString *status)
     [self showProgressTerminal];
   _task = [NSTask new];
   _pipe = [NSPipe new];
-  NSMutableArray *args =
-      [NSMutableArray arrayWithObjects: @"--no-pager", @"--literal-pathspecs",
-                                       @"-c", @"color.ui=false", nil];
+  BOOL github = [operation isEqual: @"github auth"] ||
+                [operation isEqual: @"github create"];
+  NSMutableArray *args
+      = github ? [NSMutableArray arrayWithObject: @"--github"]
+               : [NSMutableArray
+                     arrayWithObjects: @"--no-pager", @"--literal-pathspecs",
+                                      @"-c", @"color.ui=false", nil];
   [args addObjectsFromArray: arguments];
   NSString *helper =
       [[NSBundle mainBundle] pathForResource: @"ycode-git-process" ofType: nil];
@@ -1327,6 +1407,13 @@ YCGitUnmerged (NSString *status)
                                     @"GIT_PREFIX", nil]];
   [environment setObject: @"0" forKey: @"GIT_TERMINAL_PROMPT"];
   [environment setObject: @"0" forKey: @"GIT_OPTIONAL_LOCKS"];
+  if (github)
+    {
+      [environment setObject: @"github.com" forKey: @"GH_HOST"];
+      [environment setObject: @"1" forKey: @"GH_PROMPT_DISABLED"];
+      [environment setObject: @"cat" forKey: @"GH_PAGER"];
+      [environment removeObjectForKey: @"GH_REPO"];
+    }
   [_task setEnvironment: environment];
   [_task setStandardInput: [NSFileHandle fileHandleWithNullDevice]];
   [_task setStandardOutput: _pipe];
@@ -1452,7 +1539,7 @@ YCGitUnmerged (NSString *status)
                         @"\nGit exceeded its deadline or a child process kept output open. Check authentication, hooks and connectivity before retrying."]];
       [_status
           setStringValue:
-              @"Git command stopped. Saved/staged files remain changed; a push may already have reached the remote. Refresh before retrying."];
+              @"Git command stopped. Saved/staged files remain changed; a GitHub repository may have been created or a push reached the remote. Refresh before retrying."];
       return;
     }
   if ([operation isEqual: @"check HEAD"] && _exitStatus != 0)
@@ -1480,6 +1567,17 @@ YCGitUnmerged (NSString *status)
                              stringWithFormat:
                                  @"Git %@ failed (exit %d). See output above.",
                                  operation, _exitStatus]];
+      if ([operation hasPrefix: @"github "])
+        {
+          NSString *hint =
+              [operation isEqual: @"github HEAD"]
+                  ? @"Create a commit before sharing. Enter a message and use Commit All Changes."
+              : [operation isEqual: @"github auth"]
+                  ? @"Install GitHub CLI (gh) and run gh auth login --hostname github.com in Terminal, then retry. For HTTPS pushes, gh auth setup-git configures Git credentials."
+                  : @"The repository may already exist on GitHub even if upload failed. Refresh and inspect the remote before retrying; use Push to finish uploading. No repository is deleted automatically.";
+          [self
+              setDetailsOutput: [output stringByAppendingFormat: @"\n%@", hint]];
+        }
       if ([operation isEqual: @"push"] || [operation isEqual: @"fetch"] ||
           [operation isEqual: @"pull"])
         [self
@@ -1859,6 +1957,138 @@ YCGitUnmerged (NSString *status)
                                                @"-z", @"--untracked-files=all",
                                                nil]
            operation: @"check commit status"];
+}
+
+- (BOOL) beginGitHubPublishWithName: (NSString *)name
+                            remote: (NSString *)remote
+                           private: (BOOL)isPrivate
+{
+  if (_task || _closed || !_root)
+    return NO;
+  NSCharacterSet *invalid = [[NSCharacterSet
+      characterSetWithCharactersInString:
+          @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."]
+      invertedSet];
+  NSArray *parts = [name componentsSeparatedByString: @"/"];
+  BOOL valid = [parts count] >= 1 && [parts count] <= 2;
+  NSEnumerator *enumerator = [parts objectEnumerator];
+  NSString *part;
+  while ((part = [enumerator nextObject]))
+    if (![part length] || [part hasPrefix: @"-"] || [part isEqual: @"."] ||
+        [part isEqual: @".."] ||
+        [part rangeOfCharacterFromSet: invalid].location != NSNotFound)
+      valid = NO;
+  if (!valid || ![remote length] || [remote hasPrefix: @"-"] ||
+      [remote isEqual: @"."] || [remote isEqual: @".."] ||
+      [remote rangeOfCharacterFromSet: invalid].location != NSNotFound)
+    {
+      [_status
+          setStringValue:
+              @"Enter repository or owner/repository and a remote name using letters, numbers, dots, underscores or hyphens."];
+      return NO;
+    }
+  if (![[[self class] branchForDirectory: _root] length])
+    {
+      [_status setStringValue:
+                   @"Switch to a local branch before sharing on GitHub."];
+      return NO;
+    }
+  ASSIGN (_githubRemote, remote);
+  ASSIGN (_githubArguments,
+          ([NSArray arrayWithObjects: @"repo", @"create", name,
+                                     isPrivate ? @"--private" : @"--public",
+                                     @"--source", _root, @"--remote", remote,
+                                     @"--push", nil]));
+  [self runArguments: [NSArray arrayWithObjects: @"rev-parse", @"--verify",
+                                               @"HEAD", nil]
+           operation: @"github HEAD"];
+  return YES;
+}
+
+- (void) finishGitHubDialog: (id)sender
+{
+  [NSApp stopModalWithCode: [sender tag]];
+}
+
+- (IBAction) shareOnGitHub: (id)sender
+{
+  if (_task || _closed || ![_directory length])
+    return;
+  if (!_root)
+    {
+      NSAlert *alert = AUTORELEASE ([NSAlert new]);
+      [alert setMessageText: @"Initialize Git for this project?"];
+      [alert
+          setInformativeText:
+              [NSString
+                  stringWithFormat:
+                      @"Create a local Git repository in %@. Then review the files and .gitignore, commit your changes, and choose Share on GitHub again.",
+                      _directory]];
+      [alert addButtonWithTitle: @"Cancel"];
+      [alert addButtonWithTitle: @"Initialize Git"];
+      if ([alert runModal] == NSAlertSecondButtonReturn)
+        [self runArguments: [NSArray arrayWithObject: @"init"]
+                 operation: @"initialize repository"];
+      return;
+    }
+  NSPanel *dialog = AUTORELEASE ([[NSPanel alloc]
+      initWithContentRect: NSMakeRect (0, 0, 520, 330)
+                styleMask: NSTitledWindowMask
+                  backing: NSBackingStoreBuffered
+                    defer: NO]);
+  [dialog setReleasedWhenClosed: NO];
+  [dialog setTitle: @"Create repository on GitHub"];
+  NSView *content = [dialog contentView];
+  YCGitLabel (
+      content, NSMakeRect (20, 236, 480, 78),
+      [NSString
+          stringWithFormat:
+              @"Upload committed history from %@ to github.com using your gh account. Save and commit changes first. Use owner/name for an organization. Existing remotes are preserved.",
+              _root]);
+  NSView *view = AUTORELEASE (
+      [[NSView alloc] initWithFrame: NSMakeRect (20, 70, 480, 148)]);
+  YCGitLabel (view, NSMakeRect (0, 116, 160, 24), @"Repository name");
+  NSTextField *name = AUTORELEASE (
+      [[NSTextField alloc] initWithFrame: NSMakeRect (165, 116, 270, 24)]);
+  [name setStringValue: [[_root lastPathComponent]
+                           stringByReplacingOccurrencesOfString: @" "
+                                                     withString: @"-"]];
+  [view addSubview: name];
+  YCGitLabel (view, NSMakeRect (0, 78, 160, 24), @"New remote name");
+  NSTextField *remote = AUTORELEASE (
+      [[NSTextField alloc] initWithFrame: NSMakeRect (165, 78, 270, 24)]);
+  [remote setStringValue: [_remotes containsObject: @"origin"] ? @"github"
+                                                             : @"origin"];
+  [view addSubview: remote];
+  YCGitLabel (view, NSMakeRect (0, 40, 160, 24), @"Visibility");
+  NSPopUpButton *visibility = AUTORELEASE ([[NSPopUpButton alloc]
+      initWithFrame: NSMakeRect (165, 40, 270, 26)
+          pullsDown: NO]);
+  [visibility addItemsWithTitles: [NSArray arrayWithObjects: @"Private",
+                                                           @"Public", nil]];
+  [view addSubview: visibility];
+  YCGitLabel (view, NSMakeRect (0, 0, 440, 28),
+              @"Requires GitHub CLI: gh auth login --hostname github.com");
+  [content addSubview: view];
+  NSUInteger i;
+  for (i = 0; i < 2; i++)
+    {
+      NSButton *button = AUTORELEASE ([[NSButton alloc]
+          initWithFrame: NSMakeRect (180 + i * 160, 20, 150, 32)]);
+      [button setTitle: i ? @"Create and Upload" : @"Cancel"];
+      [button setBezelStyle: NSRoundedBezelStyle];
+      [button setTag: i];
+      [button setTarget: self];
+      [button setAction: @selector (finishGitHubDialog:)];
+      [content addSubview: button];
+    }
+  [dialog center];
+  NSInteger result = [NSApp runModalForWindow: dialog];
+  [dialog orderOut: nil];
+  if (result == 1)
+    [self beginGitHubPublishWithName: [name stringValue]
+                              remote: [remote stringValue]
+                             private: [visibility indexOfSelectedItem] == 0];
 }
 
 - (IBAction) push: (id)sender

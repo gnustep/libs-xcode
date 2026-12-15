@@ -72,6 +72,13 @@
 #include <errno.h>
 #endif
 
+@interface YCodeGitController (GitHubTesting)
+- (void) runArguments: (NSArray *)arguments operation: (NSString *)operation;
+- (BOOL) beginGitHubPublishWithName: (NSString *)name
+                            remote: (NSString *)remote
+                           private: (BOOL)isPrivate;
+@end
+
 @interface YCodeBuildSystem (GSWebBrowserTesting)
 - (void) openGSWebBrowserFromOutput: (NSString *)output;
 - (BOOL) openGSWebURL: (NSURL *)url;
@@ -13388,6 +13395,172 @@ testGitCollaboration (NSString *temporaryDirectory)
 }
 
 static void
+testGitHubSharing (NSString *temporaryDirectory)
+{
+#if defined(GNUSTEP) && !defined(_WIN32)
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root = [temporaryDirectory
+      stringByAppendingPathComponent: @"GitHub Project With Spaces"];
+  NSString *bin =
+      [temporaryDirectory stringByAppendingPathComponent: @"fake-gh"];
+  NSString *log =
+      [temporaryDirectory stringByAppendingPathComponent: @"gh-arguments.txt"];
+  NSString *bare =
+      [temporaryDirectory stringByAppendingPathComponent: @"github-remote.git"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [manager createDirectoryAtPath: bin
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  NSString *script
+      = @"#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" >> \"$YCODE_FAKE_GH_LOG\"\ncase \"$1:$2\" in\nauth:status) test \"${YCODE_FAKE_GH_FAIL_AUTH:-0}\" = 0; exit $?;;\nrepo:create) shift 3;;\n*) exit 99;;\nesac\nsource= remote=\nwhile test $# -gt 0; do\ncase \"$1\" in\n--source) source=$2; shift 2;;\n--remote) remote=$2; shift 2;;\n*) shift;;\nesac\ndone\ngit -C \"$source\" remote add \"$remote\" \"$YCODE_FAKE_GH_REMOTE\"\ngit -C \"$source\" push -u \"$remote\" HEAD\n";
+  NSString *tool = [bin stringByAppendingPathComponent: @"gh"];
+  [script writeToFile: tool
+           atomically: YES
+             encoding: NSUTF8StringEncoding
+                error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: tool
+                   error: NULL];
+  NSProcessInfo *info = [NSProcessInfo processInfo];
+  NSDictionary *old = [[info environment] copy];
+  [info setValue: [bin
+                     stringByAppendingFormat: @":%@",
+                                             [old objectForKey: @"PATH"] ?: @""]
+      inEnvironment: @"PATH"];
+  [info setValue: log inEnvironment: @"YCODE_FAKE_GH_LOG"];
+  [info setValue: bare inEnvironment: @"YCODE_FAKE_GH_REMOTE"];
+  [info setValue: @"0" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"--bare", bare, nil]);
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Example.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git runArguments: [NSArray arrayWithObject: @"init"]
+          operation: @"initialize repository"];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_root"] isEqual: root],
+              @"Sharing can initialize a project repository");
+  [git beginGitHubPublishWithName: @"example" remote: @"origin" private: YES];
+  waitForWorkflowGit (git);
+  testAssert (![manager fileExistsAtPath: log],
+              @"An initial commit is required before contacting GitHub");
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"test@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  NSString *file = [root stringByAppendingPathComponent: @"hello.txt"];
+  [@"hello" writeToFile: file
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"add", @".", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"commit", @"-m", @"Initial", nil]);
+  [@"changed" writeToFile: file
+               atomically: YES
+                 encoding: NSUTF8StringEncoding
+                    error: NULL];
+  [git beginGitHubPublishWithName: @"example" remote: @"origin" private: YES];
+  waitForWorkflowGit (git);
+  testAssert (![manager fileExistsAtPath: log],
+              @"Uncommitted files prevent GitHub creation");
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"checkout", @"--", @"hello.txt", nil]);
+  testAssert (![git beginGitHubPublishWithName: @"--public"
+                                        remote: @"origin"
+                                       private: YES],
+              @"GitHub names cannot inject command options");
+  answerCloseAlert (0);
+  [git shareOnGitHub: nil];
+  testAssert (![git isBusy] && ![manager fileExistsAtPath: log],
+              @"Cancelling the GitHub dialog does not contact GitHub");
+  [info setValue: @"1" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  answerCloseAlert (1);
+  [git shareOnGitHub: nil];
+  testAssert (
+      [[git valueForKey: @"_githubArguments"] containsObject: @"--private"],
+      @"The GitHub dialog defaults to private visibility");
+  waitForWorkflowGit (git);
+  NSString *record = [NSString stringWithContentsOfFile: log
+                                               encoding: NSUTF8StringEncoding
+                                                  error: NULL];
+  testAssert (
+      [record rangeOfString: @"create"].location == NSNotFound &&
+          [[[[git valueForKey: @"_details"] string] description]
+              rangeOfString: @"gh auth login"]
+                  .location
+              != NSNotFound,
+      @"Authentication failure stops creation and explains how to log in");
+  [info setValue: @"0" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  [git beginGitHubPublishWithName: @"owner/example"
+                           remote: @"origin"
+                          private: YES];
+  waitForWorkflowGit (git);
+  record = [NSString stringWithContentsOfFile: log
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL];
+  testAssert (
+      [record rangeOfString: @"owner/example\n--private\n--source\n"].location
+              != NSNotFound
+          && [record rangeOfString: root].location != NSNotFound &&
+          [workflowGit (bare,
+                        [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+              isEqual: workflowGit (root,
+                                   [NSArray arrayWithObjects: @"rev-parse",
+                                                             @"HEAD", nil])],
+      @"GitHub CLI receives private visibility and a literal source path, and uploads commits");
+  NSUInteger length = [record length];
+  [git beginGitHubPublishWithName: @"other" remote: @"origin" private: NO];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[NSString stringWithContentsOfFile: log
+                                 encoding: NSUTF8StringEncoding
+                                    error: NULL] length]
+          == length,
+      @"An existing remote stops repository creation without overwriting it");
+  [git beginGitHubPublishWithName: @"public-example"
+                           remote: @"github"
+                          private: NO];
+  waitForWorkflowGit (git);
+  record = [NSString stringWithContentsOfFile: log
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL];
+  testAssert (
+      [record rangeOfString: @"public-example\n--public\n"].location
+              != NSNotFound
+          && [[git valueForKey: @"_remotes"] containsObject: @"github"],
+      @"Explicit public sharing adds a new remote and refreshes the panel");
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+  NSArray *keys = [NSArray arrayWithObjects: @"PATH", @"YCODE_FAKE_GH_LOG",
+                                            @"YCODE_FAKE_GH_REMOTE",
+                                            @"YCODE_FAKE_GH_FAIL_AUTH", nil];
+  NSEnumerator *enumerator = [keys objectEnumerator];
+  NSString *key;
+  while ((key = [enumerator nextObject]))
+    [info setValue: [old objectForKey: key] inEnvironment: key];
+  [old release];
+#endif
+}
+
+static void
 testGitCommitAndPush (NSString *temporaryDirectory)
 {
 #ifndef _WIN32
@@ -14309,10 +14482,20 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-github-sharing"])
+    {
+      testGitHubSharing (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode GitHub sharing checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-git-commit-push"])
     {
       testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode Git commit and push checks: %lu failures",
@@ -14326,6 +14509,7 @@ main (void)
       testApplicationStartup ();
       testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
@@ -14653,6 +14837,7 @@ main (void)
       testSearchAndTestNavigator (temporaryDirectory);
       testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
@@ -15305,6 +15490,7 @@ main (void)
   testSearchAndTestNavigator (temporaryDirectory);
   testGitOutputEscapes ();
   testGitCommitAndPush (temporaryDirectory);
+  testGitHubSharing (temporaryDirectory);
   testGitCollaboration (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);
   testMakefileOpening (temporaryDirectory);
