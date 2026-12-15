@@ -225,7 +225,7 @@ In New Project, choose Application and the GSWeb app framework. Ycode selects
 GNUmakefile format. Install the GSWeb development framework from libs-gsweb,
 GNUstep Base, and GNUstep make with gswapp.make before building.
 
-Build and Run, then open the URL printed in the console. The starter serves a
+Run builds and starts the server, then opens its URL in a browser. The starter serves a
 dynamic Main.gswc page on 127.0.0.1:9001. Edit Main.m and the component's HTML
 and bindings to develop the page. The generated Info.plist contains GSWPort;
 clean and rebuild after changing it. Stop the server before running another
@@ -237,3 +237,9 @@ This is GSWeb's compatibility mode, not Apple's WebObjects runtime. It requires
 libs-gsweb's WebObjects and WOExtensions frameworks and Auxiliary/gsweb_wo.make.
 The format is GNUmakefile; server defaults use WOHost and WOPort. Open the URL
 printed in the console. GNUstep make still produces a .gswa bundle.
+
+When running a GSWeb application, Ycode opens the reported server URL once the
+server announces it is running. Preferences > Run > Use OS default browser for
+GSWeb is enabled by default (xdg-open on Unix). Turn it off to prefer a registered
+GNUstep browser, with the OS default browser as fallback.
+This also applies to the WebObjects compatibility template and custom ports.

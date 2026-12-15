@@ -1,6 +1,9 @@
 # GSWeb application (WebObjects compatibility)
 
-Build and Run in Ycode, then open the local URL printed in the console.
+Run in Ycode builds and starts the server, then opens its URL in a browser.
+Ycode uses the OS default browser. In Preferences > Run, turn off
+"Use OS default browser for GSWeb" to prefer a registered GNUstep browser
+with the OS default as fallback.
 The development server listens on `127.0.0.1:9001`. Stop it with Ycode's Stop
 command before starting another application on the same port.
 

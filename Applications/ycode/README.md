@@ -119,7 +119,7 @@ building. This template uses GSWeb's native API and component naming, with
 page containing HTML and dynamic bindings. It does not generate an Xcode or
 ProjectCenter project.
 
-Choose **Build**, then **Run**, and open the URL printed in the console. The
+Choose **Run** to build and start the server and open its URL in a browser. The
 starter listens on `127.0.0.1:9001`; its generated Info.plist contains the server
 defaults. Stop the server before starting another on the same port, or change
 `GSWPort` and clean/rebuild. The generated `.ycode.plist` points to the `.gswa`
@@ -134,6 +134,12 @@ compatibility frameworks and `Auxiliary/gsweb_wo.make`. This choice also selects
 GNUmakefile format. Its server defaults use `WOHost` and `WOPort` rather than
 `GSWHost` and `GSWPort`. GNUstep make still produces a `.gswa` bundle; open the
 URL printed by the running server. Both templates support Build, Run, and Debug.
+
+When running a GSWeb application, Ycode opens the reported server URL once the
+server announces it is running. Preferences > Run > Use OS default browser for
+GSWeb is enabled by default (xdg-open on Unix). Turn it off to prefer a registered
+GNUstep browser, with the OS default browser as fallback.
+This also applies to the WebObjects compatibility template and custom ports.
 
 AppKit applications start with `main.m`, `AppController.h/.m`, and a
 `MainMenu.xib` containing a window and About/Quit menu. The controller is wired

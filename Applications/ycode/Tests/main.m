@@ -72,6 +72,70 @@
 #include <errno.h>
 #endif
 
+@interface YCodeBuildSystem (GSWebBrowserTesting)
+- (void) openGSWebBrowserFromOutput: (NSString *)output;
+- (BOOL) openGSWebURL: (NSURL *)url;
+@end
+
+@interface YCodeBrowserTestBuildSystem : YCodeBuildSystem
+{
+@public
+  NSUInteger openedURLs;
+  NSURL *lastURL;
+}
+
+- (void) prepareGSWebRun: (BOOL)gsWeb;
+@end
+
+@implementation YCodeBrowserTestBuildSystem
+- (void) prepareGSWebRun: (BOOL)gsWeb
+{
+  _status = YCodeBuildStatusRunning;
+  _gsWebRun = gsWeb;
+  _gsWebBrowserOpened = NO;
+}
+
+- (BOOL) openGSWebURL: (NSURL *)url
+{
+  openedURLs++;
+  ASSIGN (lastURL, url);
+  return YES;
+}
+
+- (void) dealloc
+{
+  RELEASE (lastURL);
+  [super dealloc];
+}
+
+@end
+
+@interface YCodeBrowserRoutingTest : YCodeBuildSystem
+{
+@public
+  BOOL workspaceAvailable;
+  BOOL systemAvailable;
+  NSUInteger workspaceAttempts;
+  NSUInteger systemAttempts;
+}
+
+@end
+
+@implementation YCodeBrowserRoutingTest
+- (BOOL) openWorkspaceURL: (NSURL *)url
+{
+  workspaceAttempts++;
+  return workspaceAvailable;
+}
+
+- (BOOL) openSystemURL: (NSURL *)url
+{
+  systemAttempts++;
+  return systemAvailable;
+}
+
+@end
+
 @interface YCodeWindowController (RunSettingsTesting)
 - (BOOL) prepareRun;
 @end
@@ -10514,8 +10578,101 @@ testGSWebProjectTemplate (NSString *directory, BOOL webObjects)
 }
 
 static void
+testGSWebBrowserOpening (void)
+{
+  YCodeBrowserRoutingTest *routing
+      = AUTORELEASE ([[YCodeBrowserRoutingTest alloc] initWithProject: nil]);
+  NSURL *url = [NSURL URLWithString: @"http://localhost:9001/"];
+  routing->workspaceAvailable = YES;
+  routing->systemAvailable = YES;
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id previous = [[defaults objectForKey: @"YCodeUseSystemBrowser"] retain];
+  [defaults removeObjectForKey: @"YCodeUseSystemBrowser"];
+  testAssert ([YCodePreferences useSystemBrowser],
+              @"OS browser preference defaults to enabled");
+  testAssert ([routing openGSWebURL: url] && routing->systemAttempts == 1
+                  && routing->workspaceAttempts == 0,
+              @"Default browser routing bypasses the GNUstep browser");
+  AppController *preferences = [AppController new];
+  [preferences showPrefPanel: nil];
+  NSPopUpButton *groups = [preferences valueForKey: @"preferencesGroup"];
+  [groups selectItemWithTitle: @"Run"];
+  [groups sendAction: [groups action] to: [groups target]];
+  NSButton *checkbox = [preferences valueForKey: @"systemBrowserCheckbox"];
+  testAssert ([checkbox state] == NSOnState
+                  && ![[checkbox superview] isHidden],
+              @"Run preferences expose the enabled OS browser checkbox");
+  [checkbox performClick: nil];
+  testAssert (![YCodePreferences useSystemBrowser],
+              @"OS browser checkbox saves the disabled preference");
+  [preferences showPrefPanel: nil];
+  testAssert ([checkbox state] == NSOffState,
+              @"Reopening preferences preserves the browser choice");
+  [[preferences valueForKey: @"preferencesPanel"] orderOut: nil];
+  [preferences release];
+  routing->systemAttempts = 0;
+  testAssert (
+      [routing openGSWebURL: url] && routing->workspaceAttempts == 1
+          && routing->systemAttempts == 0,
+      @"A registered workspace browser takes precedence over the OS fallback");
+  routing->workspaceAvailable = NO;
+  testAssert ([routing openGSWebURL: url] && routing->systemAttempts == 1,
+              @"A missing or failed workspace browser uses the OS default");
+  routing->systemAvailable = NO;
+  testAssert (
+      ![routing openGSWebURL: url],
+      @"Browser launch failure is reported when neither handler succeeds");
+  [YCodePreferences setUseSystemBrowser: YES];
+  routing->workspaceAvailable = YES;
+  NSUInteger attempts = routing->workspaceAttempts;
+  testAssert (
+      ![routing openGSWebURL: url] && routing->workspaceAttempts == attempts,
+      @"OS browser preference does not switch to GNUstep on launch failure");
+  if (previous)
+    [defaults setObject: previous forKey: @"YCodeUseSystemBrowser"];
+  else
+    [defaults removeObjectForKey: @"YCodeUseSystemBrowser"];
+  [defaults synchronize];
+  RELEASE (previous);
+  YCodeBrowserTestBuildSystem *build = AUTORELEASE (
+      [[YCodeBrowserTestBuildSystem alloc] initWithProject: nil]);
+  NSString *prefix = @"Application running. To use direct connect enter\n";
+  NSString *native = [prefix
+      stringByAppendingString:
+          @"http://127.0.0.1:9123/GSWeb/Starter.gswa/0/\nin your web Browser.\n"];
+  [build prepareGSWebRun: YES];
+  [build openGSWebBrowserFromOutput: @"http://127.0.0.1:9001/\n"];
+  [build openGSWebBrowserFromOutput: [native substringToIndex: [prefix length]
+                                                             + 12]];
+  testAssert (build->openedURLs == 0,
+              @"GSWeb browser waits for the startup marker and complete URL");
+  [build openGSWebBrowserFromOutput: native];
+  [build openGSWebBrowserFromOutput: native];
+  testAssert (build->openedURLs == 1 &&
+                  [[build->lastURL absoluteString]
+                      isEqual: @"http://127.0.0.1:9123/GSWeb/Starter.gswa/0/"],
+              @"GSWeb opens its reported URL with custom port once per run");
+  [build prepareGSWebRun: NO];
+  [build openGSWebBrowserFromOutput: native];
+  testAssert (build->openedURLs == 1,
+              @"Ordinary executables do not trigger browser opening");
+  [build prepareGSWebRun: YES];
+  [build openGSWebBrowserFromOutput:
+             [prefix stringByAppendingString: @"file:///tmp/test\n"]];
+  testAssert (build->openedURLs == 1, @"GSWeb browser only accepts web URLs");
+  [build
+      openGSWebBrowserFromOutput:
+          [prefix stringByAppendingString:
+                      @"http://localhost:9234/WebObjects/Starter.woa/0/\n"]];
+  testAssert (build->openedURLs == 2 &&
+                  [[build->lastURL port] intValue] == 9234,
+              @"A subsequent compatibility run opens its own URL");
+}
+
+static void
 testGSWebProjectTemplates (NSString *directory)
 {
+  testGSWebBrowserOpening ();
   testGSWebProjectTemplate (directory, NO);
   testGSWebProjectTemplate (directory, YES);
 }

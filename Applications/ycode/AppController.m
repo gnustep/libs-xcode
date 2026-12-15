@@ -1716,6 +1716,12 @@ YCodeFileURLFromPath (NSString *path)
   [_connectionPreferencesView addSubview: _connectionWidthChoice];
 }
 
+- (void) changeSystemBrowser: (id)sender
+{
+  [YCodePreferences
+      setUseSystemBrowser: [_systemBrowserCheckbox state] == NSOnState];
+}
+
 - (void) selectPreferenceGroup: (id)sender
 {
   if ([_fontChoices containsObject: [_preferencesPanel firstResponder]] ||
@@ -1734,6 +1740,7 @@ YCodeFileURLFromPath (NSString *path)
       setHidden: [_preferencesGroup indexOfSelectedItem] != 5];
   [_issuePreferencesView
       setHidden: [_preferencesGroup indexOfSelectedItem] != 6];
+  [_runPreferencesView setHidden: [_preferencesGroup indexOfSelectedItem] != 7];
   if ([_editorPreferencesView isHidden])
     [_columnGuideColorWell deactivate];
   if ([_issuePreferencesView isHidden])
@@ -1958,15 +1965,28 @@ YCodeFileURLFromPath (NSString *path)
           initWithFrame: NSMakeRect (20, 498, 350, 28)
               pullsDown: NO]);
       [_preferencesGroup
-          addItemsWithTitles: [NSArray arrayWithObjects: @"Editor Colors",
-                                                       @"Editor", @"Fonts",
-                                                       @"Indentation",
-                                                       @"Terminal",
-                                                       @"Connection Line",
-                                                       @"Issues", nil]];
+          addItemsWithTitles: [NSArray
+                                 arrayWithObjects: @"Editor Colors", @"Editor",
+                                                  @"Fonts", @"Indentation",
+                                                  @"Terminal",
+                                                  @"Connection Line",
+                                                  @"Issues", @"Run", nil]];
       [_preferencesGroup setTarget: self];
       [_preferencesGroup setAction: @selector (selectPreferenceGroup:)];
       [content addSubview: _preferencesGroup];
+      _runPreferencesView = AUTORELEASE (
+          [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 490)]);
+      [content addSubview: _runPreferencesView];
+      _systemBrowserCheckbox = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (20, 441, 350, 28)]);
+      [_systemBrowserCheckbox setButtonType: NSSwitchButton];
+      [_systemBrowserCheckbox setTitle: @"Use OS default browser for GSWeb"];
+      [_systemBrowserCheckbox setTarget: self];
+      [_systemBrowserCheckbox setAction: @selector (changeSystemBrowser:)];
+      [_systemBrowserCheckbox
+          setToolTip:
+              @"Enabled by default. Turn off to prefer a registered GNUstep browser, with the OS default as fallback."];
+      [_runPreferencesView addSubview: _systemBrowserCheckbox];
       _colorPreferencesView = AUTORELEASE (
           [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 450)]);
       [content addSubview: _colorPreferencesView];
@@ -2158,6 +2178,8 @@ YCodeFileURLFromPath (NSString *path)
   [self refreshFontPreferences];
   [self refreshTerminalPreferences];
   [self refreshIssueColors];
+  [_systemBrowserCheckbox
+      setState: [YCodePreferences useSystemBrowser] ? NSOnState : NSOffState];
   [_fileWatchingCheckbox setState: [YCodePreferences fileWatchingEnabled]
                                       ? NSOnState
                                       : NSOffState];

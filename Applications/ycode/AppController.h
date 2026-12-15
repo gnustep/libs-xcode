@@ -48,6 +48,8 @@
   NSView *_terminalPreferencesView;
   NSView *_connectionPreferencesView;
   NSView *_issuePreferencesView;
+  NSView *_runPreferencesView;
+  NSButton *_systemBrowserCheckbox;
   NSMutableArray *_issueColorWells;
   NSColorWell *_connectionColorWell;
   NSPopUpButton *_connectionWidthChoice;

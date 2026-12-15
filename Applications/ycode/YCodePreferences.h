@@ -60,6 +60,12 @@ extern NSString *YCodeLanguageServerPreferencesDidChangeNotification;
  * inspector preferences, including default values and change notifications.
  */
 @interface YCodePreferences : NSObject
+/** Use the operating system default browser for GSWeb runs; enabled by default. */
++ (BOOL) useSystemBrowser;
+
+/** Saves whether GSWeb runs use the operating system default browser. */
++ (void) setUseSystemBrowser: (BOOL)enabled;
+
 /** Open buildtool.plist in Source instead of Form; disabled by default. */
 + (BOOL) buildtoolSourceEnabled;
 

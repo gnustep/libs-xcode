@@ -159,6 +159,8 @@ typedef enum
   BOOL _configureBeforeBuild;
   BOOL _taskTerminated;
   BOOL _runStopped;
+  BOOL _gsWebRun;
+  BOOL _gsWebBrowserOpened;
   BOOL _outputClosed;
   BOOL _errorClosed;
   int _terminationStatus;
@@ -306,7 +308,11 @@ typedef enum
  */
 - (BOOL) clean;
 
-/** Build the runnable target, then launch it only if the build succeeds. */
+/**
+ * Builds and launches the runnable target if the build succeeds. GSWeb runs
+ * open their reported startup URL in the operating system default browser
+ * unless preferences select a registered GNUstep browser first.
+ */
 - (BOOL) run;
 
 /** Build then open a GDB/MI session for the selected executable. */
