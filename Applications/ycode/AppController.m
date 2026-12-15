@@ -539,16 +539,17 @@ YCodeFileURLFromPath (NSString *path)
             : index == 1
                 ? [NSArray arrayWithObjects: @"Xcode", @"ProjectCenter",
                                             @"GNUmakefile", nil]
-                : [NSArray
-                      arrayWithObjects: @"AppKit", @"UIKit", @"GSWeb", nil];
+                : [NSArray arrayWithObjects: @"AppKit", @"UIKit", @"GSWeb",
+                                            @"GSWebWO", nil];
       NSEnumerator *enumerator = [values objectEnumerator];
       NSString *value;
       while ((value = [enumerator nextObject]) != nil)
         {
-          NSString *title = [value isEqual: @"Library"] ? @"Dynamic Library"
-                            : [value isEqual: @"StaticLibrary"]
-                                ? @"Static Library"
-                                : value;
+          NSString *title =
+              [value isEqual: @"GSWebWO"] ? @"GSWeb (WebObjects compatibility)"
+              : [value isEqual: @"Library"]       ? @"Dynamic Library"
+              : [value isEqual: @"StaticLibrary"] ? @"Static Library"
+                                                 : value;
           [popup addItemWithTitle: title];
           [[popup lastItem] setRepresentedObject: value];
         }
@@ -576,8 +577,10 @@ YCodeFileURLFromPath (NSString *path)
   NSPopUpButton *format = (NSPopUpButton *)[view viewWithTag: 101];
   BOOL application =
       [[[type selectedItem] representedObject] isEqual: @"Application"];
-  BOOL gsWeb = application &&
-               [[[framework selectedItem] representedObject] isEqual: @"GSWeb"];
+  NSString *frameworkName = [[framework selectedItem] representedObject];
+  BOOL gsWeb = application
+               && ([frameworkName isEqual: @"GSWeb"] ||
+                   [frameworkName isEqual: @"GSWebWO"]);
   if (gsWeb)
     [format selectItemWithTitle: @"GNUmakefile"];
   [format setEnabled: !gsWeb];

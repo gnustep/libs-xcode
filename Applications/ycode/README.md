@@ -93,7 +93,7 @@ the chosen location and generates the project inside it. There is no separate
 name dialog.
 Templates include Application, Tool, Bundle, Framework, Dynamic Library, and
 Static Library. For Application projects, **App framework** selects **AppKit**
-(the default), **UIKit**, or **GSWeb**. GNUstep discovers UIKit framework bundles or flat
+(the default), **UIKit**, **GSWeb**, or **GSWeb (WebObjects compatibility)**. GNUstep discovers UIKit framework bundles or flat
 header/library installations using its library locations and `gnustep-config`.
 Both headers and a linkable library are required.
 
@@ -125,6 +125,15 @@ defaults. Stop the server before starting another on the same port, or change
 `GSWPort` and clean/rebuild. The generated `.ycode.plist` points to the `.gswa`
 bundle, so Run and Debug can locate its executable without installation or
 machine-specific paths. Edit `Main.m` and `Main.gswc` to develop the page.
+
+**GSWeb (WebObjects compatibility)** provides a separate starter using GSWeb's
+WebObjects-compatible API, not Apple's WebObjects runtime. It uses `WO*`
+classes, `WOApplicationMain()`, and `Main.wo` components with `.wod` bindings and
+`.woo` metadata. Install libs-gsweb's **WebObjects** and **WOExtensions**
+compatibility frameworks and `Auxiliary/gsweb_wo.make`. This choice also selects
+GNUmakefile format. Its server defaults use `WOHost` and `WOPort` rather than
+`GSWHost` and `GSWPort`. GNUstep make still produces a `.gswa` bundle; open the
+URL printed by the running server. Both templates support Build, Run, and Debug.
 
 AppKit applications start with `main.m`, `AppController.h/.m`, and a
 `MainMenu.xib` containing a window and About/Quit menu. The controller is wired

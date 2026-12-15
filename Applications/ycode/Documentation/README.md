@@ -39,6 +39,7 @@ indexes. The reference bundles are:
 | `YcodeAppKitTemplate` | Generated AppKit application's delegate |
 | `YcodeUIKitTemplate` | Generated UIKit application's delegate |
 | `YcodeGSWebTemplate` | GSWeb application, session, page, and direct-action classes |
+| `YcodeWebObjectsTemplate` | GSWeb WebObjects-compatible application template |
 
 Each bundle has a same-named HTML overview page. Separate template bundles avoid
 collisions between their `AppController` classes and Ycode's application delegate.

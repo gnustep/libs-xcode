@@ -764,7 +764,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                     applicationFramework: (NSString *)applicationFramework
 {
   BOOL uiKit = [applicationFramework isEqual: @"UIKit"];
-  BOOL gsWeb = [applicationFramework isEqual: @"GSWeb"];
+  BOOL webObjects = [applicationFramework isEqual: @"GSWebWO"];
+  BOOL gsWeb = webObjects || [applicationFramework isEqual: @"GSWeb"];
+  NSString *component = webObjects ? @"Main.wo" : @"Main.gswc";
   if ((gsWeb
        && (![productType isEqual: @"Application"]
            || ![type isEqual: @"GNUmakefile"]))
@@ -830,7 +832,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                                @"Application.m", @"Main.h",
                                                @"Main.m", @"Session.h",
                                                @"Session.m", @"DirectAction.h",
-                                               @"DirectAction.m", @"Main.gswc",
+                                               @"DirectAction.m", component,
                                                @"README.md", nil]];
       if (!uiKit && !gsWeb)
         [templateFiles addObject: @"MainMenu.xib"];
@@ -839,7 +841,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       while ((file = [enumerator nextObject]) != nil)
         {
           NSString *source = [[templates
-              stringByAppendingPathComponent: gsWeb   ? @"GSWebApplication"
+              stringByAppendingPathComponent: webObjects
+                                                 ? @"WebObjectsApplication"
+                                             : gsWeb ? @"GSWebApplication"
                                              : uiKit ? @"UIKitApplication"
                                                      : @"Application"]
               stringByAppendingPathComponent: file];
@@ -901,10 +905,14 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
         [info setObject: @"MainMenu" forKey: @"NSMainNibFile"];
       [info setObject: @"APPL" forKey: @"CFBundlePackageType"];
       if (gsWeb)
-        [info setObject: [NSDictionary dictionaryWithObjectsAndKeys:
-                                          @"127.0.0.1", @"GSWHost", @"9001",
-                                          @"GSWPort", @"YES",
-                                          @"GSWDirectConnectEnabled", nil]
+        [info setObject: [NSDictionary
+                            dictionaryWithObjectsAndKeys:
+                                @"127.0.0.1",
+                                webObjects ? @"WOHost" : @"GSWHost", @"9001",
+                                webObjects ? @"WOPort" : @"GSWPort", @"YES",
+                                webObjects ? @"WODirectConnectEnabled"
+                                           : @"GSWDirectConnectEnabled",
+                                nil]
                  forKey: @"defaults"];
       if (uiKit)
         {
@@ -941,20 +949,16 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       return nil;
 
   NSMutableDictionary *metadata = [NSMutableDictionary
-      dictionaryWithObjectsAndKeys: productName, @"PROJECT_NAME", productType,
-                                   @"PROJECT_TYPE", sources, @"CLASS_FILES",
-                                   headers, @"HEADER_FILES", resources,
-                                   @"INTERFACES",
-                                   [NSArray arrayWithObject: infoFile],
-                                   @"SUPPORTING_FILES",
-                                   [NSArray
-                                       arrayWithObject: application
-                                                           ? (gsWeb ? @"GSWeb"
-                                                              : uiKit
-                                                                  ? @"UIKit"
-                                                                  : @"AppKit")
-                                                           : @"Foundation"],
-                                   @"FRAMEWORKS", nil];
+      dictionaryWithObjectsAndKeys:
+          productName, @"PROJECT_NAME", productType, @"PROJECT_TYPE", sources,
+          @"CLASS_FILES", headers, @"HEADER_FILES", resources, @"INTERFACES",
+          [NSArray arrayWithObject: infoFile], @"SUPPORTING_FILES",
+          [NSArray arrayWithObject: application ? (webObjects ? @"WebObjects"
+                                                  : gsWeb    ? @"GSWeb"
+                                                  : uiKit    ? @"UIKit"
+                                                             : @"AppKit")
+                                               : @"Foundation"],
+          @"FRAMEWORKS", nil];
   if (framework)
     [metadata setObject: headers forKey: @"PUBLIC_HEADERS"];
   if (application)
@@ -1043,10 +1047,18 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
               [resources componentsJoinedByString: @" "]];
 
       if (gsWeb)
-        [makefile
-            appendFormat:
-                @"%@_PRINCIPAL_CLASS = Application\n%@_HAS_GSWCOMPONENTS = YES\n%@_COMPONENTS = Main.gswc\n%@_GSWAPP_INFO_PLIST = %@\nADDITIONAL_GSW_LIBS += -lGSWeb\n",
-                productName, productName, productName, productName, infoFile];
+        {
+          [makefile
+              appendFormat:
+                  @"%@_PRINCIPAL_CLASS = Application\n%@_HAS_GSWCOMPONENTS = YES\n%@_COMPONENTS = %@\n%@_GSWAPP_INFO_PLIST = %@\n",
+                  productName, productName, productName, component,
+                  productName, infoFile];
+          [makefile
+              appendString:
+                  webObjects
+                      ? @"include $(GNUSTEP_MAKEFILES)/Auxiliary/gsweb_wo.make\n"
+                      : @"ADDITIONAL_GSW_LIBS += -lGSWeb\n"];
+        }
       if (application && !uiKit && !gsWeb)
         [makefile
             appendFormat: @"%@_MAIN_MODEL_FILE = MainMenu\n", productName];

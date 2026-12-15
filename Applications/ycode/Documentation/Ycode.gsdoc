@@ -91,6 +91,7 @@
           <item><uref url="../YcodeAppKitTemplate/YcodeAppKitTemplate.html">AppKit application template</uref></item>
           <item><uref url="../YcodeUIKitTemplate/YcodeUIKitTemplate.html">UIKit application template</uref></item>
           <item><uref url="../YcodeGSWebTemplate/YcodeGSWebTemplate.html">GSWeb application template</uref></item>
+          <item><uref url="../YcodeWebObjectsTemplate/YcodeWebObjectsTemplate.html">GSWeb WebObjects-compatible template</uref></item>
         </list>
       </section>
     </chapter>

@@ -230,3 +230,10 @@ dynamic Main.gswc page on 127.0.0.1:9001. Edit Main.m and the component's HTML
 and bindings to develop the page. The generated Info.plist contains GSWPort;
 clean and rebuild after changing it. Stop the server before running another
 on the same port. Run and Debug use the .gswa bundle in .ycode.plist.
+
+Choose GSWeb (WebObjects compatibility) for a separate starter using WO classes,
+WOApplicationMain(), and Main.wo components with .wod bindings and .woo metadata.
+This is GSWeb's compatibility mode, not Apple's WebObjects runtime. It requires
+libs-gsweb's WebObjects and WOExtensions frameworks and Auxiliary/gsweb_wo.make.
+The format is GNUmakefile; server defaults use WOHost and WOPort. Open the URL
+printed in the console. GNUstep make still produces a .gswa bundle.

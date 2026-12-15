@@ -90,7 +90,8 @@
 + (BOOL) supportsUIKitApplicationsInFormat: (NSString *)format;
 
 /**
- * Creates an application using AppKit (default), UIKit, or GSWeb. GSWeb
+ * Creates an application using AppKit (default), UIKit, GSWeb, or GSWebWO
+ * (GSWeb with WebObjects compatibility). Both GSWeb modes
  * requires the GNUmakefile format and installed GSWeb development libraries
  * to build; unsupported framework/format combinations return nil before
  * creating files.
