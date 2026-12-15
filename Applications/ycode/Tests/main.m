@@ -10327,6 +10327,140 @@ testFrameworkDiscovery (NSString *directory)
 }
 
 static void
+testGSWebProjectTemplates (NSString *directory)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  AppController *controller = AUTORELEASE ([[AppController alloc] init]);
+  NSView *accessory = [controller newProjectAccessoryView];
+  NSPopUpButton *frameworks = (NSPopUpButton *)[accessory viewWithTag: 102];
+  NSPopUpButton *formats = (NSPopUpButton *)[accessory viewWithTag: 101];
+  NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
+  [frameworks selectItemWithTitle: @"GSWeb"];
+  [NSApp sendAction: [frameworks action]
+                 to: [frameworks target]
+               from: frameworks];
+  testAssert (
+      [[[formats selectedItem] representedObject] isEqual: @"GNUmakefile"]
+          && ![formats isEnabled],
+      @"GSWeb applications select GNUmakefile format");
+  [types selectItemAtIndex: 1];
+  [NSApp sendAction: [types action] to: [types target] from: types];
+  testAssert (
+      ![frameworks isEnabled] && [formats isEnabled] &&
+          [[[frameworks selectedItem] representedObject] isEqual: @"AppKit"],
+      @"Leaving Application clears GSWeb and restores format selection");
+  NSString *invalid = [directory stringByAppendingPathComponent: @"InvalidWeb"];
+  testAssert ([YCodeProject createNewProjectAtPath: invalid
+                                              name: @"InvalidWeb"
+                                              type: @"Xcode"
+                                       productType: @"Application"
+                              applicationFramework: @"GSWeb"]
+                      == nil
+                  && ![manager fileExistsAtPath: invalid],
+              @"Unsupported GSWeb formats fail before creating files");
+  testAssert ([YCodeProject createNewProjectAtPath: invalid
+                                              name: @"InvalidWeb"
+                                              type: @"GNUmakefile"
+                                       productType: @"Tool"
+                              applicationFramework: @"GSWeb"]
+                      == nil
+                  && ![manager fileExistsAtPath: invalid],
+              @"GSWeb is restricted to application templates");
+  NSString *path = [directory stringByAppendingPathComponent: @"Web Starter"];
+  YCodeProject *project = [YCodeProject createNewProjectAtPath: path
+                                                          name: @"Web Starter"
+                                                          type: @"GNUmakefile"
+                                                   productType: @"Application"
+                                          applicationFramework: @"GSWeb"];
+  testAssert (project != nil && [project isDirectoryProject],
+              @"Create a GSWeb directory project with spaces in its name");
+  NSString *makefile =
+      [NSString stringWithContentsOfFile:
+                    [path stringByAppendingPathComponent: @"GNUmakefile"]
+                                encoding: NSUTF8StringEncoding
+                                   error: NULL];
+  testAssert (
+      [makefile rangeOfString: @"GSWAPP_NAME = Web_Starter"].location
+              != NSNotFound
+          && [makefile rangeOfString: @"_COMPONENTS = Main.gswc"].location
+                 != NSNotFound
+          &&
+          [makefile rangeOfString: @"ADDITIONAL_GSW_LIBS += -lGSWeb"].location
+              != NSNotFound
+          && [makefile rangeOfString: @"/gswapp.make"].location != NSNotFound &&
+          [makefile rangeOfString: @"MAIN_MODEL_FILE"].location == NSNotFound,
+      @"GSWeb makefiles package components and link the server framework");
+  NSDictionary *info = [NSDictionary
+      dictionaryWithContentsOfFile:
+          [path stringByAppendingPathComponent: @"Web_StarterInfo.plist"]];
+  testAssert (
+      [[info objectForKey: @"NSPrincipalClass"] isEqual: @"Application"] &&
+          [[[info objectForKey: @"defaults"] objectForKey: @"GSWHost"]
+              isEqual: @"127.0.0.1"]
+          && [info objectForKey: @"NSMainNibFile"] == nil,
+      @"GSWeb metadata configures a local development server without AppKit nibs");
+  NSArray *files = [NSArray
+      arrayWithObjects: @"main.m", @"Application.h", @"Application.m",
+                       @"Main.h", @"Main.m", @"Session.h", @"Session.m",
+                       @"DirectAction.h", @"DirectAction.m",
+                       @"Main.gswc/Main.html", @"Main.gswc/Main.gswd",
+                       @"Main.gswc/Main.gswi", @"README.md", nil];
+  NSEnumerator *enumerator = [files objectEnumerator];
+  NSString *file;
+  while ((file = [enumerator nextObject]) != nil)
+    testAssert (
+        [manager fileExistsAtPath: [path stringByAppendingPathComponent: file]],
+        [@"GSWeb starter contains " stringByAppendingString: file]);
+  testAssert (
+      [[[project settings] objectForKey: @"Executable"]
+          isEqual: @"Web_Starter.gswa"],
+      @"GSWeb projects configure a relocatable bundle for Run and Debug");
+  NSString *probe = [directory stringByAppendingPathComponent: @"Probe.gswa"];
+#ifdef GNUSTEP
+  NSString *infoPath =
+      [probe stringByAppendingPathComponent: @"Resources/Info-gnustep.plist"];
+  NSString *executable = [probe stringByAppendingPathComponent: @"Probe"];
+#else
+  NSString *infoPath =
+      [probe stringByAppendingPathComponent: @"Contents/Info.plist"];
+  NSString *executable =
+      [probe stringByAppendingPathComponent: @"Contents/MacOS/Probe"];
+#endif
+  [manager createDirectoryAtPath: [infoPath stringByDeletingLastPathComponent]
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [manager createDirectoryAtPath: [executable stringByDeletingLastPathComponent]
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [[NSDictionary dictionaryWithObjectsAndKeys: @"Probe", @"NSExecutable",
+                                              @"Probe", @"CFBundleExecutable",
+                                              nil] writeToFile: infoPath
+                                                    atomically: YES];
+  writeExecutable (executable, @"#!/bin/sh\nexit 0\n");
+  [[project settings] setObject: probe forKey: @"Executable"];
+  testAssert ([[[project buildSystem] findExecutable] isEqual: executable],
+              @"Directory-project launch resolves a GSWeb bundle executable");
+  [[project settings] setObject: directory forKey: @"Executable"];
+  testAssert ([[project buildSystem] findExecutable] == nil,
+              @"An ordinary directory cannot be launched as an executable");
+  [[project settings] setObject: @"Web_Starter.gswa" forKey: @"Executable"];
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--check-gsweb-build"])
+    {
+      YCodeBuildSystem *build = [project buildSystem];
+      testAssert ([build build], @"Ycode starts the generated GSWeb build");
+      waitForBuild (build, NO);
+      testAssert (
+          [build status] == YCodeBuildStatusSuccess &&
+              [[build findExecutable] length] > 0,
+          @"Ycode builds the GSWeb application and resolves its bundle executable");
+    }
+  [project stopWatchingFiles];
+}
+
+static void
 testUIKitProjectTemplates (NSString *directory)
 {
   AppController *controller = AUTORELEASE ([[AppController alloc] init]);
@@ -10334,9 +10468,9 @@ testUIKitProjectTemplates (NSString *directory)
   NSPopUpButton *frameworks = (NSPopUpButton *)[accessory viewWithTag: 102];
   NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
   testAssert (
-      [frameworks numberOfItems] == 2 &&
+      [frameworks numberOfItems] == 3 &&
           [[[frameworks selectedItem] representedObject] isEqual: @"AppKit"],
-      @"New applications offer AppKit and UIKit and default to AppKit");
+      @"New applications offer AppKit, UIKit and GSWeb and default to AppKit");
   testAssert ([[frameworks itemAtIndex: 1] isEnabled] ==
                   [YCodeProject supportsUIKitApplications],
               @"UIKit choice reflects installed GNUstep development support");
@@ -14328,6 +14462,20 @@ main (void)
       [pool drain];
       return passed ? 0 : 1;
     }
+  if ([arguments containsObject: @"--check-gsweb-projects"] ||
+      [arguments containsObject: @"--check-gsweb-build"])
+    {
+      NSString *directory = [arguments count] == 3
+                                ? [arguments objectAtIndex: 2]
+                                : temporaryDirectory;
+      testGSWebProjectTemplates (directory);
+      if ([arguments count] != 3)
+        [manager removeItemAtPath: directory error: NULL];
+      NSLog (@"Ycode GSWeb template checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-uikit-projects"])
     {
       NSString *directory = [arguments count] == 3
@@ -14523,6 +14671,7 @@ main (void)
   testAppKitResourceTypes (temporaryDirectory);
   testFrameworkDiscovery (temporaryDirectory);
   testUIKitProjectTemplates (temporaryDirectory);
+  testGSWebProjectTemplates (temporaryDirectory);
   testApplicationStartup ();
   testHelp ();
   testTerminal (temporaryDirectory);

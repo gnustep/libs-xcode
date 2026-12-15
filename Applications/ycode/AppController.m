@@ -539,7 +539,8 @@ YCodeFileURLFromPath (NSString *path)
             : index == 1
                 ? [NSArray arrayWithObjects: @"Xcode", @"ProjectCenter",
                                             @"GNUmakefile", nil]
-                : [NSArray arrayWithObjects: @"AppKit", @"UIKit", nil];
+                : [NSArray
+                      arrayWithObjects: @"AppKit", @"UIKit", @"GSWeb", nil];
       NSEnumerator *enumerator = [values objectEnumerator];
       NSString *value;
       while ((value = [enumerator nextObject]) != nil)
@@ -551,11 +552,8 @@ YCodeFileURLFromPath (NSString *path)
           [popup addItemWithTitle: title];
           [[popup lastItem] setRepresentedObject: value];
         }
-      if (index == 0 || index == 1)
-        {
-          [popup setTarget: self];
-          [popup setAction: @selector (newProjectTypeChanged:)];
-        }
+      [popup setTarget: self];
+      [popup setAction: @selector (newProjectTypeChanged:)];
       if (index == 2)
         {
           [popup setAutoenablesItems: NO];
@@ -563,7 +561,7 @@ YCodeFileURLFromPath (NSString *path)
               setEnabled: [YCodeProject supportsUIKitApplications]];
           [popup
               setToolTip:
-                  @"UIKit uses GNUstep development libraries or the active Xcode iOS Simulator SDK. Apple UIKit requires Xcode format."];
+                  @"UIKit uses GNUstep development libraries or the active Xcode iOS Simulator SDK. Apple UIKit requires Xcode format. GSWeb uses GNUmakefile format and requires installed GSWeb development libraries."];
         }
       [view addSubview: popup];
     }
@@ -578,12 +576,19 @@ YCodeFileURLFromPath (NSString *path)
   NSPopUpButton *format = (NSPopUpButton *)[view viewWithTag: 101];
   BOOL application =
       [[[type selectedItem] representedObject] isEqual: @"Application"];
+  BOOL gsWeb = application &&
+               [[[framework selectedItem] representedObject] isEqual: @"GSWeb"];
+  if (gsWeb)
+    [format selectItemWithTitle: @"GNUmakefile"];
+  [format setEnabled: !gsWeb];
   BOOL uiKit =
       [YCodeProject supportsUIKitApplicationsInFormat: [[format selectedItem]
                                                           representedObject]];
   [framework setEnabled: application];
   [[framework itemAtIndex: 1] setEnabled: uiKit];
-  if (!application || !uiKit)
+  if (!application
+      || (!gsWeb && !uiKit &&
+          [[[framework selectedItem] representedObject] isEqual: @"UIKit"]))
     [framework selectItemAtIndex: 0];
 }
 

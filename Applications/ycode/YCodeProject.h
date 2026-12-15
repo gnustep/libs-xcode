@@ -89,7 +89,12 @@
  */
 + (BOOL) supportsUIKitApplicationsInFormat: (NSString *)format;
 
-/** Create an application using AppKit (default) or UIKit in the active build environment. */
+/**
+ * Creates an application using AppKit (default), UIKit, or GSWeb. GSWeb
+ * requires the GNUmakefile format and installed GSWeb development libraries
+ * to build; unsupported framework/format combinations return nil before
+ * creating files.
+ */
 + (YCodeProject *) createNewProjectAtPath: (NSString *)path
                                     name: (NSString *)name
                                     type: (NSString *)type

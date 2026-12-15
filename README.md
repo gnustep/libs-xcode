@@ -192,6 +192,8 @@ supported options.
 The [documentation guide](Documentation/README.md) covers `buildtool.plist`
 configuration and the manual. The [Ycode guide](Applications/ycode/README.md)
 covers the graphical IDE and its separate `.ycode.plist` settings.
+The [Ycode documentation directory](Applications/ycode/Documentation/README.md)
+provides its developer overview and buildable autogsdoc API references.
 
 #### 1.3.4 Source conventions and checks
 

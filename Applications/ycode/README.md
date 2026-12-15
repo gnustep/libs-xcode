@@ -20,6 +20,21 @@ This guide covers [installation](#build-and-installation),
 [Makefile settings](#makefile-folders), and [architectures](#architecture-selection).
 See the [repository README](../../README.md#12-ycode) for a screenshot and overview.
 
+## Documentation
+
+The [documentation directory](Documentation/README.md) contains the developer
+overview and the GNUstep autogsdoc build for Ycode, its bundles, and its project
+templates. Generate the API references from the repository root with:
+
+```sh
+make -C Applications/ycode/Documentation
+```
+
+Open `Applications/ycode/Documentation/Ycode/Ycode.html` for the overview and
+API indexes. This is a separate documentation build; it does not compile or
+install the application. The documentation directory also links to the user
+guide, offline help, and first-application walkthrough.
+
 ## Build and installation
 
 Build the local libs-xcode framework and Ycode from the repository root:
@@ -78,7 +93,7 @@ the chosen location and generates the project inside it. There is no separate
 name dialog.
 Templates include Application, Tool, Bundle, Framework, Dynamic Library, and
 Static Library. For Application projects, **App framework** selects **AppKit**
-(the default) or **UIKit**. GNUstep discovers UIKit framework bundles or flat
+(the default), **UIKit**, or **GSWeb**. GNUstep discovers UIKit framework bundles or flat
 header/library installations using its library locations and `gnustep-config`.
 Both headers and a linkable library are required.
 
@@ -95,6 +110,21 @@ The UIKit starter creates `main.m`, an application delegate, and a programmatic
 `UIWindow`, with a bundle identifier and launch metadata. Apple device builds
 require choosing the device SDK and configuring signing in Xcode. Use Xcode
 for simulator/device Run and Debug; Ycode's launcher is for desktop applications.
+
+GSWeb applications use **GNUmakefile** format, which is selected automatically
+when **App framework > GSWeb** is chosen. Install GNUstep Base, GNUstep make with
+`gswapp.make`, and the GSWeb development framework from **libs-gsweb** before
+building. This template uses GSWeb's native API and component naming, with
+`Application`, `Session`, `DirectAction`, and `Main` classes and a `Main.gswc`
+page containing HTML and dynamic bindings. It does not generate an Xcode or
+ProjectCenter project.
+
+Choose **Build**, then **Run**, and open the URL printed in the console. The
+starter listens on `127.0.0.1:9001`; its generated Info.plist contains the server
+defaults. Stop the server before starting another on the same port, or change
+`GSWPort` and clean/rebuild. The generated `.ycode.plist` points to the `.gswa`
+bundle, so Run and Debug can locate its executable without installation or
+machine-specific paths. Edit `Main.m` and `Main.gswc` to develop the page.
 
 AppKit applications start with `main.m`, `AppController.h/.m`, and a
 `MainMenu.xib` containing a window and About/Quit menu. The controller is wired
@@ -735,7 +765,8 @@ Reopen the folder after editing these settings. `MakeTargets` supplies the
 Target toolbar choices; Automatic uses `BuildTarget`, or make's default target
 when omitted. Clean and Tests use their own targets. `Executable` is an absolute
 path or a path relative to the folder, and enables Run and Debug after building.
-For an application bundle, specify the executable inside the bundle. Ycode does
+For an application bundle (including GSWeb `.gswa` bundles), specify the bundle
+path or the executable inside it. Ycode does
 not parse arbitrary makefiles to discover targets. For directory projects without
 a configured executable, Run and Debug discover a built product or open a file
 chooser. Build first if needed, then select the executable. The result is saved

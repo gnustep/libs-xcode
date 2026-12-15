@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodeGDB">
+  <head>
+    <title>Ycode GDB Backend Reference</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode GDB Backend Reference</heading>
+      <p>
+        The GDB debugger bundle implements the backend-neutral debugger protocol
+        using GDB/MI. YCodeGDBDebugger manages commands, records, breakpoints,
+        execution state, frames, and threads. YCodeGDBVariables manages stopped-frame
+        inspection, watch expressions, and lazy loading of variable children.
+      </p>
+      <p>
+        The application owns process transport and presentation. Each backend
+        instance represents an independent session; callbacks return through its
+        delegate. See the header contracts for cancellation and stale-result handling.
+      </p>
+      <p><uref url="../Ycode/Ycode.html">Ycode overview and extension protocols</uref></p>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

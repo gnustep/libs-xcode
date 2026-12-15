@@ -64,7 +64,7 @@ Example settings:
 
 MakeTargets provides the toolbar target choices. Automatic uses BuildTarget, or make's default target when BuildTarget is absent. CleanTarget and TestTarget select their respective rules. Ycode does not discover targets by parsing arbitrary makefiles.
 
-Executable can be an absolute path or a path relative to the project folder. For an application bundle, use the executable inside the bundle. Run and Debug build first and then use this path. Reopen the project after editing settings. Save Project saves folder settings, not the makefile's source lists.
+Executable can be an absolute path or a path relative to the project folder. For an application bundle, including a GSWeb .gswa bundle, use the bundle path or the executable inside it. Run and Debug build first and then use this path. Reopen the project after editing settings. Save Project saves folder settings, not the makefile's source lists.
 
 5. DEBUGGING
 
@@ -114,7 +114,7 @@ Project will not open: confirm the selected path exists and is readable. An Xcod
 
 Build tool not found: start Ycode with the GNUstep development environment configured. Makefile projects require make and the tools referenced by their rules. Xcode builds on GNUstep require buildtool; native macOS builds require Xcode's command-line tools. Read Console for the exact failing command.
 
-Run or Debug unavailable: select a runnable target. For a folder project, build the program, then use Run or Debug to discover or select and save its executable. Reopen the folder only after editing Executable manually in .ycode.plist. Check that the path points to an executable file rather than an application bundle directory.
+Run or Debug unavailable: select a runnable target. For a folder project, build the program, then use Run or Debug to discover or select and save its executable. Reopen the folder only after editing Executable manually in .ycode.plist. Check that the path points to an executable file or a built application bundle with a valid executable.
 
 Tests fail immediately: confirm the configured test target exists. GNUstep XCTest execution requires xctest on PATH. Read Console for build and runner errors before investigating individual test results.
 
@@ -218,3 +218,15 @@ Info > Development Environment… (Help on macOS) displays the running applicati
 path, tool configuration, and loaded runtime libraries. On Linux the report flags
 multiple loaded GNUstep Base libraries. This helps distinguish installed copies
 from local builds and diagnose an inconsistent GNUstep installation.
+
+GSWeb applications
+------------------
+In New Project, choose Application and the GSWeb app framework. Ycode selects
+GNUmakefile format. Install the GSWeb development framework from libs-gsweb,
+GNUstep Base, and GNUstep make with gswapp.make before building.
+
+Build and Run, then open the URL printed in the console. The starter serves a
+dynamic Main.gswc page on 127.0.0.1:9001. Edit Main.m and the component's HTML
+and bindings to develop the page. The generated Info.plist contains GSWPort;
+clean and rebuild after changing it. Stop the server before running another
+on the same port. Run and Debug use the .gswa bundle in .ycode.plist.

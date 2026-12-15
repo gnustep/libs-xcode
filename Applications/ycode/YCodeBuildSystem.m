@@ -1388,7 +1388,12 @@
             stringByAppendingPathComponent: path];
       BOOL directory = NO;
       NSFileManager *manager = [NSFileManager defaultManager];
-      return [manager fileExistsAtPath: path isDirectory: &directory]
+      if (![manager fileExistsAtPath: path isDirectory: &directory])
+        return nil;
+      if (directory)
+        path = [[NSBundle bundleWithPath: path] executablePath];
+      return [path length] &&
+                     [manager fileExistsAtPath: path isDirectory: &directory]
                      && !directory && [manager isExecutableFileAtPath: path]
                  ? path
                  : nil;

@@ -1,0 +1,7 @@
+# Generated autogsdoc bundles and their dependency/index files.
+/Ycode/
+/YcodeGDB/
+/YcodeBuildtool/
+/YcodeAppKitTemplate/
+/YcodeUIKitTemplate/
+/YcodeGSWebTemplate/
