@@ -437,6 +437,10 @@ stops are wider. Shift-Tab also unindents the current line without a selection.
 configured tab stop, preserving line endings and the selected text. Conversion
 is one undoable edit and does not change indentation preferences.
 
+When quitting with an active project program, debugger, build, or test, Ycode
+offers **Terminate and Quit** or **Cancel**. It checks all open projects and
+reviews unsaved files before asking to terminate their processes.
+
 ## Running tests
 
 In the **Test** tab, choose **Run Tests** to save edits and run the project's

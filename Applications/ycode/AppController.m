@@ -17,6 +17,7 @@
 #import "YCodeWindowController.h"
 #import "YCodeDocumentController.h"
 #import "YCodeProject.h"
+#import "YCodeBuildSystem.h"
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
 #import "YCodeTextView.h"
@@ -501,6 +502,34 @@ YCodeFileURLFromPath (NSString *path)
     if (![project canCloseDocument])
       return NSTerminateCancel;
 
+  NSMutableArray *activeProjects = [NSMutableArray array];
+  NSMutableArray *names = [NSMutableArray array];
+  documents = [[[NSDocumentController sharedDocumentController] documents]
+      objectEnumerator];
+  while ((project = [documents nextObject]) != nil)
+    if ([[project buildSystem] isBusy])
+      {
+        [activeProjects addObject: project];
+        [names addObject: [project displayName]];
+      }
+  if ([activeProjects count])
+    {
+      NSAlert *alert = AUTORELEASE ([NSAlert new]);
+      [alert setMessageText: @"Terminate running processes and quit?"];
+      [alert
+          setInformativeText:
+              [NSString
+                  stringWithFormat:
+                      @"These projects still have an active program, debugger, build or test:\n\n%@\n\nTerminate them before quitting, or cancel to keep working.",
+                      [names componentsJoinedByString: @"\n"]]];
+      [alert addButtonWithTitle: @"Cancel"];
+      [alert addButtonWithTitle: @"Terminate and Quit"];
+      if ([alert runModal] != NSAlertSecondButtonReturn)
+        return NSTerminateCancel;
+      documents = [activeProjects objectEnumerator];
+      while ((project = [documents nextObject]) != nil)
+        [[project buildSystem] stop];
+    }
   return NSTerminateNow;
 }
 

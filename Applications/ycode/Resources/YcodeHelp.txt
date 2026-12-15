@@ -40,6 +40,8 @@ Select the target, configuration, and architecture in the toolbar as appropriate
 
 Project > Run builds and launches the selected executable. Project > Stop cancels a running operation. Library and resource targets do not necessarily have an executable to run. Makefile projects need an Executable setting as described below.
 
+When quitting with an active program, debugger, build, or test, choose Terminate and Quit to stop project processes in all open projects, or Cancel to keep them running. Ycode reviews unsaved files first.
+
 In the Test navigator, choose Run Tests to save edits and run tests. GNUmakefile projects default to make check; other Makefile projects default to make test. Xcode projects use buildtool and xctest on GNUstep, and xcodebuild test on macOS. Test results appear in the Test navigator; Console includes full output and launch errors.
 
 4. MAKEFILE PROJECTS

@@ -79,6 +79,10 @@
                            private: (BOOL)isPrivate;
 @end
 
+@interface YCodeBuildSystem (QuitTesting)
+- (BOOL) runCommand: (NSString *)command withArguments: (NSArray *)arguments;
+@end
+
 @interface YCodeBuildSystem (GSWebBrowserTesting)
 - (void) openGSWebBrowserFromOutput: (NSString *)output;
 - (BOOL) openGSWebURL: (NSURL *)url;
@@ -2698,6 +2702,67 @@ testCloseModifiedFiles (NSString *directory)
   [app release];
   [project close];
   [project release];
+}
+
+static void
+testQuitRunningProjects (NSString *directory)
+{
+#ifndef _WIN32
+  NSDocumentController *documents =
+      [NSDocumentController sharedDocumentController];
+  YCodeProject *first = [YCodeProject new];
+  YCodeProject *second = [YCodeProject new];
+  [first
+      setProjectPath: [directory
+                         stringByAppendingPathComponent: @"First.xcodeproj"]];
+  [second
+      setProjectPath: [directory
+                         stringByAppendingPathComponent: @"Second.xcodeproj"]];
+  [documents addDocument: first];
+  [documents addDocument: second];
+  YCodeBuildSystem *firstBuild = [first buildSystem];
+  YCodeBuildSystem *secondBuild = [second buildSystem];
+  [firstBuild setValue: [NSNumber numberWithInt: YCodeBuildStatusRunning]
+                forKey: @"_status"];
+  [secondBuild setValue: [NSNumber numberWithInt: YCodeBuildStatusBuilding]
+                 forKey: @"_status"];
+  testAssert ([firstBuild runCommand: @"/bin/sleep"
+                       withArguments: [NSArray arrayWithObject: @"30"]]
+                  && [secondBuild runCommand: @"/bin/sleep"
+                               withArguments: [NSArray arrayWithObject: @"30"]],
+              @"Quit fixtures launch live project subprocesses");
+  NSTask *firstTask = [[firstBuild valueForKey: @"_currentTask"] retain];
+  NSTask *secondTask = [[secondBuild valueForKey: @"_currentTask"] retain];
+  AppController *app = [AppController new];
+  answerCloseAlert (NSAlertFirstButtonReturn);
+  testAssert (
+      [app applicationShouldTerminate: NSApp] == NSTerminateCancel &&
+          [firstTask isRunning] && [secondTask isRunning],
+      @"Cancel Quit leaves running programs and builds alive across projects");
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  testAssert ([app applicationShouldTerminate: NSApp] == NSTerminateNow,
+              @"Terminate and Quit permits application termination");
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 5];
+  while (([firstBuild isBusy] || [secondBuild isBusy]) &&
+         [deadline timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert (![firstTask isRunning] && ![secondTask isRunning],
+              @"Terminate and Quit stops subprocesses in every project");
+  testAssert ([app applicationShouldTerminate: NSApp] == NSTerminateNow,
+              @"Completed processes do not trigger another quit prompt");
+  [firstBuild stop];
+  [secondBuild stop];
+  [firstTask release];
+  [secondTask release];
+  [documents removeDocument: first];
+  [documents removeDocument: second];
+  [first close];
+  [second close];
+  [first release];
+  [second release];
+  [app release];
+#endif
 }
 
 static void
@@ -14742,6 +14807,7 @@ main (void)
   if ([arguments containsObject: @"--check-close-files"])
     {
       testCloseModifiedFiles (temporaryDirectory);
+      testQuitRunningProjects (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode close-file checks: %lu failures",
              (unsigned long)failures);
@@ -15099,6 +15165,7 @@ main (void)
   testDebuggerVariables ();
   testDebuggerInspection ();
   testCloseModifiedFiles (temporaryDirectory);
+  testQuitRunningProjects (temporaryDirectory);
   testFindReplace (temporaryDirectory);
   testFileWatchingPreference (temporaryDirectory);
   testFileModificationTracking (temporaryDirectory);
