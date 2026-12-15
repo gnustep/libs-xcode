@@ -8,6 +8,8 @@
 #import <XCode/PBXCoder.h>
 #import <XCode/PBXContainer.h>
 #import <XCode/PBXProject.h>
+#import <XCode/PBXProject+Testing.h>
+#import <XCode/PBXFileReference.h>
 
 #import "ToolDelegate.h"
 #import "ArgPair.h"
@@ -24,6 +26,7 @@
 
 @interface PBXFrameworksBuildPhase (LinkTest)
 - (NSString *) linkString;
+- (NSString *) systemLinkString;
 @end
 
 static int failures = 0;
@@ -539,6 +542,194 @@ testProjectUnarchive (void)
     }
 }
 
+@interface FlagsReference : PBXFileReference
+@end
+@implementation FlagsReference
+- (BOOL) build
+{
+  return YES;
+}
+@end
+
+static void
+testLanguageFlags (void)
+{
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  PBXFileReference *reference
+      = AUTORELEASE ([[PBXFileReference alloc] initWithPath: @"File.m"]);
+
+  [context contextDictionaryForName: @"LanguageFlags"];
+  testAssert (
+      [[reference languageFlagsForFileType: @"sourcecode.c.objc"] isEqual: @""],
+      @"a target without ARC compiles Objective-C without -fobjc-arc");
+
+  [context setObject: @"YES" forKey: @"CLANG_ENABLE_OBJC_ARC"];
+  testAssert ([[reference languageFlagsForFileType: @"sourcecode.c.objc"]
+                  isEqual: @" -fobjc-arc"],
+              @"CLANG_ENABLE_OBJC_ARC compiles Objective-C with -fobjc-arc");
+  testAssert ([[reference languageFlagsForFileType: @"sourcecode.cpp.objcpp"]
+                  isEqual: @" -fobjc-arc"],
+              @"CLANG_ENABLE_OBJC_ARC compiles Objective-C++ with -fobjc-arc");
+  testAssert (
+      [[reference languageFlagsForFileType: @"sourcecode.c.c"] isEqual: @""],
+      @"CLANG_ENABLE_OBJC_ARC leaves C sources alone");
+
+  [reference setCompilerFlags: @"-fno-objc-arc"];
+  testAssert ([[reference languageFlagsForFileType: @"sourcecode.c.objc"]
+                  isEqual: @" -fobjc-arc -fno-objc-arc"],
+              @"a file's COMPILER_FLAGS come after the target's ARC flag");
+  [reference setCompilerFlags: nil];
+
+  [context setObject: @"NO" forKey: @"CLANG_ENABLE_OBJC_ARC"];
+  [context setObject: @"YES" forKey: @"CLANG_ENABLE_OBJC_WEAK"];
+  testAssert ([[reference languageFlagsForFileType: @"sourcecode.c.objc"]
+                  isEqual: @" -fobjc-weak"],
+              @"CLANG_ENABLE_OBJC_WEAK without ARC compiles with -fobjc-weak");
+  [context popCurrentContext];
+
+  PBXBuildFile *file = AUTORELEASE ([PBXBuildFile new]);
+  FlagsReference *other
+      = AUTORELEASE ([[FlagsReference alloc] initWithPath: @"Other.c"]);
+  [file setFileRef: other];
+  [file setSettings: [NSMutableDictionary
+                        dictionaryWithObject: @"-DPER_FILE=1"
+                                      forKey: @"COMPILER_FLAGS"]];
+  [file build];
+  testAssert ([[other compilerFlags] isEqual: @"-DPER_FILE=1"],
+              @"a build file hands its COMPILER_FLAGS to its file reference");
+}
+
+static void
+testSystemLinkLibraries (void)
+{
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  PBXNativeTarget *target = AUTORELEASE ([PBXNativeTarget new]);
+  PBXFrameworksBuildPhase *phase
+      = AUTORELEASE ([[PBXFrameworksBuildPhase alloc] init]);
+  NSString *link = nil;
+
+  [target setName: @"SystemLibraries"];
+  [phase setTarget: target];
+  [context contextDictionaryForName: @"SystemLibraries"];
+  link = [phase linkString];
+  testAssert ([[phase systemLinkString] rangeOfString: @"-lm"].location
+                  != NSNotFound,
+              @"libSystem's libm is linked implicitly");
+#if defined(GS_USE_LIBDISPATCH) && GS_USE_LIBDISPATCH
+  testAssert ([[phase systemLinkString] rangeOfString: @"-ldispatch"].location
+                  != NSNotFound,
+              @"libSystem's libdispatch is linked where GNUstep Base uses it");
+#endif
+  testAssert ([link rangeOfString: [phase systemLinkString]].location
+                  != NSNotFound,
+              @"every product links libSystem's libraries");
+  testAssert ([link rangeOfString: @"--variable=LDFLAGS"].location
+                  != NSNotFound,
+              @"every product links with GNUstep's LDFLAGS, bundles included");
+  [context popCurrentContext];
+}
+
+static void
+testProjectListingAndBuildSettings (void)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *originalDirectory = [manager currentDirectoryPath];
+  NSString *fixture = [originalDirectory
+      stringByAppendingPathComponent: @"Fixtures/Xcode/unit-tests"];
+  PBXCoder *coder = AUTORELEASE ([[PBXCoder alloc]
+      initWithContentsOfFile: [fixture stringByAppendingPathComponent:
+                                          @"Calc.xcodeproj/project.pbxproj"]]);
+  PBXContainer *container = [coder unarchive];
+  PBXProject *project = [container rootObject];
+  NSString *products = nil;
+  NSDictionary *settings = nil;
+  NSArray *tests = nil;
+  id target = nil;
+  NSEnumerator *en = nil;
+  PBXTarget *app = nil;
+  PBXTarget *appTests = nil;
+  PBXTarget *tool = nil;
+
+  [project setContainer: container];
+  [manager changeCurrentDirectoryPath: fixture];
+  fixture = [manager currentDirectoryPath];
+
+  testAssert ([[project projectName] isEqual: @"Calc"],
+              @"the project is named after its package");
+  testAssert (
+      [[project buildConfigurationNames]
+          isEqual: [NSArray arrayWithObjects: @"Debug", @"Release", nil]],
+      @"the project lists its configurations in order");
+  testAssert (
+      [[project schemeNames] isEqual: [NSArray arrayWithObject: @"CalcTests"]],
+      @"the project lists its shared schemes");
+
+  en = [[project targets] objectEnumerator];
+  while ((target = [en nextObject]) != nil)
+    {
+      if ([[target name] isEqual: @"CalcApp"])
+        app = target;
+      else if ([[target name] isEqual: @"AppTests"])
+        appTests = target;
+      else if ([[target name] isEqual: @"CalcTool"])
+        tool = target;
+    }
+
+  products =
+      [fixture stringByAppendingPathComponent: @"build/CalcApp/Products"];
+  settings = [project buildSettingsForTarget: app action: @"build"];
+  testAssert ([[settings objectForKey: @"ACTION"] isEqual: @"build"],
+              @"build settings name their action");
+  testAssert ([[settings objectForKey: @"CONFIGURATION"] isEqual: @"Debug"],
+              @"build settings name the configuration chosen");
+  testAssert ([[settings objectForKey: @"TARGET_BUILD_DIR"] isEqual: products],
+              @"an application's TARGET_BUILD_DIR is where buildtool puts it");
+  testAssert (
+      [[settings objectForKey: @"FULL_PRODUCT_NAME"] isEqual: @"CalcApp.app"],
+      @"an application's FULL_PRODUCT_NAME is its wrapper");
+  testAssert (
+      [[settings objectForKey: @"EXECUTABLE_PATH"]
+          isEqual: @"CalcApp.app/CalcApp"],
+      @"an application's executable is inside its wrapper, as GNUstep lays it out");
+  testAssert ([[settings objectForKey: @"PRODUCT_TYPE"]
+                  isEqual: @"com.apple.product-type.application"],
+              @"build settings name the product type");
+  testAssert ([[settings objectForKey: @"SDKROOT"] isEqual: @"macosx"],
+              @"target settings include the project's");
+
+  settings = [project buildSettingsForTarget: tool action: @"build"];
+  testAssert ([[settings objectForKey: @"EXECUTABLE_PATH"] isEqual: @"CalcTool"],
+              @"a tool's executable is its product");
+
+  settings = [project buildSettingsForTarget: appTests action: @"test"];
+  testAssert (
+      [[settings objectForKey: @"TEST_HOST"]
+          isEqual: [products
+                      stringByAppendingPathComponent: @"CalcApp.app/CalcApp"]],
+      @"TEST_HOST names the host application's executable as buildtool builds it");
+  testAssert ([[settings objectForKey: @"BUNDLE_LOADER"]
+                  isEqual: [settings objectForKey: @"TEST_HOST"]],
+              @"BUNDLE_LOADER follows TEST_HOST");
+
+  tests = [project
+      testTargetsWithOptions: [NSDictionary dictionaryWithObject: @"CalcTests"
+                                                         forKey: @"scheme"]];
+  testAssert ([tests count] == 1 &&
+                  [[[tests objectAtIndex: 0] name] isEqual: @"CalcTests"],
+              @"a scheme's test targets are its testables");
+  tests = [project testTargetsWithOptions: [NSDictionary dictionary]];
+  testAssert ([tests count] == 2,
+              @"without a target or scheme, every unit-test target is tested");
+  testAssert (
+      [project
+          testTargetsWithOptions: [NSDictionary dictionaryWithObject: @"Missing"
+                                                             forKey: @"scheme"]]
+          == nil,
+      @"a missing scheme selects nothing");
+
+  [manager changeCurrentDirectoryPath: originalDirectory];
+}
+
 int
 main (int argc, const char **argv, char **env)
 {
@@ -560,6 +751,9 @@ main (int argc, const char **argv, char **env)
   testGeneratedBundleExecutable ();
   testIncrementalSourceObjects ();
   testBuildtoolOperationResults ();
+  testLanguageFlags ();
+  testSystemLinkLibraries ();
+  testProjectListingAndBuildSettings ();
 
   if (failures == 0)
     {

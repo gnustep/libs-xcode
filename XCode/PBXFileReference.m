@@ -212,8 +212,47 @@ static NSLock *lock = nil;
   RELEASE (_xcLanguageSpecificationIdentifier);
   RELEASE (_lineEnding);
   RELEASE (_wrapsLines);
+  RELEASE (_compilerFlags);
 
   [super dealloc];
+}
+
+- (void) setCompilerFlags: (NSString *)flags
+{
+  ASSIGN (_compilerFlags, flags);
+}
+
+- (NSString *) compilerFlags
+{
+  return _compilerFlags;
+}
+
+- (NSString *) languageFlagsForFileType: (NSString *)fileType
+{
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  NSString *flags = @"";
+
+  if ([fileType isEqualToString: @"sourcecode.c.objc"] ||
+      [fileType isEqualToString: @"sourcecode.cpp.objcpp"])
+    {
+      if ([[context objectForKey: @"CLANG_ENABLE_OBJC_ARC"]
+              isEqualToString: @"YES"])
+        {
+          flags = @" -fobjc-arc";
+        }
+      else if ([[context objectForKey: @"CLANG_ENABLE_OBJC_WEAK"]
+                   isEqualToString: @"YES"])
+        {
+          flags = @" -fobjc-weak";
+        }
+    }
+
+  if ([_compilerFlags length] > 0)
+    {
+      flags = [flags stringByAppendingFormat: @" %@", _compilerFlags];
+    }
+
+  return flags;
 }
 
 - (void) setTotalFiles: (NSUInteger)t
@@ -795,6 +834,8 @@ static NSLock *lock = nil;
       // remove flags incompatible with gnustep...
       objCflags = [objCflags stringByReplacingOccurrencesOfString: @"-std=gnu11"
                                                        withString: @""];
+      objCflags = [objCflags
+          stringByAppendingString: [self languageFlagsForFileType: ft]];
       headerSearchPaths =
           [headerSearchPaths stringByReplacingEnvironmentVariablesWithValues];
 

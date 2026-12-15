@@ -56,6 +56,27 @@ Build products are written below the current directory, normally as:
 .I build/TARGET_NAME/Products/PRODUCT_NAME
 .RE
 .PP
+Objective-C and Objective-C++ sources are compiled with
+.B \-fobjc-arc
+when the target's
+.B CLANG_ENABLE_OBJC_ARC
+is YES
+.RB ( \-fobjc-weak
+when only
+.B CLANG_ENABLE_OBJC_WEAK
+is), followed by each file's
+.BR COMPILER_FLAGS .
+Every product links libm, and libdispatch where GNUstep Base uses it, which
+macOS products get from libSystem; the
+.B System
+entry of the framework mapping, or
+.B mapped
+and
+.B ignored
+in
+.IR buildtool.plist ,
+changes that.
+.PP
 Applications and bundles are laid out as product wrappers. Framework targets
 receive a framework directory structure with
 .I Versions
@@ -212,14 +233,37 @@ Accepted for
 compatibility.
 .TP
 .B \-list
-Accepted for
-.B xcodebuild
-compatibility.
+Print the project's targets, build configurations and schemes instead of
+building, as
+.B xcodebuild \-list
+does. Schemes are the project's scheme files, shared and per user.
+.TP
+.B \-json
+With
+.BR \-list ,
+print the same information as JSON, as
+.B xcodebuild \-list \-json
+does.
 .TP
 .B \-showBuildSettings
-Accepted for
-.B xcodebuild
-compatibility.
+Print each target's build settings instead of building, as
+.B xcodebuild \-showBuildSettings
+does: the project's settings overridden by the target's, every value
+expanded, with the locations
+.B buildtool
+builds at
+.RB ( BUILT_PRODUCTS_DIR ,
+.BR TARGET_BUILD_DIR ,
+.BR FULL_PRODUCT_NAME ,
+.BR EXECUTABLE_PATH ,
+and a test target's
+.BR TEST_HOST ).
+With
+.BR test ,
+the targets are the test action's:
+.BR \-target 's,
+.BR \-scheme 's
+testables, or every unit-test target.
 .TP
 .B \-license
 Accepted for
@@ -404,7 +448,9 @@ Bare positional project filenames are ignored by the current parser. The
 .B \-list
 and
 .B \-showBuildSettings
-options are accepted but do not currently display Xcode-style reports.
+options read a project, not a workspace, and
+.B buildtool
+does not create schemes for targets that have no scheme file.
 .PP
 Please report issues on the libs-xcode tracker:
 .I https://github.com/gnustep/libs-xcode/issues

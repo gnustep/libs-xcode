@@ -34,6 +34,8 @@
 #import "PBXGroup.h"
 
 @class PBXContainer;
+@class PBXNativeTarget;
+@class PBXTarget;
 
 @interface PBXProject : NSObject
 {
@@ -247,6 +249,35 @@
  * Saves the project.
  */
 - (BOOL) save;
+
+/**
+ * Returns the project's name: its <code>.xcodeproj</code> package's name
+ * without the extension.
+ */
+- (NSString *) projectName;
+
+/**
+ * Returns the names of the project's build configurations, in order.
+ */
+- (NSArray *) buildConfigurationNames;
+
+/**
+ * Returns the application target whose product <var>testHost</var>
+ * (a test target's <code>TEST_HOST</code>) names, or nil.
+ */
+- (PBXNativeTarget *) applicationTargetForTestHost: (NSString *)testHost;
+
+/**
+ * Returns <var>target</var>'s build settings for <var>action</var> in the
+ * selected configuration, as <code>xcodebuild -showBuildSettings</code>
+ * lists them: the project's settings overridden by the target's, the
+ * locations buildtool builds the product at (<code>BUILT_PRODUCTS_DIR</code>,
+ * <code>TARGET_BUILD_DIR</code>, <code>FULL_PRODUCT_NAME</code>,
+ * <code>EXECUTABLE_PATH</code>, and a test target's <code>TEST_HOST</code>),
+ * with every value expanded.
+ */
+- (NSDictionary *) buildSettingsForTarget: (PBXTarget *)target
+                                  action: (NSString *)action;
 
 @end
 

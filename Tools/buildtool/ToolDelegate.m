@@ -28,6 +28,7 @@
 #import <XCode/PBXCoder.h>
 #import <XCode/PBXContainer.h>
 #import <XCode/PBXProject.h>
+#import <XCode/PBXProject+Testing.h>
 #import <XCode/PBXTarget.h>
 #import <XCode/NSString+PBXAdditions.h>
 #import <XCode/XCWorkspaceParser.h>
@@ -36,6 +37,8 @@
 
 #import "ToolDelegate.h"
 #import "ArgPair.h"
+
+#include <stdio.h>
 
 NSString *
 findProjectFilename (NSArray *projectDirEntries)
@@ -116,7 +119,7 @@ optionTakesNoValue (NSString *option)
 {
   NSArray *options =
       [NSArray arrayWithObjects: @"-alltargets", @"-parallelizeTargets",
-                                @"-quiet", @"-verbose", @"-list",
+                                @"-quiet", @"-verbose", @"-list", @"-json",
                                 @"-showBuildSettings", @"-license", @"build",
                                 @"install", @"clean", @"link", @"test", nil];
 
@@ -287,6 +290,139 @@ projectFileForPath (NSString *path, BOOL *isProject)
     }
 }
 
+- (void) printString: (NSString *)string
+{
+  fputs ([string UTF8String], stdout);
+  fflush (stdout);
+}
+
+- (void) appendList: (NSArray *)items
+             title: (NSString *)title
+          toString: (NSMutableString *)output
+{
+  NSEnumerator *en = [items objectEnumerator];
+  NSString *item = nil;
+
+  [output appendFormat: @"    %@:\n", title];
+  while ((item = [en nextObject]) != nil)
+    {
+      [output appendFormat: @"        %@\n", item];
+    }
+  [output appendString: @"\n"];
+}
+
+// xcodebuild -list: the project's targets, configurations and schemes.
+- (BOOL) listProject: (PBXProject *)project asJSON: (BOOL)json
+{
+  NSMutableArray *targets = [NSMutableArray array];
+  NSEnumerator *en = [[project targets] objectEnumerator];
+  NSArray *configurations = [project buildConfigurationNames];
+  NSArray *schemes = [project schemeNames];
+  NSString *defaultConfiguration =
+      [[project buildConfigurationList] defaultConfigurationName];
+  PBXTarget *target = nil;
+
+  while ((target = [en nextObject]) != nil)
+    {
+      [targets addObject: [target name]];
+    }
+  if (defaultConfiguration == nil)
+    {
+      defaultConfiguration = @"Release";
+    }
+
+  if (json)
+    {
+      NSDictionary *info = [NSDictionary
+          dictionaryWithObjectsAndKeys: configurations, @"configurations",
+                                       [project projectName], @"name", schemes,
+                                       @"schemes", targets, @"targets", nil];
+      NSData *data = [NSJSONSerialization
+          dataWithJSONObject: [NSDictionary dictionaryWithObject: info
+                                                         forKey: @"project"]
+                     options: NSJSONWritingPrettyPrinted
+                       error: NULL];
+      NSString *text
+          = AUTORELEASE ([[NSString alloc] initWithData: data
+                                               encoding: NSUTF8StringEncoding]);
+
+      if (text == nil)
+        {
+          return NO;
+        }
+      [self printString: [text stringByAppendingString: @"\n"]];
+    }
+  else
+    {
+      NSMutableString *output = [NSMutableString
+          stringWithFormat: @"Information about project \"%@\":\n",
+                           [project projectName]];
+
+      [self appendList: targets title: @"Targets" toString: output];
+      [self appendList: configurations
+                 title: @"Build Configurations"
+              toString: output];
+      [output
+          appendFormat:
+              @"    If no build configuration is specified and -scheme is not passed then \"%@\" is used.\n\n",
+              defaultConfiguration];
+      if ([schemes count] > 0)
+        {
+          [self appendList: schemes title: @"Schemes" toString: output];
+        }
+      else
+        {
+          [output appendString: @"    This project contains no schemes.\n"];
+        }
+      [self printString: output];
+    }
+
+  return YES;
+}
+
+// xcodebuild -showBuildSettings: each target's settings for the action;
+// for test, the test action's targets.
+- (BOOL) showBuildSettingsOfProject: (PBXProject *)project
+                            action: (NSString *)action
+                       testOptions: (NSDictionary *)testOptions
+{
+  NSArray *targets = [project targets];
+  NSMutableString *output = [NSMutableString string];
+  NSEnumerator *en = nil;
+  PBXTarget *target = nil;
+
+  if ([action isEqualToString: @"test"])
+    {
+      targets = [project testTargetsWithOptions: testOptions];
+      if (targets == nil)
+        {
+          return NO;
+        }
+    }
+
+  en = [targets objectEnumerator];
+  while ((target = [en nextObject]) != nil)
+    {
+      NSDictionary *settings = [project buildSettingsForTarget: target
+                                                        action: action];
+      NSEnumerator *keys = [[[settings allKeys]
+          sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
+      NSString *key = nil;
+
+      [output appendFormat: @"Build settings for action %@ and target %@:\n",
+                           action, [target name]];
+      while ((key = [keys nextObject]) != nil)
+        {
+          [output
+              appendFormat: @"    %@ = %@\n", key, [settings objectForKey: key]];
+        }
+      [output appendString: @"\n"];
+    }
+  [self printString: output];
+
+  return YES;
+}
+
 - (BOOL) process
 {
   NSString *file = nil;
@@ -444,7 +580,8 @@ projectFileForPath (NSString *path, BOOL *isProject)
                   {
                     opt = [args objectForKey: @"-scheme"];
                   }
-                if (opt != nil && [args objectForKey: @"-alltargets"] == nil
+                if (opt != nil && [args objectForKey: @"-alltargets"] == nil &&
+                    [args objectForKey: @"-list"] == nil
                     && ![function isEqualToString: @"test"] &&
                     [self applyTargetName: [opt value]
                                 toProject: [container rootObject]]
@@ -455,9 +592,23 @@ projectFileForPath (NSString *path, BOOL *isProject)
                   }
 
                 [coder setDelegate: self];
+                [[container rootObject] setContainer: container];
 
+                if ([args objectForKey: @"-list"] != nil)
+                  {
+                    success =
+                        [self listProject: [container rootObject]
+                                   asJSON: [args objectForKey: @"-json"] != nil];
+                  }
+                else if ([args objectForKey: @"-showBuildSettings"] != nil)
+                  {
+                    success = [self
+                        showBuildSettingsOfProject: [container rootObject]
+                                            action: function
+                                       testOptions: [self testOptions: args]];
+                  }
                 // Build...
-                if ([container respondsToSelector: operation])
+                else if ([container respondsToSelector: operation])
                   {
                     // build...
                     [self
@@ -482,6 +633,14 @@ projectFileForPath (NSString *path, BOOL *isProject)
                     [self postMessage: @"Unknown build operation \"%@\" for %@",
                                       display, container];
                   }
+              }
+            else if ([args objectForKey: @"-list"] != nil ||
+                     [args objectForKey: @"-showBuildSettings"] != nil)
+              {
+                [self
+                    postMessage:
+                        @"# -list and -showBuildSettings need a project (-project), not a workspace"];
+                success = NO;
               }
             else
               {

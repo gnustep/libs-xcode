@@ -42,6 +42,89 @@
 #import "setenv.h"
 #endif
 
+static NSString *
+GSXCSettingString (id value)
+{
+  if ([value isKindOfClass: [NSArray class]])
+    {
+      NSMutableArray *words = [NSMutableArray array];
+      NSEnumerator *en = [value objectEnumerator];
+      NSString *word = nil;
+
+      while ((word = [en nextObject]) != nil)
+        {
+          if ([word rangeOfCharacterFromSet: [NSCharacterSet
+                                                whitespaceCharacterSet]]
+                  .location
+              != NSNotFound)
+            {
+              word = [NSString stringWithFormat: @"\"%@\"", word];
+            }
+          [words addObject: word];
+        }
+      return [words componentsJoinedByString: @" "];
+    }
+  if ([value isKindOfClass: [NSString class]])
+    {
+      return value;
+    }
+  return [value description];
+}
+
+static NSString *
+GSXCExpandSetting (NSString *value, NSDictionary *settings, NSUInteger depth)
+{
+  NSMutableString *result = [NSMutableString string];
+  NSUInteger length = [value length];
+  NSUInteger i = 0;
+
+  while (i < length)
+    {
+      unichar c = [value characterAtIndex: i];
+      unichar open = (i + 1 < length) ? [value characterAtIndex: i + 1] : 0;
+
+      if (c == '$' && (open == '(' || open == '{'))
+        {
+          NSString *close = (open == '(') ? @")" : @"}";
+          NSRange end =
+              [value rangeOfString: close
+                           options: 0
+                             range: NSMakeRange (i + 2, length - i - 2)];
+
+          if (end.location != NSNotFound)
+            {
+              NSString *name =
+                  [value substringWithRange: NSMakeRange (i + 2, end.location
+                                                                    - i - 2)];
+              NSRange colon = [name rangeOfString: @":"];
+              NSString *replacement = nil;
+
+              if (colon.location != NSNotFound)
+                {
+                  name = [name substringToIndex: colon.location];
+                }
+              replacement = GSXCSettingString ([settings objectForKey: name]);
+              if (replacement == nil)
+                {
+                  replacement = [[[NSProcessInfo processInfo] environment]
+                      objectForKey: name];
+                }
+              if (replacement != nil && depth < 16)
+                {
+                  [result appendString: GSXCExpandSetting (
+                                           replacement, settings, depth + 1)];
+                }
+              i = end.location + 1;
+              continue;
+            }
+        }
+      [result appendFormat: @"%C", c];
+      i++;
+    }
+
+  return result;
+}
+
 @interface PBXTarget (Private)
 
 - (NSArray *) prerequisiteTargets;
@@ -295,6 +378,209 @@
 - (void) setProductRefGroup: (PBXGroup *)object // setter
 {
   ASSIGN (_productRefGroup, object);
+}
+
+- (NSString *) projectName
+{
+  NSString *package =
+      [[[self container] filename] stringByDeletingLastPathComponent];
+
+  return [[package lastPathComponent] stringByDeletingPathExtension];
+}
+
+- (NSArray *) buildConfigurationNames
+{
+  NSMutableArray *names = [NSMutableArray array];
+  NSEnumerator *en =
+      [[_buildConfigurationList buildConfigurations] objectEnumerator];
+  XCBuildConfiguration *config = nil;
+
+  while ((config = [en nextObject]) != nil)
+    {
+      [names addObject: [config name]];
+    }
+
+  return names;
+}
+
+- (PBXNativeTarget *) applicationTargetForTestHost: (NSString *)testHost
+{
+  NSEnumerator *en = [[testHost pathComponents] objectEnumerator];
+  NSString *component = nil;
+  NSString *appName = nil;
+  id candidate = nil;
+
+  while ((component = [en nextObject]) != nil)
+    {
+      if ([[component pathExtension] isEqualToString: @"app"])
+        {
+          appName = component;
+          break;
+        }
+    }
+
+  if (appName == nil)
+    {
+      return nil;
+    }
+
+  en = [_targets objectEnumerator];
+  while ((candidate = [en nextObject]) != nil)
+    {
+      if ([candidate isKindOfClass: [PBXNativeTarget class]] &&
+          [[candidate productType] isEqualToString: APPLICATION_TYPE] &&
+          [[[[candidate productReference] path] lastPathComponent]
+              isEqualToString: appName])
+        {
+          return candidate;
+        }
+    }
+
+  return nil;
+}
+
+- (NSDictionary *) buildSettingsForTarget: (PBXTarget *)target
+                                  action: (NSString *)action
+{
+  NSString *directory = [[NSFileManager defaultManager] currentDirectoryPath];
+  NSString *package =
+      [[[self container] filename] stringByDeletingLastPathComponent];
+  XCBuildConfiguration *projectConfig =
+      [_buildConfigurationList defaultConfiguration];
+  XCBuildConfiguration *targetConfig =
+      [[target buildConfigurationList] defaultConfiguration];
+  NSDictionary *inherited = [projectConfig buildSettingsInheritingFrom: nil];
+  NSMutableDictionary *settings = [NSMutableDictionary dictionary];
+  NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  NSString *productsDir = [[[directory stringByAppendingPathComponent: @"build"]
+      stringByAppendingPathComponent: [target name]]
+      stringByAppendingPathComponent: @"Products"];
+  NSString *configName = [targetConfig name];
+  NSString *productType = [target productType];
+  NSEnumerator *en = nil;
+  NSString *key = nil;
+
+  if (targetConfig != nil)
+    {
+      inherited = [targetConfig buildSettingsInheritingFrom: inherited];
+    }
+  en = [inherited keyEnumerator];
+  while ((key = [en nextObject]) != nil)
+    {
+      [settings setObject: GSXCSettingString ([inherited objectForKey: key])
+                   forKey: key];
+    }
+
+  if (package == nil)
+    {
+      package = directory;
+    }
+  else if (![package isAbsolutePath])
+    {
+      package = [directory stringByAppendingPathComponent: package];
+    }
+  if (configName == nil)
+    {
+      configName = [projectConfig name];
+    }
+
+  [settings setObject: action forKey: @"ACTION"];
+  if (configName != nil)
+    {
+      [settings setObject: configName forKey: @"CONFIGURATION"];
+    }
+  [settings setObject: [target name] forKey: @"TARGET_NAME"];
+  [settings setObject: [target name] forKey: @"TARGETNAME"];
+  [settings setObject: [self projectName] forKey: @"PROJECT_NAME"];
+  [settings setObject: package forKey: @"PROJECT_FILE_PATH"];
+  [settings setObject: [package stringByDeletingLastPathComponent]
+               forKey: @"PROJECT_DIR"];
+  [settings setObject: [package stringByDeletingLastPathComponent]
+               forKey: @"SRCROOT"];
+  [settings setObject: [package stringByDeletingLastPathComponent]
+               forKey: @"SOURCE_ROOT"];
+  [settings setObject: productsDir forKey: @"BUILT_PRODUCTS_DIR"];
+  [settings setObject: productsDir forKey: @"TARGET_BUILD_DIR"];
+  if (productType != nil)
+    {
+      [settings setObject: productType forKey: @"PRODUCT_TYPE"];
+    }
+
+  if ([target isKindOfClass: [PBXNativeTarget class]] &&
+      [[(PBXNativeTarget *)target productReference] path] != nil)
+    {
+      NSString *productPath =
+          [[(PBXNativeTarget *)target productReference] path];
+      NSString *productDir = [productPath stringByDeletingLastPathComponent];
+      NSString *fullName = [productPath lastPathComponent];
+      BOOL wrapper = [productType isEqualToString: APPLICATION_TYPE] ||
+                     [productType isEqualToString: TEST_TYPE] ||
+                     [productType isEqualToString: BUNDLE_TYPE] ||
+                     [productType isEqualToString: FRAMEWORK_TYPE];
+      NSString *executable
+          = wrapper ? [fullName stringByDeletingPathExtension] : fullName;
+
+      if ([productDir length] > 0)
+        {
+          [settings
+              setObject: [productsDir stringByAppendingPathComponent: productDir]
+                 forKey: @"TARGET_BUILD_DIR"];
+        }
+      [settings setObject: fullName forKey: @"FULL_PRODUCT_NAME"];
+      [settings setObject: executable forKey: @"PRODUCT_NAME"];
+      [settings setObject: executable forKey: @"EXECUTABLE_NAME"];
+      if (wrapper)
+        {
+          [settings setObject: fullName forKey: @"WRAPPER_NAME"];
+          [settings setObject: [fullName pathExtension]
+                       forKey: @"WRAPPER_EXTENSION"];
+          [settings setObject: fullName forKey: @"CONTENTS_FOLDER_PATH"];
+          [settings setObject: fullName forKey: @"EXECUTABLE_FOLDER_PATH"];
+          [settings
+              setObject: [fullName stringByAppendingPathComponent: executable]
+                 forKey: @"EXECUTABLE_PATH"];
+        }
+      else
+        {
+          [settings setObject: executable forKey: @"EXECUTABLE_PATH"];
+        }
+    }
+  else if ([settings objectForKey: @"PRODUCT_NAME"] == nil)
+    {
+      [settings setObject: [target name] forKey: @"PRODUCT_NAME"];
+    }
+
+  if ([productType isEqualToString: TEST_TYPE] &&
+      [[settings objectForKey: @"TEST_HOST"] length] > 0)
+    {
+      PBXNativeTarget *host = [self
+          applicationTargetForTestHost: [settings objectForKey: @"TEST_HOST"]];
+
+      if (host != nil && host != target)
+        {
+          NSDictionary *hostSettings = [self buildSettingsForTarget: host
+                                                             action: action];
+          NSString *hostPath = [[hostSettings objectForKey: @"TARGET_BUILD_DIR"]
+              stringByAppendingPathComponent:
+                  [hostSettings objectForKey: @"EXECUTABLE_PATH"]];
+
+          [settings setObject: hostPath forKey: @"TEST_HOST"];
+          if ([settings objectForKey: @"BUNDLE_LOADER"] != nil)
+            {
+              [settings setObject: hostPath forKey: @"BUNDLE_LOADER"];
+            }
+        }
+    }
+
+  en = [settings keyEnumerator];
+  while ((key = [en nextObject]) != nil)
+    {
+      [result setObject: GSXCExpandSetting ([settings objectForKey: key],
+                                           settings, 0)
+                 forKey: key];
+    }
+
+  return result;
 }
 
 - (PBXContainer *) container

@@ -88,6 +88,10 @@
 {
   [self applySettings];
   [_fileRef setTarget: _target];
+  if ([_fileRef respondsToSelector: @selector (setCompilerFlags:)])
+    {
+      [_fileRef setCompilerFlags: [_settings objectForKey: @"COMPILER_FLAGS"]];
+    }
   [_fileRef setTotalFiles: _totalFiles];
   [_fileRef setCurrentFile: _currentFile];
   return [_fileRef build];
