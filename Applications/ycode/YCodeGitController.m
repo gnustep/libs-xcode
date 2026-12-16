@@ -56,8 +56,118 @@ YCGitUnmerged (NSString *status)
          [status isEqual: @"AA"] || [status isEqual: @"DD"];
 }
 
+/* Each table row contains one commit. Paths meet at the row boundaries, so
+   joins and splits remain connected while the table scrolls or resizes. */
+@interface YCGitGraphCell : NSCell
+{
+  NSDictionary *_graph;
+}
+
+@end
+
+@implementation YCGitGraphCell
+- (void) setObjectValue: (id)value
+{
+  ASSIGN (_graph, value);
+}
+
+- (id) objectValue
+{
+  return _graph;
+}
+
+- (id) copyWithZone: (NSZone *)zone
+{
+  YCGitGraphCell *copy = [super copyWithZone: zone];
+  copy->_graph = [_graph retain];
+  return copy;
+}
+
+- (void) dealloc
+{
+  RELEASE (_graph);
+  [super dealloc];
+}
+
+- (void) drawWithFrame: (NSRect)frame inView: (NSView *)view
+{
+  if (![_graph isKindOfClass: [NSDictionary class]])
+    return;
+  CGFloat top = [view isFlipped] ? NSMinY (frame) : NSMaxY (frame);
+  CGFloat bottom = [view isFlipped] ? NSMaxY (frame) : NSMinY (frame);
+  CGFloat middle = NSMidY (frame);
+  NSArray *colors =
+      [NSArray arrayWithObjects: [NSColor colorWithCalibratedRed: 0.20
+                                                          green: 0.65
+                                                           blue: 0.95
+                                                          alpha: 1],
+                                [NSColor colorWithCalibratedRed: 0.95
+                                                          green: 0.55
+                                                           blue: 0.20
+                                                          alpha: 1],
+                                [NSColor colorWithCalibratedRed: 0.35
+                                                          green: 0.75
+                                                           blue: 0.45
+                                                          alpha: 1],
+                                [NSColor colorWithCalibratedRed: 0.75
+                                                          green: 0.45
+                                                           blue: 0.90
+                                                          alpha: 1],
+                                nil];
+  NSEnumerator *edges = [[_graph objectForKey: @"edges"] objectEnumerator];
+  NSDictionary *edge;
+  [NSGraphicsContext saveGraphicsState];
+  NSRectClip (frame);
+  while ((edge = [edges nextObject]))
+    {
+      NSUInteger from = [[edge objectForKey: @"from"] unsignedIntegerValue];
+      NSUInteger to = [[edge objectForKey: @"to"] unsignedIntegerValue];
+      NSString *kind = [edge objectForKey: @"kind"];
+      CGFloat x1 = NSMinX (frame) + 12 + from * 18;
+      CGFloat x2 = NSMinX (frame) + 12 + to * 18;
+      CGFloat y1 = [kind isEqual: @"parent"] ? middle : top;
+      CGFloat y2 = [kind isEqual: @"incoming"] ? middle : bottom;
+      NSColor *edgeColor = [colors
+          objectAtIndex: [[edge objectForKey: @"color"] unsignedIntegerValue] %
+                        [colors count]];
+      [edgeColor set];
+      NSBezierPath *path = [NSBezierPath bezierPath];
+      [path setLineWidth: 2];
+      [path moveToPoint: NSMakePoint (x1, y1)];
+      [path curveToPoint: NSMakePoint (x2, y2)
+           controlPoint1: NSMakePoint (x1, (y1 + y2) / 2)
+           controlPoint2: NSMakePoint (x2, (y1 + y2) / 2)];
+      [path stroke];
+    }
+  NSUInteger lane = [[_graph objectForKey: @"lane"] unsignedIntegerValue];
+  NSRect node = NSMakeRect (NSMinX (frame) + 8 + lane * 18, middle - 4, 8, 8);
+  NSColor *nodeColor = [colors
+      objectAtIndex: [[_graph objectForKey: @"color"] unsignedIntegerValue] %
+                    [colors count]];
+  [nodeColor set];
+  [[NSBezierPath bezierPathWithOvalInRect: node] fill];
+  [[NSColor controlBackgroundColor] set];
+  NSBezierPath *outline = [NSBezierPath bezierPathWithOvalInRect: node];
+  [outline setLineWidth: 1];
+  [outline stroke];
+  [NSGraphicsContext restoreGraphicsState];
+}
+
+@end
+
+static NSDictionary *
+YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
+{
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys: [NSNumber numberWithUnsignedInteger: from],
+                                   @"from",
+                                   [NSNumber numberWithUnsignedInteger: to],
+                                   @"to", kind, @"kind", nil];
+}
+
 @interface YCodeGitController (Internal)
 - (void) setDetailsOutput: (NSString *)output;
+- (BOOL) readHistoryCount;
 - (BOOL) usesProgressTerminal;
 - (void) showProgressTerminal;
 - (NSArray *) repositoryDocuments;
@@ -180,6 +290,24 @@ YCGitUnmerged (NSString *status)
       [_historyScope setAction: @selector (historyScopeChanged:)];
       [content addSubview: _historyScope];
       _historyRows = [NSArray new];
+      YCGitLabel (content, NSMakeRect (394, 443, 65, 24), @"Commits:");
+      _historyCount =
+          [[NSTextField alloc] initWithFrame: NSMakeRect (460, 443, 85, 24)];
+      [_historyCount setTarget: self];
+      [_historyCount setAction: @selector (historyCountChanged:)];
+      [[_historyCount cell] setSendsActionOnEndEditing: NO];
+      [_historyCount
+          setToolTip:
+              @"Number of commits to load (1–100000). Press Return or Apply."];
+      [content addSubview: _historyCount];
+      NSButton *applyCount = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (553, 440, 105, 30)]);
+      [applyCount setTitle: @"Apply"];
+      [applyCount setBezelStyle: NSRoundedBezelStyle];
+      [applyCount setTarget: self];
+      [applyCount setAction: @selector (historyCountChanged:)];
+      [content addSubview: applyCount];
+      [_buttons addObject: applyCount];
       for (i = 0; i < 2; i++)
         {
           NSButton *button = AUTORELEASE ([[NSButton alloc]
@@ -192,7 +320,10 @@ YCGitUnmerged (NSString *status)
           [content addSubview: button];
           [_buttons addObject: button];
         }
-      _historyLimit = 50;
+      NSInteger savedCount = [[NSUserDefaults standardUserDefaults]
+          integerForKey: @"YCodeGitHistoryCommitCount"];
+      _historyLimit = savedCount > 0 && savedCount <= 100000 ? savedCount : 50;
+      [_historyCount setIntegerValue: _historyLimit];
       NSScrollView *scroll = AUTORELEASE (
           [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 480, 976, 210)]);
       [scroll setHasVerticalScroller: YES];
@@ -241,12 +372,14 @@ YCGitUnmerged (NSString *status)
           [column setEditable: NO];
           [column setWidth: widths[i]];
           if (i == 0)
-            [[column dataCell] setFont: [NSFont userFixedPitchFontOfSize: 13]];
+            [column setDataCell: AUTORELEASE ([YCGitGraphCell new])];
           [_history addTableColumn: column];
         }
       [_history setDataSource: self];
       [_history setDelegate: self];
       [_history setAllowsEmptySelection: YES];
+      [_history setRowHeight: 24];
+      [_history setIntercellSpacing: NSMakeSize (3, 0)];
       [_history setTarget: self];
       [_history setDoubleAction: @selector (showCommit:)];
       [scroll setDocumentView: _history];
@@ -369,6 +502,7 @@ YCGitUnmerged (NSString *status)
   [_history release];
   [_historyView release];
   [_historyScope release];
+  [_historyCount release];
   [_historyRows release];
   [_remotes release];
   [_branchSummary release];
@@ -444,9 +578,10 @@ YCGitUnmerged (NSString *status)
           || action == @selector (openFile:) || action == @selector (revert:))
         enabled = enabled && [_table numberOfSelectedRows] > 0;
       if (action == @selector (showCommit:)
-          || action == @selector (moreHistory:))
+          || action == @selector (moreHistory:)
+          || action == @selector (historyCountChanged:))
         enabled = enabled && [_historyView indexOfSelectedItem] == 1
-                  && (action == @selector (moreHistory:) ||
+                  && (action != @selector (showCommit:) ||
                       [_history selectedRow] >= 0);
       [button setEnabled: enabled];
     }
@@ -457,6 +592,8 @@ YCGitUnmerged (NSString *status)
   [_branch setEnabled: _task == nil];
   [_upstream setEnabled: _task == nil];
   [_historyView setEnabled: _task == nil];
+  [_historyCount
+      setEnabled: _task == nil && [_historyView indexOfSelectedItem] == 1];
   [_historyScope
       setEnabled: _task == nil && [_historyView indexOfSelectedItem] == 1];
 }
@@ -888,7 +1025,9 @@ YCGitUnmerged (NSString *status)
 {
   if (_task)
     return;
-  _historyLimit += 50;
+  if (![self readHistoryCount])
+    return;
+  [_historyCount setIntegerValue: MIN (_historyLimit * 2, 100000)];
   [self history: nil];
 }
 
@@ -1185,7 +1324,9 @@ YCGitUnmerged (NSString *status)
       for (index = 0; index < [_historyRows count]; index++)
         {
           NSDictionary *row = [_historyRows objectAtIndex: index];
-          graphWidth = MAX (graphWidth, [[row objectForKey: @"graph"] length]);
+          graphWidth = MAX (
+              graphWidth, [[[row objectForKey: @"graph"] objectForKey: @"width"]
+                              unsignedIntegerValue]);
           if ([[row objectForKey: @"hash"] length])
             {
               commits++;
@@ -1197,7 +1338,7 @@ YCGitUnmerged (NSString *status)
         }
       RELEASE (previous);
       [[_history tableColumnWithIdentifier: @"graph"]
-          setWidth: MAX (80, graphWidth * 9 + 16)];
+          setWidth: MAX (80, graphWidth * 18 + 24)];
       if (choice == NSNotFound)
         choice = first;
       [self setDetailsOutput: @""];
@@ -1207,7 +1348,7 @@ YCGitUnmerged (NSString *status)
                   ? @"History exceeded the output limit. No partial graph is shown."
                   : [NSString
                         stringWithFormat:
-                            @"%lu commits. Select a commit for details and its patch. More History loads 50 more.",
+                            @"%lu commits. Select a commit for details and its patch. Change Commits to set the limit; More History doubles it.",
                             (unsigned long)commits]];
       if (choice != NSNotFound)
         {
@@ -2010,11 +2151,41 @@ YCGitUnmerged (NSString *status)
     [self updateControls];
 }
 
+- (BOOL) readHistoryCount
+{
+  NSString *text = [[_historyCount stringValue]
+      stringByTrimmingCharactersInSet: [NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  NSScanner *scanner = [NSScanner scannerWithString: text];
+  long long count;
+  if (![scanner scanLongLong: &count] || ![scanner isAtEnd] || count < 1
+      || count > 100000)
+    {
+      [_status
+          setStringValue: @"Enter a whole number of commits from 1 to 100000."];
+      return NO;
+    }
+  _historyLimit = (NSUInteger)count;
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if ([defaults integerForKey: @"YCodeGitHistoryCommitCount"] != count)
+    {
+      [defaults setInteger: count forKey: @"YCodeGitHistoryCommitCount"];
+      [defaults synchronize];
+    }
+  return YES;
+}
+
+- (IBAction) historyCountChanged: (id)sender
+{
+  if (_task || _closed)
+    return;
+  [self history: nil];
+}
+
 - (IBAction) historyScopeChanged: (id)sender
 {
   if (_task || _closed)
     return;
-  _historyLimit = 50;
   [self history: nil];
 }
 
@@ -2022,18 +2193,20 @@ YCGitUnmerged (NSString *status)
 {
   if (_task || !_root || _closed)
     return;
+  if (![self readHistoryCount])
+    return;
   [_historyView selectItemAtIndex: 1];
   [[_table enclosingScrollView] setHidden: YES];
   [[_history enclosingScrollView] setHidden: NO];
   [_table deselectAll: nil];
   NSMutableArray *arguments = [NSMutableArray
-      arrayWithObjects: @"log", @"--graph", @"--topo-order", @"--no-color",
+      arrayWithObjects: @"log", @"--topo-order", @"--no-color",
                        @"--decorate=short",
                        [NSString
                            stringWithFormat: @"-%lu",
                                             (unsigned long)_historyLimit],
                        @"--date=short",
-                       @"--format=%x00%H%x00%ad%x00%an%x00%D%x00%s%x00", nil];
+                       @"--format=%H%x00%P%x00%ad%x00%an%x00%D%x00%s", nil];
   if ([_historyScope indexOfSelectedItem] == 1)
     [arguments addObject: @"--all"];
   [arguments addObject: @"--"];
@@ -2043,37 +2216,117 @@ YCGitUnmerged (NSString *status)
 + (NSArray *) historyRowsFromOutput: (NSString *)output
 {
   NSMutableArray *rows = [NSMutableArray array];
+  NSMutableArray *lanes = [NSMutableArray array];
+  NSMutableDictionary *laneColors = [NSMutableDictionary dictionary];
+  NSUInteger nextColor = 0;
   NSString *separator = [NSString stringWithFormat: @"%C", (unichar)0];
+  NSCharacterSet *nonHex = [[NSCharacterSet
+      characterSetWithCharactersInString: @"0123456789abcdef"] invertedSet];
   NSEnumerator *lines =
       [[output componentsSeparatedByString: @"\n"] objectEnumerator];
   NSString *line;
-  NSCharacterSet *nonHex = [[NSCharacterSet
-      characterSetWithCharactersInString: @"0123456789abcdef"] invertedSet];
-  NSCharacterSet *nonGraph = [[NSCharacterSet
-      characterSetWithCharactersInString: @" |/\\_*.-"] invertedSet];
   while ((line = [lines nextObject]))
     {
       if (![line length])
         continue;
       NSArray *parts = [line componentsSeparatedByString: separator];
-      NSString *graph = [parts objectAtIndex: 0];
-      if ([graph rangeOfCharacterFromSet: nonGraph].location != NSNotFound)
+      if ([parts count] != 6)
         continue;
-      if ([parts count] == 1)
-        {
-          [rows addObject: [NSDictionary dictionaryWithObject: graph
-                                                      forKey: @"graph"]];
-          continue;
-        }
-      if ([parts count] != 7)
-        continue;
-      NSString *hash = [parts objectAtIndex: 1];
+      NSString *hash = [parts objectAtIndex: 0];
       if (([hash length] != 40 && [hash length] != 64) ||
           [hash rangeOfCharacterFromSet: nonHex].location != NSNotFound)
         continue;
+      NSArray *parents =
+          [[parts objectAtIndex: 1] length]
+              ? [[parts objectAtIndex: 1] componentsSeparatedByString: @" "]
+              : [NSArray array];
+      BOOL valid = YES;
+      NSEnumerator *parentEnumerator = [parents objectEnumerator];
+      NSString *parent;
+      while ((parent = [parentEnumerator nextObject]))
+        if ([parent length] != [hash length] ||
+            [parent rangeOfCharacterFromSet: nonHex].location != NSNotFound ||
+            [parent isEqual: hash])
+          valid = NO;
+      if (!valid)
+        continue;
+      if (![laneColors objectForKey: hash])
+        [laneColors setObject: [NSNumber numberWithUnsignedInteger: nextColor++]
+                       forKey: hash];
+      NSUInteger parentIndex = 0;
+      parentEnumerator = [parents objectEnumerator];
+      while ((parent = [parentEnumerator nextObject]))
+        {
+          if (![laneColors objectForKey: parent])
+            [laneColors
+                setObject: parentIndex == 0
+                              ? [laneColors objectForKey: hash]
+                              : [NSNumber
+                                    numberWithUnsignedInteger: nextColor++]
+                   forKey: parent];
+          parentIndex++;
+        }
+      NSArray *before = [NSArray arrayWithArray: lanes];
+      NSUInteger lane = [lanes indexOfObject: hash];
+      BOOL incoming = lane != NSNotFound;
+      if (!incoming)
+        {
+          lane = [lanes count];
+          [lanes addObject: hash];
+        }
+      [lanes removeObjectAtIndex: lane];
+      NSUInteger insertion = lane;
+      parentEnumerator = [parents objectEnumerator];
+      while ((parent = [parentEnumerator nextObject]))
+        if (![lanes containsObject: parent])
+          {
+            [lanes insertObject: parent atIndex: MIN (insertion, [lanes count])];
+            insertion++;
+          }
+      NSMutableArray *edges = [NSMutableArray array];
+      NSUInteger index;
+      for (index = 0; index < [before count]; index++)
+        if (![[before objectAtIndex: index] isEqual: hash])
+          [edges
+              addObject: YCGitGraphEdge (
+                            index,
+                            [lanes indexOfObject: [before objectAtIndex: index]],
+                            @"through")];
+      if (incoming)
+        [edges addObject: YCGitGraphEdge (lane, lane, @"incoming")];
+      parentEnumerator = [parents objectEnumerator];
+      while ((parent = [parentEnumerator nextObject]))
+        [edges addObject: YCGitGraphEdge (lane, [lanes indexOfObject: parent],
+                                         @"parent")];
+      for (index = 0; index < [edges count]; index++)
+        {
+          NSMutableDictionary *edge = [NSMutableDictionary
+              dictionaryWithDictionary: [edges objectAtIndex: index]];
+          NSString *kind = [edge objectForKey: @"kind"];
+          NSString *colorHash =
+              [kind isEqual: @"through"]
+                  ? [before objectAtIndex: [[edge objectForKey: @"from"]
+                                              unsignedIntegerValue]]
+              : [kind isEqual: @"parent"]
+                  ? [lanes objectAtIndex: [[edge objectForKey: @"to"]
+                                             unsignedIntegerValue]]
+                  : hash;
+          [edge setObject: [laneColors objectForKey: colorHash] forKey: @"color"];
+          [edges replaceObjectAtIndex: index withObject: edge];
+        }
+      NSDictionary *graph = [NSDictionary
+          dictionaryWithObjectsAndKeys:
+              [laneColors objectForKey: hash], @"color",
+              [NSNumber numberWithUnsignedInteger: lane], @"lane", edges,
+              @"edges",
+              [NSNumber numberWithUnsignedInteger: MAX (lane + 1,
+                                                       MAX ([before count],
+                                                            [lanes count]))],
+              @"width", nil];
       [rows addObject: [NSDictionary
                           dictionaryWithObjectsAndKeys: graph, @"graph", hash,
-                                                       @"hash",
+                                                       @"hash", parents,
+                                                       @"parents",
                                                        [parts objectAtIndex: 2],
                                                        @"date",
                                                        [parts objectAtIndex: 3],
@@ -2334,7 +2587,7 @@ YCGitUnmerged (NSString *status)
 {
   if (table == _history)
     {
-      NSString *value =
+      id value =
           [[_historyRows objectAtIndex: row] objectForKey: [column identifier]];
       if ([[column identifier] isEqual: @"hash"] && [value length] > 8)
         return [value substringToIndex: 8];

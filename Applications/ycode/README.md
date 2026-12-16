@@ -705,16 +705,19 @@ Identity, hooks and signing settings still apply. Failures retain the subject an
 body. Cancellation or failure may leave files saved or staged; Ycode does not roll
 those changes back. It does not remove Git lock files after interrupted operations.
 
-**History** replaces the changed-file table with a Git-style branch-and-merge
-graph alongside commit subjects, branch/tag labels, authors, dates, and short
+**History** replaces the changed-file table with a graphical branch-and-merge
+view alongside commit subjects, branch/tag labels, authors, dates, and short
 commit IDs. **Current Branch** shows history reachable from HEAD, including
 merged branches; **All Branches** includes other local and remote branches and
-tags. The graph uses Git's topological ordering and connecting lines.
+tags. Colored commit nodes and curved paths show parent relationships in Git's
+topological order, with one row per commit.
 
 Select a commit to show its full message, changed-file summary, and patch below.
-Connecting-line rows are not selectable. **Show Commit** also reloads the selected
-commit. **More History** adds 50 commits while preserving selection; changing
-scope resets the limit to 50. **Refresh** updates history along with repository
+**Show Commit** also reloads the selected commit. Enter a number in **Commits**
+and press Return or **Apply** to set the limit (1–100000; initially 50). Ycode
+remembers this choice for future panels and keeps it when switching branch
+scope. **More History** doubles the displayed limit, up to 100000, while
+preserving selection. **Refresh** updates history along with repository
 metadata. Choose **Changes** to return to the working-tree file list.
 
 Reviews and command output are bounded to 8 MiB and report truncation. A

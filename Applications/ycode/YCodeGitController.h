@@ -49,6 +49,7 @@
   NSTableView *_history;
   NSPopUpButton *_historyView;
   NSPopUpButton *_historyScope;
+  NSTextField *_historyCount;
   NSArray *_historyRows;
   BOOL _loadingHistory;
   NSArray *_remotes;
@@ -148,11 +149,14 @@
  */
 - (IBAction) stagedDiff: (id)sender;
 
-/** Parses Git graph output into commit and connecting-line rows. */
+/** Parses commit parents and lays out graphical nodes and connecting paths. */
 + (NSArray *) historyRowsFromOutput: (NSString *)output;
 
 /** Switches between changed files and the commit graph. */
 - (IBAction) historyViewChanged: (id)sender;
+
+/** Validates and saves the commit limit entered in the History view. */
+- (IBAction) historyCountChanged: (id)sender;
 
 /** Reloads history for the current branch or all branches. */
 - (IBAction) historyScopeChanged: (id)sender;

@@ -13247,6 +13247,9 @@ static void
 testGitHistoryGraph (NSString *directory)
 {
 #ifndef _WIN32
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id oldCount = [[defaults objectForKey: @"YCodeGitHistoryCommitCount"] retain];
+  [defaults setInteger: 50 forKey: @"YCodeGitHistoryCommitCount"];
   NSString *root =
       [directory stringByAppendingPathComponent: @"Graph Repository"];
   NSFileManager *manager = [NSFileManager defaultManager];
@@ -13311,7 +13314,8 @@ testGitHistoryGraph (NSString *directory)
       NSDictionary *row = [rows objectAtIndex: i];
       if ([row objectForKey: @"hash"])
         count++;
-      else
+      if ([[row objectForKey: @"parents"] count] == 2 &&
+          [[[row objectForKey: @"graph"] objectForKey: @"edges"] count] >= 2)
         connectors = YES;
       if ([[row objectForKey: @"subject"] isEqual: @"Feature commit"])
         feature = i;
@@ -13321,7 +13325,7 @@ testGitHistoryGraph (NSString *directory)
         tags = YES;
     }
   testAssert (
-      count == 4 && connectors && tags,
+      count == 4 && [rows count] == 4 && connectors && tags,
       @"Current-branch history shows merge connectors and branch/tag decorations");
   NSTableView *table = [git valueForKey: @"_history"];
   if (feature != NSNotFound)
@@ -13351,8 +13355,33 @@ testGitHistoryGraph (NSString *directory)
       count++;
   testAssert (
       count == 5 &&
-          [[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 50,
-      @"All Branches includes unmerged history and resets the page limit");
+          [[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 100,
+      @"All Branches includes unmerged history and retains the commit limit");
+  NSTextField *countField = [git valueForKey: @"_historyCount"];
+  [countField setStringValue: @"0"];
+  [git historyCountChanged: nil];
+  testAssert (![git isBusy] && [[git valueForKey: @"_historyRows"] count] == 5,
+              @"Invalid commit counts leave the existing graph intact");
+  [countField setStringValue: @"2"];
+  [git historyCountChanged: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyRows"] count] == 2 &&
+                  [defaults integerForKey: @"YCodeGitHistoryCommitCount"] == 2,
+              @"GUI commit count limits history and saves the preference");
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyRows"] count] == 4 &&
+                  [countField integerValue] == 4,
+              @"More History doubles the displayed count");
+  [countField setStringValue: @"250"];
+  [git historyCountChanged: nil];
+  waitForWorkflowGit (git);
+  YCodeGitController *reopened =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  testAssert ([[reopened valueForKey: @"_historyCount"] integerValue] == 250,
+              @"New Source Control panels restore the chosen count");
+  [reopened close];
+  [reopened release];
   NSPopUpButton *view = [git valueForKey: @"_historyView"];
   [view selectItemAtIndex: 0];
   [git historyViewChanged: nil];
@@ -13380,6 +13409,12 @@ testGitHistoryGraph (NSString *directory)
   [window close];
   [window release];
   [project release];
+  if (oldCount)
+    [defaults setObject: oldCount forKey: @"YCodeGitHistoryCommitCount"];
+  else
+    [defaults removeObjectForKey: @"YCodeGitHistoryCommitCount"];
+  [defaults synchronize];
+  [oldCount release];
 #endif
 }
 
@@ -13387,6 +13422,8 @@ static void
 testGitCollaboration (NSString *temporaryDirectory)
 {
 #ifndef _WIN32
+  id oldHistoryCount = [[[NSUserDefaults standardUserDefaults]
+      objectForKey: @"YCodeGitHistoryCommitCount"] retain];
   NSFileManager *manager = [NSFileManager defaultManager];
   NSString *root =
       [temporaryDirectory stringByAppendingPathComponent: @"Git Collaboration"];
@@ -13577,9 +13614,12 @@ testGitCollaboration (NSString *temporaryDirectory)
               .location
           != NSNotFound,
       @"Commit review includes its changed-file patch");
+  NSUInteger previousHistoryLimit =
+      [[git valueForKey: @"_historyLimit"] unsignedIntegerValue];
   [git moreHistory: nil];
   waitForWorkflowGit (git);
-  testAssert ([[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 100,
+  testAssert ([[git valueForKey: @"_historyLimit"] unsignedIntegerValue]
+                  == MIN (previousHistoryLimit * 2, 100000),
               @"More History expands the history window");
 
   /* Refuse divergent Pull without creating a merge or rewriting local history. */
@@ -13806,6 +13846,15 @@ testGitCollaboration (NSString *temporaryDirectory)
   [window close];
   [window release];
   [project release];
+  if (oldHistoryCount)
+    [[NSUserDefaults standardUserDefaults]
+        setObject: oldHistoryCount
+           forKey: @"YCodeGitHistoryCommitCount"];
+  else
+    [[NSUserDefaults standardUserDefaults]
+        removeObjectForKey: @"YCodeGitHistoryCommitCount"];
+  [[NSUserDefaults standardUserDefaults] synchronize];
+  [oldHistoryCount release];
 #endif
 }
 
