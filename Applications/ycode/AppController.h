@@ -170,6 +170,9 @@
  */
 - (IBAction) createProjectSettings: (id)sender;
 
+/** Opens the active Xcode project build-settings editor. */
+- (IBAction) showProjectBuildSettings: (id)sender;
+
 /**
  * Creates and opens a buildtool configuration for the active project.
  */

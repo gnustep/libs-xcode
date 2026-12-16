@@ -42,6 +42,8 @@ Project > Run builds and launches the selected executable. Project > Stop cancel
 
 When quitting with an active program, debugger, build, or test, choose Terminate and Quit to stop project processes in all open projects, or Cancel to keep them running. Ycode reviews unsaved files first.
 
+Project > Project Settings (Product on macOS) edits build settings in an open .xcodeproj. Select Project or a target and a saved configuration. Form shows common settings, Advanced includes custom keys, and Source shows the project property list. Source edits are limited to existing buildSettings dictionaries so references and other project objects remain intact. Local overrides are shown beside matching project values; SDK and .xcconfig values resolve during build. Use String or List (one per line), Set Override, and Remove Override to control inheritance. ARC offers Inherit/Default, Yes, and No, and requires Clang plus a compatible runtime. Save Settings updates both disk and the open build model. Invalid Source, external changes, and unsaved project structure must be resolved before saving; closing offers Save, Discard, or Cancel.
+
 In the Test navigator, choose Run Tests to save edits and run tests. GNUmakefile projects default to make check; other Makefile projects default to make test. Xcode projects use buildtool and xctest on GNUstep, and xcodebuild test on macOS. Test results appear in the Test navigator; Console includes full output and launch errors.
 
 4. MAKEFILE PROJECTS

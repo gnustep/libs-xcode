@@ -31,6 +31,7 @@
 @class YCodeProjectNavigatorController;
 @class YCodeEditorController;
 @class YCodeBuildSystem;
+@class YCodeProjectSettings;
 @class PBXProject;
 @class PBXGroup;
 @class PBXContainer;
@@ -58,6 +59,7 @@
   YCodeProjectNavigatorController *_navigatorController;
   YCodeEditorController *_editorController;
   YCodeBuildSystem *_buildSystem;
+  YCodeProjectSettings *_buildSettingsEditor;
 
   // Project settings
   NSMutableDictionary *_settings;
@@ -255,6 +257,9 @@
  * Adds a named group to the project, returning whether it was created.
  */
 - (BOOL) addGroupToProject: (NSString *)groupName;
+
+/** Opens the Form, Advanced, and Source editor for Xcode build settings. */
+- (void) showBuildSettings;
 
 /* Project settings */
 /**

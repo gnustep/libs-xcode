@@ -53,6 +53,7 @@
 #import "YCodeEditorDocument.h"
 #import "YCodeEditorRegistry.h"
 #import "YCodeCompilerSettings.h"
+#import "YCodeProjectSettings.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "YCEditorView.h"
 #import "YCInspectorView.h"
@@ -2644,6 +2645,215 @@ testFontAndSidebarPreferences (void)
   [[NSNotificationCenter defaultCenter]
       postNotificationName: @"YCodeFontsDidChange"
                     object: nil];
+}
+
+static void
+testProjectBuildSettings (NSString *directory)
+{
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"Project Settings Fixture"];
+  YCodeProject *project =
+      [YCodeProject createNewProjectAtPath: root
+                                      name: @"SettingsFixture"
+                                      type: @"Xcode"
+                               productType: @"Tool"];
+  testAssert (project != nil, @"Create an Xcode project for settings editing");
+  if (!project)
+    return;
+  NSString *path = [[project projectPath]
+      stringByAppendingPathComponent: @"project.pbxproj"];
+  NSMutableDictionary *raw = [NSPropertyListSerialization
+      propertyListWithData: [NSData dataWithContentsOfFile: path]
+                   options: NSPropertyListMutableContainersAndLeaves
+                    format: NULL
+                     error: NULL];
+  NSMutableDictionary *objects = [raw objectForKey: @"objects"];
+  NSDictionary *future =
+      [NSDictionary dictionaryWithObjectsAndKeys: @"PBXFutureObject", @"isa",
+                                                 @"keep me", @"value", nil];
+  [objects setObject: future forKey: @"FUTURE_OBJECT"];
+  [raw writeToFile: path atomically: YES];
+  YCodeProjectSettings *settings =
+      [[YCodeProjectSettings alloc] initWithProject: project];
+  testAssert ([settings reload],
+              @"Settings loads project and target configurations");
+  NSPopUpButton *scope = [settings valueForKey: @"_scope"];
+  NSPopUpButton *configuration = [settings valueForKey: @"_configuration"];
+  NSPopUpButton *mode = [settings valueForKey: @"_mode"];
+  testAssert ([scope numberOfItems] == 2 &&
+                  [configuration itemWithTitle: @"Debug"] != nil &&
+                  [configuration indexOfSelectedItem] >= 0,
+              @"Settings offers project/target and the saved configurations");
+  [configuration selectItemWithTitle: @"Debug"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert ([settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: @"YES"],
+              @"Project ARC override can be set");
+  NSArray *paths =
+      [NSArray arrayWithObjects: @"$(inherited)", @"Directory With Spaces",
+                                @"a\"b\\c", nil];
+  [settings setSetting: @"HEADER_SEARCH_PATHS" value: paths];
+  [settings setSetting: @"CUSTOM_FLAGS"
+                 value: @"$(inherited) -DTEST=\"two words\""];
+  [scope selectItemAtIndex: 1];
+  [scope sendAction: [scope action] to: [scope target]];
+  testAssert (
+      [configuration itemWithTitle: @"Release"] != nil,
+      @"Target Release configuration is available independently of project configurations");
+  [settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: @"NO"];
+  [settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: nil];
+  NSString *targetID = [[configuration selectedItem] representedObject];
+  id releaseBefore = [[[[[project project] targets] objectAtIndex: 0]
+      buildConfigurationList] configurationWithName: @"Release"];
+  NSDictionary *releaseSettings = [[releaseBefore buildSettings] copy];
+  testAssert ([settings save], @"Settings saves the project atomically");
+  NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile: path];
+  testAssert (
+      [[[saved objectForKey: @"objects"] objectForKey: @"FUTURE_OBJECT"]
+          isEqual: future]
+          &&
+          [[[saved objectForKey: @"objects"] allKeys] count] == [objects count],
+      @"Settings preserves unknown objects and all project identifiers");
+  XCBuildConfiguration *projectDebug = [[[project project]
+      buildConfigurationList] configurationWithName: @"Debug"];
+  XCBuildConfiguration *targetDebug =
+      [[[[[project project] targets] objectAtIndex: 0] buildConfigurationList]
+          configurationWithName: @"Debug"];
+  testAssert (
+      [[[projectDebug buildSettings] objectForKey: @"HEADER_SEARCH_PATHS"]
+          isEqual: paths]
+          && [[[targetDebug
+              buildSettingsInheritingFrom: [projectDebug buildSettings]]
+              objectForKey: @"CLANG_ENABLE_OBJC_ARC"] isEqual: @"YES"]
+          && [[releaseBefore buildSettings] isEqual: releaseSettings],
+      @"Save updates the live build model, preserves lists and inheritance, and isolates configurations");
+  [releaseSettings release];
+  [mode selectItemAtIndex: 1];
+  [mode sendAction: [mode action] to: [mode target]];
+  testAssert ([[settings valueForKey: @"_keys"] containsObject: @"CUSTOM_FLAGS"],
+              @"Advanced mode includes inherited custom keys");
+  [settings setSetting: @"PRODUCT_NAME" value: @"ChangedProduct"];
+  [mode selectItemAtIndex: 2];
+  [mode sendAction: [mode action] to: [mode target]];
+  NSTextView *source = [settings valueForKey: @"_source"];
+  testAssert ([[source string] rangeOfString: @"ChangedProduct"].location
+                  != NSNotFound,
+              @"Switching to Source includes unsaved form edits");
+  NSString *valid = [[settings sourceText] copy];
+  [source setString: @"{ malformed"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: source];
+  [mode selectItemAtIndex: 0];
+  [mode sendAction: [mode action] to: [mode target]];
+  testAssert (
+      [mode indexOfSelectedItem] == 2 && ![settings save] &&
+          [[source string] isEqual: @"{ malformed"],
+      @"Invalid Source remains editable and cannot replace the project");
+  [source
+      setString: [valid stringByReplacingOccurrencesOfString: @"ChangedProduct"
+                                                 withString: @"SourceProduct"]];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: source];
+  testAssert (
+      [settings save] &&
+          [[[targetDebug buildSettings] objectForKey: @"PRODUCT_NAME"]
+              isEqual: @"SourceProduct"],
+      @"Validated Source changes update the selected target in the live model");
+  testAssert (
+      ![settings
+          acceptSource:
+              [valid
+                  stringByReplacingOccurrencesOfString: @"FUTURE_OBJECT"
+                                            withString: @"BROKEN_REFERENCE"]],
+      @"Source cannot alter the project object graph");
+  [valid release];
+  [mode selectItemAtIndex: 0];
+  [mode sendAction: [mode action] to: [mode target]];
+  [settings setSetting: @"OTHER_LDFLAGS" value: @"$(inherited) -lExample"];
+  NSData *before = [NSData dataWithContentsOfFile: path];
+  NSMutableData *external = [NSMutableData dataWithData: before];
+  [external appendData: [@"\n// external change\n"
+                           dataUsingEncoding: NSUTF8StringEncoding]];
+  [external writeToFile: path atomically: YES];
+  testAssert (
+      ![settings save] &&
+          [[NSData dataWithContentsOfFile: path] isEqual: external],
+      @"External project edits are never overwritten by a settings draft");
+  [before writeToFile: path atomically: YES];
+  [project updateChangeCount: NSChangeDone];
+  testAssert (![settings save],
+              @"Unsaved project structure cannot be overwritten by settings");
+  [project updateChangeCount: NSChangeCleared];
+  answerCloseAlert (NSAlertThirdButtonReturn);
+  testAssert (![settings canClose], @"Cancel preserves unsaved settings");
+  answerCloseAlert (NSAlertFirstButtonReturn);
+  testAssert ([settings canClose], @"Save on close persists valid settings");
+  NSDictionary *targetSaved =
+      [[[NSDictionary dictionaryWithContentsOfFile: path]
+          objectForKey: @"objects"] objectForKey: targetID];
+  testAssert (
+      [[[targetSaved objectForKey: @"buildSettings"]
+          objectForKey: @"OTHER_LDFLAGS"] isEqual: @"$(inherited) -lExample"],
+      @"Link flags retain inherited expressions on disk");
+  NSTextField *keyField = [settings valueForKey: @"_key"];
+  NSTextView *valueField = [settings valueForKey: @"_value"];
+  [valueField setString: @"value without a key"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: valueField];
+  [configuration selectItemWithTitle: @"Release"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert (
+      [[configuration titleOfSelectedItem] isEqual: @"Debug"],
+      @"An incomplete setting keeps the original configuration selected");
+  [keyField setStringValue: @"UI_TYPED_VALUE"];
+  [valueField setString: @"value with spaces and $(inherited)"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSControlTextDidChangeNotification
+                    object: keyField];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: valueField];
+  [configuration selectItemWithTitle: @"Release"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert (
+      [settings save] &&
+          [[[targetDebug buildSettings] objectForKey: @"UI_TYPED_VALUE"]
+              isEqual: @"value with spaces and $(inherited)"]
+          && [[releaseBefore buildSettings] objectForKey: @"UI_TYPED_VALUE"]
+                 == nil,
+      @"Changing configuration retains typed values in their original configuration");
+  [configuration selectItemWithTitle: @"Debug"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--project-settings-screenshot"])
+    {
+      [settings show];
+      NSView *view = [[settings valueForKey: @"_panel"] contentView];
+      [[view window] display];
+      NSBitmapImageRep *bitmap =
+          [view bitmapImageRepForCachingDisplayInRect: [view bounds]];
+      [view cacheDisplayInRect: [view bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-project-settings.png"
+           atomically: YES];
+    }
+  [project showBuildSettings];
+  YCodeProjectSettings *ownedSettings =
+      [project valueForKey: @"_buildSettingsEditor"];
+  [ownedSettings setSetting: @"CUSTOM_CLOSE_CHECK" value: @"YES"];
+  answerCloseAlert (NSAlertThirdButtonReturn);
+  testAssert (![project canCloseDocument],
+              @"Project closure reviews its settings draft");
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  testAssert ([project canCloseDocument],
+              @"Discarding the settings draft permits project closure");
+  [ownedSettings close];
+  [settings close];
+  [settings release];
+  [project stopWatchingFiles];
 }
 
 static void
@@ -14804,6 +15014,15 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-project-settings"])
+    {
+      testProjectBuildSettings (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode project settings checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-close-files"])
     {
       testCloseModifiedFiles (temporaryDirectory);
@@ -15164,6 +15383,7 @@ main (void)
   testDebuggerBundles (temporaryDirectory);
   testDebuggerVariables ();
   testDebuggerInspection ();
+  testProjectBuildSettings (temporaryDirectory);
   testCloseModifiedFiles (temporaryDirectory);
   testQuitRunningProjects (temporaryDirectory);
   testFindReplace (temporaryDirectory);

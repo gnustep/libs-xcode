@@ -441,6 +441,41 @@ When quitting with an active project program, debugger, build, or test, Ycode
 offers **Terminate and Quit** or **Cancel**. It checks all open projects and
 reviews unsaved files before asking to terminate their processes.
 
+## Project build settings
+
+For an open `.xcodeproj`, choose **Project > Project Settings…** (**Product** on
+macOS). Select the project or a target, then one of its saved configurations.
+**Form** lists common settings; **Advanced** includes additional keys and lets
+you add your own. The table distinguishes local overrides from project-level
+values in the matching configuration. SDK defaults and `.xcconfig` values are
+resolved during the build and are not expanded in this table.
+
+Select a row to edit its value, or enter a new setting name. Choose **String**
+or **List (one per line)** to preserve argument and search-path types. **Set
+Override** updates the draft; typed values also follow their original
+configuration when switching views or saving. **Remove Override** restores
+inheritance. Use `$(inherited)` or `${inherited}` to extend a parent setting.
+Common keys cover compiler and linker flags, search paths, product name, bundle
+identifier, architecture, SDK, optimization, and Mach-O output type.
+
+The **Automatic Reference Counting (ARC)** control offers **Inherit / Default**,
+**Yes**, and **No**. Enabling ARC requires Clang and a compatible Objective-C
+runtime, such as libobjc2 on GNUstep. Sources using manual reference counting
+must be converted or excluded from ARC with per-file flags.
+
+**Source** displays the complete project property list and accepts changes to
+existing configurations' `buildSettings` dictionaries. This first version keeps
+project objects, references, and configuration names fixed. Invalid Source stays
+editable and cannot be saved or replace the Form draft. Source formatting and
+comments may be normalized on save; unknown fields and objects are preserved.
+
+**Save Settings** writes the project and updates Ycode's open build model for
+the next build. It refuses to overwrite external file edits or unsaved project
+structure, or to save during a build/run operation. Use **Reload** after saving
+structural changes. Closing the panel, project, or application offers to save,
+discard, or cancel when settings are modified. Directory and ProjectCenter
+projects continue to use their existing makefile and configuration editors.
+
 ## Running tests
 
 In the **Test** tab, choose **Run Tests** to save edits and run the project's

@@ -23,6 +23,7 @@
 */
 
 #import "YCodeProject.h"
+#import "YCodeProjectSettings.h"
 #import "YCodePreferences.h"
 #import "YCodeFileWatcher.h"
 #import "YCodeWindowController.h"
@@ -1278,6 +1279,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   RELEASE (_projectPath);
   RELEASE (_navigatorController);
   RELEASE (_editorController);
+  RELEASE (_buildSettingsEditor);
   RELEASE (_buildSystem);
   RELEASE (_settings);
   [super dealloc];
@@ -1287,6 +1289,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 
 - (BOOL) canCloseDocument
 {
+  if (_buildSettingsEditor && ![_buildSettingsEditor canClose])
+    return NO;
   if (![_editorController canCloseFiles])
     return NO;
   return [super canCloseDocument];
@@ -1294,6 +1298,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 
 - (void) close
 {
+  [_buildSettingsEditor close];
   [self stopWatchingFiles];
   [_editorController closeFindPanel];
   [_buildSystem stop];
@@ -2942,6 +2947,15 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
           RELEASE (buildFile);
         }
     }
+}
+
+- (void) showBuildSettings
+{
+  if (![[_projectPath pathExtension] isEqual: @"xcodeproj"])
+    return;
+  if (!_buildSettingsEditor)
+    _buildSettingsEditor = [[YCodeProjectSettings alloc] initWithProject: self];
+  [_buildSettingsEditor show];
 }
 
 #pragma mark - Settings

@@ -411,6 +411,9 @@ YCodeFileURLFromPath (NSString *path)
       addItem: YCodeMenuItem (@"Run", @selector (runProject:), @"r", self)];
   [productMenu
       addItem: YCodeMenuItem (@"Stop", @selector (stopProject:), @".", self)];
+  [productMenu addItem: YCodeMenuItem (@"Project Settings…",
+                                      @selector (showProjectBuildSettings:),
+                                      @"", self)];
   [productMenu addItem: YCodeMenuItem (@"Code Intelligence Settings…",
                                       @selector (showProjectCompilerSettings:),
                                       @"", self)];
@@ -1210,6 +1213,11 @@ YCodeFileURLFromPath (NSString *path)
   [[self currentProjectWindowController] replaceInProject: sender];
 }
 
+- (IBAction) showProjectBuildSettings: (id)sender
+{
+  [[self currentProject] showBuildSettings];
+}
+
 - (IBAction) showSourceControl: (id)sender
 {
   [[self currentProjectWindowController] showSourceControl: sender];
@@ -1263,6 +1271,9 @@ YCodeFileURLFromPath (NSString *path)
     return [[[self currentProject] projectPath] length] > 0;
   if (action == @selector (createProjectSettings:))
     return [[self currentProject] canCreateSettingsFile];
+  if (action == @selector (showProjectBuildSettings:))
+    return [[[[self currentProject] projectPath] pathExtension]
+        isEqual: @"xcodeproj"];
   if (action == @selector (showProjectCompilerSettings:))
     return [[self currentProject] projectPath] != nil;
   if (action == @selector (showCodeIntelligenceStatus:))
