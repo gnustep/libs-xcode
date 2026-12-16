@@ -416,37 +416,17 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
   XCBuildConfiguration *config =
       [[target buildConfigurationList] defaultConfiguration];
   NSString *testHost = [[config buildSettings] objectForKey: @"TEST_HOST"];
-  NSEnumerator *en = nil;
-  NSString *component = nil;
-  NSString *appName = nil;
-  id candidate = nil;
+  PBXNativeTarget *host = nil;
 
   if ([testHost length] == 0)
     {
       return nil;
     }
 
-  // e.g. $(BUILT_PRODUCTS_DIR)/MyApp.app/Contents/MacOS/MyApp
-  en = [[testHost pathComponents] objectEnumerator];
-  while ((component = [en nextObject]) != nil)
+  host = [self applicationTargetForTestHost: testHost];
+  if (host != nil)
     {
-      if ([[component pathExtension] isEqualToString: @"app"])
-        {
-          appName = component;
-          break;
-        }
-    }
-
-  en = [[self targets] objectEnumerator];
-  while ((candidate = [en nextObject]) != nil)
-    {
-      if ([candidate isKindOfClass: [PBXNativeTarget class]] &&
-          [[candidate productType] isEqualToString: APPLICATION_TYPE] &&
-          [[[[candidate productReference] path] lastPathComponent]
-              isEqualToString: appName])
-        {
-          return GSXCProductPath (candidate);
-        }
+      return GSXCProductPath (host);
     }
 
   xcprintf (
@@ -455,10 +435,121 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
   return nil;
 }
 
-- (BOOL) testWithOptions: (NSDictionary *)options
+- (NSArray *) schemeNames
+{
+  NSString *projectDir =
+      [[[self container] filename] stringByDeletingLastPathComponent];
+  NSFileManager *fm = [NSFileManager defaultManager];
+  NSMutableArray *names = [NSMutableArray array];
+  NSMutableArray *dirs = [NSMutableArray
+      arrayWithObject: [projectDir stringByAppendingPathComponent:
+                                      @"xcshareddata/xcschemes"]];
+  NSString *userDir =
+      [projectDir stringByAppendingPathComponent: @"xcuserdata"];
+  NSEnumerator *en = nil;
+  NSString *entry = nil;
+
+  en = [[fm contentsOfDirectoryAtPath: userDir error: NULL] objectEnumerator];
+  while ((entry = [en nextObject]) != nil)
+    {
+      [dirs addObject: [[userDir stringByAppendingPathComponent: entry]
+                          stringByAppendingPathComponent: @"xcschemes"]];
+    }
+
+  en = [dirs objectEnumerator];
+  while ((entry = [en nextObject]) != nil)
+    {
+      NSEnumerator *files =
+          [[fm contentsOfDirectoryAtPath: entry error: NULL] objectEnumerator];
+      NSString *file = nil;
+
+      while ((file = [files nextObject]) != nil)
+        {
+          NSString *name = [file stringByDeletingPathExtension];
+
+          if ([[file pathExtension] isEqualToString: @"xcscheme"]
+              && ![names containsObject: name])
+            {
+              [names addObject: name];
+            }
+        }
+    }
+
+  return [names sortedArrayUsingSelector: @selector (compare:)];
+}
+
+- (NSArray *) _testTargetsWithOptions: (NSDictionary *)options
+                              scheme: (GSXCSchemeTests **)schemeTests
 {
   NSString *targetName = [options objectForKey: @"target"];
   NSString *schemeName = [options objectForKey: @"scheme"];
+  NSMutableArray *testTargets = [NSMutableArray array];
+  NSEnumerator *en = nil;
+  id target = nil;
+
+  if (targetName != nil)
+    {
+      target = [self _targetNamed: targetName];
+      if (target == nil || ![[target productType] isEqualToString: TEST_TYPE])
+        {
+          xcprintf ("*** %s is not a unit-test target in this project\n",
+                    [targetName cString]);
+          return nil;
+        }
+      [testTargets addObject: target];
+    }
+  else if (schemeName != nil)
+    {
+      NSString *path = [self _schemePathForName: schemeName];
+      GSXCSchemeTests *scheme
+          = path ? [GSXCSchemeTests testsFromSchemeAtPath: path] : nil;
+      NSString *name = nil;
+
+      if (scheme == nil)
+        {
+          xcprintf ("*** Could not read scheme %s\n", [schemeName cString]);
+          return nil;
+        }
+      en = [[scheme targets] objectEnumerator];
+      while ((name = [en nextObject]) != nil)
+        {
+          target = [self _targetNamed: name];
+          if (target != nil &&
+              [[target productType] isEqualToString: TEST_TYPE])
+            {
+              [testTargets addObject: target];
+            }
+        }
+      if (schemeTests != NULL)
+        {
+          *schemeTests = scheme;
+        }
+    }
+  else
+    {
+      en = [[self targets] objectEnumerator];
+      while ((target = [en nextObject]) != nil)
+        {
+          if ([target isKindOfClass: [PBXNativeTarget class]] &&
+              [[target productType] isEqualToString: TEST_TYPE])
+            {
+              [testTargets addObject: target];
+            }
+        }
+    }
+
+  return testTargets;
+}
+
+- (NSArray *) testTargetsWithOptions: (NSDictionary *)options
+{
+  return [self _testTargetsWithOptions: options scheme: NULL];
+}
+
+- (BOOL) testWithOptions: (NSDictionary *)options
+{
+  GSXCSchemeTests *scheme = nil;
+  NSArray *selected = nil;
   NSMutableArray *only =
       [NSMutableArray arrayWithArray: [options objectForKey: @"only"]];
   NSMutableArray *skip =
@@ -477,53 +568,16 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
   NSUInteger ran = 0;
 
   // Which test targets.
-  if (targetName != nil)
+  selected = [self _testTargetsWithOptions: options scheme: &scheme];
+  if (selected == nil)
     {
-      target = [self _targetNamed: targetName];
-      if (target == nil || ![[target productType] isEqualToString: TEST_TYPE])
-        {
-          xcprintf ("*** %s is not a unit-test target in this project\n",
-                    [targetName cString]);
-          return NO;
-        }
-      [testTargets addObject: target];
+      return NO;
     }
-  else if (schemeName != nil)
+  [testTargets addObjectsFromArray: selected];
+  if (scheme != nil)
     {
-      NSString *path = [self _schemePathForName: schemeName];
-      GSXCSchemeTests *scheme
-          = path ? [GSXCSchemeTests testsFromSchemeAtPath: path] : nil;
-      NSString *name = nil;
-
-      if (scheme == nil)
-        {
-          xcprintf ("*** Could not read scheme %s\n", [schemeName cString]);
-          return NO;
-        }
-      en = [[scheme targets] objectEnumerator];
-      while ((name = [en nextObject]) != nil)
-        {
-          target = [self _targetNamed: name];
-          if (target != nil &&
-              [[target productType] isEqualToString: TEST_TYPE])
-            {
-              [testTargets addObject: target];
-            }
-        }
       [skip addObjectsFromArray: [scheme skippedTests]];
       [only addObjectsFromArray: [scheme selectedTests]];
-    }
-  else
-    {
-      en = [[self targets] objectEnumerator];
-      while ((target = [en nextObject]) != nil)
-        {
-          if ([target isKindOfClass: [PBXNativeTarget class]] &&
-              [[target productType] isEqualToString: TEST_TYPE])
-            {
-              [testTargets addObject: target];
-            }
-        }
     }
 
   if ([testTargets count] == 0)

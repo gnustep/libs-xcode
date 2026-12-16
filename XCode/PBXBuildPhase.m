@@ -50,7 +50,6 @@
   RELEASE (_files);
   RELEASE (_buildActionMask);
   RELEASE (_runOnlyForDeploymentPostprocessing);
-  RELEASE (_target);
   RELEASE (_name);
   [super dealloc];
 }

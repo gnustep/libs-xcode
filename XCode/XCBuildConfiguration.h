@@ -74,6 +74,13 @@
  */
 - (void) apply;
 
+/**
+ * Returns <var>parent</var>'s settings overridden by this configuration's,
+ * resolving <code>$(inherited)</code> against <var>parent</var> as
+ * -apply does.
+ */
+- (NSDictionary *) buildSettingsInheritingFrom: (NSDictionary *)parent;
+
 @end
 
 #endif

@@ -60,6 +60,32 @@ rm -rf "$fixture/build"
 
 echo "Running buildtool test regressions..."
 
+# xcodebuild's -list and -showBuildSettings answer without building.
+run_buildtool "$buildtool" -project Calc.xcodeproj -list
+assert_status 0
+assert_contains 'Information about project "Calc":'
+assert_contains "        CalcTool"
+assert_contains "        Release"
+assert_contains "    Schemes:"
+run_buildtool "$buildtool" -project Calc.xcodeproj -list -json
+assert_status 0
+assert_contains '"schemes"'
+assert_contains '"CalcTests"'
+run_buildtool "$buildtool" -project Calc.xcodeproj -configuration Debug -showBuildSettings
+assert_status 0
+assert_contains "Build settings for action build and target CalcApp:"
+assert_contains "    EXECUTABLE_PATH = CalcApp.app/CalcApp"
+assert_contains "    TARGET_BUILD_DIR = $fixture/build/CalcApp/Products"
+assert_contains "    CONFIGURATION = Debug"
+run_buildtool "$buildtool" -project Calc.xcodeproj -scheme CalcTests -showBuildSettings test
+assert_status 0
+assert_contains "Build settings for action test and target CalcTests:"
+assert_not_contains "and target AppTests:"
+run_buildtool "$buildtool" -project Calc.xcodeproj -target AppTests -showBuildSettings test
+assert_status 0
+assert_contains "    TEST_HOST = $fixture/build/CalcApp/Products/CalcApp.app/CalcApp"
+[ ! -e "$fixture/build" ] || fail "expected -list and -showBuildSettings not to build"
+
 # Builds, then runs the unit-test bundle with xctest.
 run_buildtool "$buildtool" test -target CalcTests
 assert_status 0

@@ -106,10 +106,31 @@ Supported xcodebuild-style options:
   supplied.
 * `-configuration <name>` - use the named build configuration.
 * `-alltargets` - build all targets, even when a target or scheme is supplied.
+* `-list` - print the project's targets, build configurations and schemes
+  instead of building; with `-json`, as `xcodebuild -list -json` prints them.
+* `-showBuildSettings` - print each target's build settings instead of
+  building, as `xcodebuild -showBuildSettings` does, with the locations
+  buildtool builds at (`BUILT_PRODUCTS_DIR`, `TARGET_BUILD_DIR`,
+  `FULL_PRODUCT_NAME`, `EXECUTABLE_PATH`, and a test target's `TEST_HOST`).
+  With `test`, the targets are the test action's: `-target`'s, `-scheme`'s
+  testables, or every unit-test target.
 * `-sdk <sdk>`, `-arch <arch>`, `-destination <destination>`,
   `-derivedDataPath <path>`, `-archivePath <path>`, `-jobs <count>`,
-  `-parallelizeTargets`, `-quiet`, `-verbose`, `-list`, and
-  `-showBuildSettings` are accepted for command-line compatibility.
+  `-parallelizeTargets`, `-quiet`, and `-verbose` are accepted for
+  command-line compatibility.
+
+`-list` and `-showBuildSettings` read a project (`-project`, or the one in
+the current directory), not a workspace. Schemes are the project's scheme
+files, shared and per user; buildtool does not create schemes for targets
+that have none.
+
+Objective-C and Objective-C++ sources are compiled with `-fobjc-arc` when
+the target's `CLANG_ENABLE_OBJC_ARC` is `YES` (`-fobjc-weak` when only
+`CLANG_ENABLE_OBJC_WEAK` is), followed by each file's `COMPILER_FLAGS`, so a
+file marked `-fno-objc-arc` keeps manual reference counting. Every product
+links `libm`, and `libdispatch` where GNUstep Base uses it, which macOS
+products get from libSystem; the `System` entry of the framework mapping,
+or `mapped` and `ignored` in `buildtool.plist`, changes that.
 
 `buildtool test` builds the project, like `xcodebuild test`, then runs each
 unit-test target's `.xctest` bundle with `xctest` from
