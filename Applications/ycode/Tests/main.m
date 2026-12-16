@@ -13244,6 +13244,146 @@ captureWorkflowPanel (id controller, NSString *filename)
 }
 
 static void
+testGitHistoryGraph (NSString *directory)
+{
+#ifndef _WIN32
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"Graph Repository"];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Graph Author", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"graph@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"--allow-empty",
+                                               @"-m", @"Base", nil]);
+  NSString *branch = [YCodeGitController branchForDirectory: root];
+  NSString *base = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"checkout", @"-b", @"feature", nil]);
+  [@"feature change\n"
+      writeToFile: [root stringByAppendingPathComponent: @"feature.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"add", @"feature.txt", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"-m",
+                                               @"Feature commit", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", branch, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"--allow-empty",
+                                               @"-m", @"Main commit", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"merge", @"--no-ff", @"feature",
+                                         @"-m", @"Merge feature", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"tag", @"release-test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", @"-b", @"unmerged",
+                                               base, nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"commit", @"--allow-empty", @"-m",
+                                         @"Unmerged commit", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", branch, nil]);
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Graph.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  [git history: nil];
+  waitForWorkflowGit (git);
+  NSArray *rows = [git valueForKey: @"_historyRows"];
+  NSUInteger count = 0, i, feature = NSNotFound;
+  BOOL connectors = NO, tags = NO;
+  for (i = 0; i < [rows count]; i++)
+    {
+      NSDictionary *row = [rows objectAtIndex: i];
+      if ([row objectForKey: @"hash"])
+        count++;
+      else
+        connectors = YES;
+      if ([[row objectForKey: @"subject"] isEqual: @"Feature commit"])
+        feature = i;
+      if ([[row objectForKey: @"refs"] length] &&
+          [[row objectForKey: @"refs"] rangeOfString: @"release-test"].location
+              != NSNotFound)
+        tags = YES;
+    }
+  testAssert (
+      count == 4 && connectors && tags,
+      @"Current-branch history shows merge connectors and branch/tag decorations");
+  NSTableView *table = [git valueForKey: @"_history"];
+  if (feature != NSNotFound)
+    [table selectRowIndexes: [NSIndexSet indexSetWithIndex: feature]
+        byExtendingSelection: NO];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+feature change"]
+              .location
+          != NSNotFound,
+      @"Selecting a graph commit automatically displays its patch");
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  rows = [git valueForKey: @"_historyRows"];
+  testAssert ([table selectedRow] >= 0 &&
+                  [[[rows objectAtIndex: [table selectedRow]]
+                      objectForKey: @"subject"] isEqual: @"Feature commit"],
+              @"More History preserves the selected commit");
+  NSPopUpButton *scope = [git valueForKey: @"_historyScope"];
+  [scope selectItemAtIndex: 1];
+  [git historyScopeChanged: nil];
+  waitForWorkflowGit (git);
+  rows = [git valueForKey: @"_historyRows"];
+  count = 0;
+  for (i = 0; i < [rows count]; i++)
+    if ([[rows objectAtIndex: i] objectForKey: @"hash"])
+      count++;
+  testAssert (
+      count == 5 &&
+          [[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 50,
+      @"All Branches includes unmerged history and resets the page limit");
+  NSPopUpButton *view = [git valueForKey: @"_historyView"];
+  [view selectItemAtIndex: 0];
+  [git historyViewChanged: nil];
+  testAssert (
+      [[table enclosingScrollView] isHidden]
+          && ![[[git valueForKey: @"_table"] enclosingScrollView] isHidden],
+      @"Changes view restores the working-tree table");
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--git-graph-screenshot"])
+    {
+      [git history: nil];
+      waitForWorkflowGit (git);
+      NSView *content = [[git valueForKey: @"_panel"] contentView];
+      [[content window] display];
+      NSBitmapImageRep *bitmap =
+          [content bitmapImageRepForCachingDisplayInRect: [content bounds]];
+      [content cacheDisplayInRect: [content bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-git-graph.png"
+           atomically: YES];
+    }
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+#endif
+}
+
+static void
 testGitCollaboration (NSString *temporaryDirectory)
 {
 #ifndef _WIN32
@@ -13428,7 +13568,7 @@ testGitCollaboration (NSString *temporaryDirectory)
   waitForWorkflowGit (git);
   [git history: nil];
   waitForWorkflowGit (git);
-  testAssert ([[git valueForKey: @"_history"] numberOfItems] == 2,
+  testAssert ([[git valueForKey: @"_history"] numberOfRows] == 2,
               @"History exposes selectable commits");
   [git showCommit: nil];
   waitForWorkflowGit (git);
@@ -14766,12 +14906,21 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-git-graph"])
+    {
+      testGitHistoryGraph (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode Git graph checks: %lu failures", (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-git-commit-push"])
     {
       testGitOutputEscapes ();
       testGitCommitAndPush (temporaryDirectory);
       testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode Git commit and push checks: %lu failures",
              (unsigned long)failures);
@@ -14786,6 +14935,7 @@ main (void)
       testGitCommitAndPush (temporaryDirectory);
       testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode project workflow checks: %lu failures",
@@ -15124,6 +15274,7 @@ main (void)
       testGitCommitAndPush (temporaryDirectory);
       testGitHubSharing (temporaryDirectory);
       testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode test navigation checks: %lu failures",
@@ -15779,6 +15930,7 @@ main (void)
   testGitCommitAndPush (temporaryDirectory);
   testGitHubSharing (temporaryDirectory);
   testGitCollaboration (temporaryDirectory);
+  testGitHistoryGraph (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);
   testMakefileOpening (temporaryDirectory);
   testMakeDirectory (temporaryDirectory);

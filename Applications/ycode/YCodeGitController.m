@@ -161,11 +161,25 @@ YCGitUnmerged (NSString *status)
           content, NSMakeRect (12, 696, 976, 22),
           @"Commit All saves and commits the ENTIRE repository, regardless of selection or partial staging.")
           retain];
-      _history =
-          [[NSPopUpButton alloc] initWithFrame: NSMakeRect (12, 440, 650, 30)
+      _historyView =
+          [[NSPopUpButton alloc] initWithFrame: NSMakeRect (12, 440, 150, 30)
                                      pullsDown: NO];
-      [_history addItemWithTitle: @"History: choose History to load commits"];
-      [content addSubview: _history];
+      [_historyView
+          addItemsWithTitles: [NSArray arrayWithObjects: @"Changes", @"History",
+                                                       nil]];
+      [_historyView setTarget: self];
+      [_historyView setAction: @selector (historyViewChanged:)];
+      [content addSubview: _historyView];
+      _historyScope =
+          [[NSPopUpButton alloc] initWithFrame: NSMakeRect (174, 440, 205, 30)
+                                     pullsDown: NO];
+      [_historyScope
+          addItemsWithTitles: [NSArray arrayWithObjects: @"Current Branch",
+                                                       @"All Branches", nil]];
+      [_historyScope setTarget: self];
+      [_historyScope setAction: @selector (historyScopeChanged:)];
+      [content addSubview: _historyScope];
+      _historyRows = [NSArray new];
       for (i = 0; i < 2; i++)
         {
           NSButton *button = AUTORELEASE ([[NSButton alloc]
@@ -206,6 +220,38 @@ YCGitUnmerged (NSString *status)
       [_table setDoubleAction: @selector (openFile:)];
       [scroll setDocumentView: _table];
       [content addSubview: scroll];
+      scroll = AUTORELEASE (
+          [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 480, 976, 210)]);
+      [scroll setHasVerticalScroller: YES];
+      [scroll setHasHorizontalScroller: YES];
+      [scroll setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
+      _history = [[NSTableView alloc] initWithFrame: [scroll bounds]];
+      NSArray *historyKeys =
+          [NSArray arrayWithObjects: @"graph", @"subject", @"refs", @"author",
+                                    @"date", @"hash", nil];
+      NSArray *historyTitles =
+          [NSArray arrayWithObjects: @"Graph", @"Commit", @"Branches / Tags",
+                                    @"Author", @"Date", @"Commit ID", nil];
+      CGFloat widths[] = { 110, 300, 210, 140, 100, 90 };
+      for (i = 0; i < [historyKeys count]; i++)
+        {
+          column = AUTORELEASE ([[NSTableColumn alloc]
+              initWithIdentifier: [historyKeys objectAtIndex: i]]);
+          [[column headerCell] setStringValue: [historyTitles objectAtIndex: i]];
+          [column setEditable: NO];
+          [column setWidth: widths[i]];
+          if (i == 0)
+            [[column dataCell] setFont: [NSFont userFixedPitchFontOfSize: 13]];
+          [_history addTableColumn: column];
+        }
+      [_history setDataSource: self];
+      [_history setDelegate: self];
+      [_history setAllowsEmptySelection: YES];
+      [_history setTarget: self];
+      [_history setDoubleAction: @selector (showCommit:)];
+      [scroll setDocumentView: _history];
+      [content addSubview: scroll];
+      [scroll setHidden: YES];
       scroll = AUTORELEASE (
           [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 194, 976, 240)]);
       [scroll setHasVerticalScroller: YES];
@@ -286,7 +332,8 @@ YCGitUnmerged (NSString *status)
       NSView *view;
       while ((view = [views nextObject]))
         if (NSMinY ([view frame]) >= 440)
-          [view setAutoresizingMask: NSViewMinYMargin];
+          [view
+              setAutoresizingMask: [view autoresizingMask] | NSViewMinYMargin];
       [_panel setInitialFirstResponder: _table];
       [self updateControls];
     }
@@ -317,7 +364,12 @@ YCGitUnmerged (NSString *status)
   [_remoteURL release];
   [_branch release];
   [_upstream release];
+  [_history setDelegate: nil];
+  [_history setDataSource: nil];
   [_history release];
+  [_historyView release];
+  [_historyScope release];
+  [_historyRows release];
   [_remotes release];
   [_branchSummary release];
   [_pushURL release];
@@ -391,6 +443,11 @@ YCGitUnmerged (NSString *status)
       if (action == @selector (stage:) || action == @selector (unstage:)
           || action == @selector (openFile:) || action == @selector (revert:))
         enabled = enabled && [_table numberOfSelectedRows] > 0;
+      if (action == @selector (showCommit:)
+          || action == @selector (moreHistory:))
+        enabled = enabled && [_historyView indexOfSelectedItem] == 1
+                  && (action == @selector (moreHistory:) ||
+                      [_history selectedRow] >= 0);
       [button setEnabled: enabled];
     }
   [_message setEnabled: _task == nil];
@@ -399,7 +456,9 @@ YCGitUnmerged (NSString *status)
   [_remoteURL setEnabled: _task == nil];
   [_branch setEnabled: _task == nil];
   [_upstream setEnabled: _task == nil];
-  [_history setEnabled: _task == nil];
+  [_historyView setEnabled: _task == nil];
+  [_historyScope
+      setEnabled: _task == nil && [_historyView indexOfSelectedItem] == 1];
 }
 
 /* Read HEAD directly so cursor updates never launch a process or wait for Git.
@@ -646,6 +705,8 @@ YCGitUnmerged (NSString *status)
       [_status
           setStringValue:
               @"Ready. Enter a remote name and URL, then Save Remote to enable synchronization."];
+      if ([_historyView indexOfSelectedItem] == 1)
+        [self history: nil];
       return;
     }
   [self runArguments: [NSArray arrayWithObjects: @"remote", @"get-url", @"--",
@@ -808,7 +869,11 @@ YCGitUnmerged (NSString *status)
 {
   if (_task || !_root || _closed)
     return;
-  NSString *hash = [[_history selectedItem] representedObject];
+  NSInteger row = [_history selectedRow];
+  NSString *hash = row >= 0 && (NSUInteger)row < [_historyRows count]
+                       ? [[_historyRows objectAtIndex: row]
+                             objectForKey: @"hash"]
+                       : nil;
   if (![hash length])
     return;
   [self
@@ -1098,46 +1163,62 @@ YCGitUnmerged (NSString *status)
                   stringWithFormat:
                       @"%lu changed paths. Ready. Fetch updates ahead/behind counts; Pull permits fast-forwards only.",
                       (unsigned long)[_entries count]]];
+      if ([_historyView indexOfSelectedItem] == 1)
+        [self history: nil];
       return YES;
     }
   if ([operation isEqual: @"history"])
     {
-      [_history removeAllItems];
-      if (!_truncated)
+      NSInteger selected = [_history selectedRow];
+      NSString *previous
+          = selected >= 0 && (NSUInteger)selected < [_historyRows count]
+                ? [[[_historyRows objectAtIndex: selected]
+                      objectForKey: @"hash"] copy]
+                : nil;
+      _loadingHistory = YES;
+      ASSIGN (_historyRows, _truncated
+                                ? [NSArray array]
+                                : [[self class] historyRowsFromOutput: output]);
+      [_history reloadData];
+      NSUInteger index, first = NSNotFound, choice = NSNotFound, commits = 0,
+                        graphWidth = 0;
+      for (index = 0; index < [_historyRows count]; index++)
         {
-          NSEnumerator *lines =
-              [[output componentsSeparatedByString: @"\n"] objectEnumerator];
-          NSString *line;
-          while ((line = [lines nextObject]))
+          NSDictionary *row = [_historyRows objectAtIndex: index];
+          graphWidth = MAX (graphWidth, [[row objectForKey: @"graph"] length]);
+          if ([[row objectForKey: @"hash"] length])
             {
-              NSRange tab = [line rangeOfString: @"\t"];
-              if (tab.location == NSNotFound)
-                continue;
-              NSString *hash = [line substringToIndex: tab.location];
-              if (([hash length] != 40 && [hash length] != 64) ||
-                  [hash rangeOfCharacterFromSet:
-                            [[NSCharacterSet
-                                characterSetWithCharactersInString:
-                                    @"0123456789abcdef"] invertedSet]]
-                          .location
-                      != NSNotFound)
-                continue;
-              [_history
-                  addItemWithTitle:
-                      [NSString
-                          stringWithFormat: @"%@ %@", [hash substringToIndex: 8],
-                                           [line
-                                               substringFromIndex: tab.location
-                                                                  + 1]]];
-              [[_history lastItem] setRepresentedObject: hash];
+              commits++;
+              if (first == NSNotFound)
+                first = index;
+              if ([[row objectForKey: @"hash"] isEqual: previous])
+                choice = index;
             }
         }
-      [self setDetailsOutput: output];
+      RELEASE (previous);
+      [[_history tableColumnWithIdentifier: @"graph"]
+          setWidth: MAX (80, graphWidth * 9 + 16)];
+      if (choice == NSNotFound)
+        choice = first;
+      [self setDetailsOutput: @""];
       [_status
           setStringValue:
               _truncated
-                  ? @"History exceeded the output limit. Narrow the repository history in Terminal."
-                  : @"Select a commit and choose Show Commit for its message, changed files and patch. More History loads 50 more."];
+                  ? @"History exceeded the output limit. No partial graph is shown."
+                  : [NSString
+                        stringWithFormat:
+                            @"%lu commits. Select a commit for details and its patch. More History loads 50 more.",
+                            (unsigned long)commits]];
+      if (choice != NSNotFound)
+        {
+          [_history selectRowIndexes: [NSIndexSet indexSetWithIndex: choice]
+                byExtendingSelection: NO];
+          [_history scrollRowToVisible: choice];
+        }
+      _loadingHistory = NO;
+      if (choice != NSNotFound)
+        [self showCommit: nil];
+      [self updateControls];
       return YES;
     }
   if ([operation isEqual: @"review diff"] ||
@@ -1362,6 +1443,7 @@ YCGitUnmerged (NSString *status)
   _started = [NSDate timeIntervalSinceReferenceDate];
   _streamOutput
       = ![operation isEqual: @"repository"] && ![operation isEqual: @"status"]
+        && ![operation isEqual: @"history"]
         && ![operation isEqual: @"check commit status"]
         && ![operation isEqual: @"github clean"]
         && ![operation isEqual: @"github HEAD"]
@@ -1529,6 +1611,14 @@ YCGitUnmerged (NSString *status)
   [self updateControls];
   if (_closed)
     return;
+  if ([operation isEqual: @"history"] && (_cancelled || _exitStatus != 0))
+    {
+      _loadingHistory = YES;
+      ASSIGN (_historyRows, [NSArray array]);
+      [_history reloadData];
+      _loadingHistory = NO;
+      [self updateControls];
+    }
   if (_cancelled)
     {
       if (_timedOut)
@@ -1904,19 +1994,96 @@ YCGitUnmerged (NSString *status)
   [self showDiffStaged: YES];
 }
 
+- (IBAction) historyViewChanged: (id)sender
+{
+  if (_task || _closed)
+    return;
+  BOOL history = [_historyView indexOfSelectedItem] == 1;
+  [[_table enclosingScrollView] setHidden: history];
+  [[_history enclosingScrollView] setHidden: !history];
+  if (history)
+    {
+      [_table deselectAll: nil];
+      [self history: nil];
+    }
+  else
+    [self updateControls];
+}
+
+- (IBAction) historyScopeChanged: (id)sender
+{
+  if (_task || _closed)
+    return;
+  _historyLimit = 50;
+  [self history: nil];
+}
+
 - (IBAction) history: (id)sender
 {
   if (_task || !_root || _closed)
     return;
-  [self
-      runArguments: [NSArray
-                       arrayWithObjects:
-                           @"log",
-                           [NSString
-                               stringWithFormat: @"-%lu",
-                                                (unsigned long)_historyLimit],
-                           @"--date=short", @"--format=%H%x09%ad %s", nil]
-         operation: @"history"];
+  [_historyView selectItemAtIndex: 1];
+  [[_table enclosingScrollView] setHidden: YES];
+  [[_history enclosingScrollView] setHidden: NO];
+  [_table deselectAll: nil];
+  NSMutableArray *arguments = [NSMutableArray
+      arrayWithObjects: @"log", @"--graph", @"--topo-order", @"--no-color",
+                       @"--decorate=short",
+                       [NSString
+                           stringWithFormat: @"-%lu",
+                                            (unsigned long)_historyLimit],
+                       @"--date=short",
+                       @"--format=%x00%H%x00%ad%x00%an%x00%D%x00%s%x00", nil];
+  if ([_historyScope indexOfSelectedItem] == 1)
+    [arguments addObject: @"--all"];
+  [arguments addObject: @"--"];
+  [self runArguments: arguments operation: @"history"];
+}
+
++ (NSArray *) historyRowsFromOutput: (NSString *)output
+{
+  NSMutableArray *rows = [NSMutableArray array];
+  NSString *separator = [NSString stringWithFormat: @"%C", (unichar)0];
+  NSEnumerator *lines =
+      [[output componentsSeparatedByString: @"\n"] objectEnumerator];
+  NSString *line;
+  NSCharacterSet *nonHex = [[NSCharacterSet
+      characterSetWithCharactersInString: @"0123456789abcdef"] invertedSet];
+  NSCharacterSet *nonGraph = [[NSCharacterSet
+      characterSetWithCharactersInString: @" |/\\_*.-"] invertedSet];
+  while ((line = [lines nextObject]))
+    {
+      if (![line length])
+        continue;
+      NSArray *parts = [line componentsSeparatedByString: separator];
+      NSString *graph = [parts objectAtIndex: 0];
+      if ([graph rangeOfCharacterFromSet: nonGraph].location != NSNotFound)
+        continue;
+      if ([parts count] == 1)
+        {
+          [rows addObject: [NSDictionary dictionaryWithObject: graph
+                                                      forKey: @"graph"]];
+          continue;
+        }
+      if ([parts count] != 7)
+        continue;
+      NSString *hash = [parts objectAtIndex: 1];
+      if (([hash length] != 40 && [hash length] != 64) ||
+          [hash rangeOfCharacterFromSet: nonHex].location != NSNotFound)
+        continue;
+      [rows addObject: [NSDictionary
+                          dictionaryWithObjectsAndKeys: graph, @"graph", hash,
+                                                       @"hash",
+                                                       [parts objectAtIndex: 2],
+                                                       @"date",
+                                                       [parts objectAtIndex: 3],
+                                                       @"author",
+                                                       [parts objectAtIndex: 4],
+                                                       @"refs",
+                                                       [parts objectAtIndex: 5],
+                                                       @"subject", nil]];
+    }
+  return rows;
 }
 
 - (IBAction) commit: (id)sender
@@ -2158,13 +2325,21 @@ YCGitUnmerged (NSString *status)
 
 - (NSInteger) numberOfRowsInTableView: (NSTableView *)table
 {
-  return [_entries count];
+  return table == _history ? [_historyRows count] : [_entries count];
 }
 
 - (id) tableView: (NSTableView *)table
     objectValueForTableColumn: (NSTableColumn *)column
                           row: (NSInteger)row
 {
+  if (table == _history)
+    {
+      NSString *value =
+          [[_historyRows objectAtIndex: row] objectForKey: [column identifier]];
+      if ([[column identifier] isEqual: @"hash"] && [value length] > 8)
+        return [value substringToIndex: 8];
+      return value ?: @"";
+    }
   NSDictionary *entry = [_entries objectAtIndex: row];
   if ([[column identifier] isEqual: @"status"])
     return [entry objectForKey: @"status"];
@@ -2175,9 +2350,19 @@ YCGitUnmerged (NSString *status)
   return [entry objectForKey: @"path"];
 }
 
+- (BOOL) tableView: (NSTableView *)table shouldSelectRow: (NSInteger)row
+{
+  return table != _history
+         || (!_task &&
+             [[[_historyRows objectAtIndex: row] objectForKey: @"hash"] length]
+                 > 0);
+}
+
 - (void) tableViewSelectionDidChange: (NSNotification *)notification
 {
   [self updateControls];
+  if ([notification object] == _history && !_task && !_loadingHistory)
+    [self showCommit: nil];
 }
 
 @end

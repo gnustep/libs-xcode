@@ -46,7 +46,11 @@
   NSTextField *_remoteURL;
   NSComboBox *_branch;
   NSTextField *_upstream;
-  NSPopUpButton *_history;
+  NSTableView *_history;
+  NSPopUpButton *_historyView;
+  NSPopUpButton *_historyScope;
+  NSArray *_historyRows;
+  BOOL _loadingHistory;
   NSArray *_remotes;
   NSString *_branchSummary;
   NSString *_pushURL;
@@ -143,6 +147,15 @@
  * Displays the diff of staged changes against HEAD.
  */
 - (IBAction) stagedDiff: (id)sender;
+
+/** Parses Git graph output into commit and connecting-line rows. */
++ (NSArray *) historyRowsFromOutput: (NSString *)output;
+
+/** Switches between changed files and the commit graph. */
+- (IBAction) historyViewChanged: (id)sender;
+
+/** Reloads history for the current branch or all branches. */
+- (IBAction) historyScopeChanged: (id)sender;
 
 /**
  * Loads recent commit history for the repository.
