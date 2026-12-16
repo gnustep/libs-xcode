@@ -8,6 +8,7 @@
 #import <XCode/PBXCoder.h>
 #import <XCode/PBXContainer.h>
 #import <XCode/PBXProject.h>
+#import <XCode/PBXGroup.h>
 #import <XCode/PBXProject+Testing.h>
 #import <XCode/PBXFileReference.h>
 
@@ -542,6 +543,39 @@ testProjectUnarchive (void)
     }
 }
 
+static void
+testProjectReadingLeavesProcessAlone (void)
+{
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  NSDictionary *objects = [NSDictionary dictionary];
+  const char *names[] = { "PROJECT_DIR", "PROJECT_ROOT", "SRCROOT" };
+  NSUInteger i;
+
+  for (i = 0; i < 3; i++)
+    {
+      setenv (names[i], "unchanged", 1);
+    }
+  [context contextDictionaryForName: @"reading"];
+  [context setObject: objects forKey: @"objects"];
+
+  PBXCoder *coder = AUTORELEASE ([[PBXCoder alloc]
+      initForReadingProjectFile: @"../libs-xcode.xcodeproj"]);
+  PBXContainer *container = [coder unarchive];
+  PBXProject *project = [container rootObject];
+
+  testAssert ([[[project mainGroup] children] count] > 0,
+              @"a project read only has its main group's children");
+  for (i = 0; i < 3; i++)
+    {
+      testAssert (strcmp (getenv (names[i]), "unchanged") == 0,
+                  [NSString stringWithFormat:
+                      @"reading a project leaves %s as it was", names[i]]);
+    }
+  testAssert ([context objectForKey: @"objects"] == objects,
+              @"reading a project leaves the shared build context's objects");
+  [context popCurrentContext];
+}
+
 @interface FlagsReference : PBXFileReference
 @end
 @implementation FlagsReference
@@ -743,6 +777,7 @@ main (int argc, const char **argv, char **env)
 
   testBuildtoolArgumentParsing ();
   testProjectUnarchive ();
+  testProjectReadingLeavesProcessAlone ();
   testFrameworkFileTypes ();
   testInterfaceFileTypes ();
   testBuildSettingInheritance ();
