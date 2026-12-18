@@ -38,10 +38,21 @@ sub-commands above:
 * ```-scheme <name>``` - accepted as a target-name alias when no -target is supplied.
 * ```-configuration <name>``` - use the named build configuration.
 * ```-alltargets``` - build all targets, even when a target or scheme is supplied.
+* ```-list``` - print the project's targets, build configurations and schemes instead of building; with ```-json```, as ```xcodebuild -list -json``` prints them.
+* ```-showBuildSettings``` - print each target's build settings instead of building, as ```xcodebuild -showBuildSettings``` does, with the locations buildtool builds at. With ```test```, the targets are the test action's.
 * ```-sdk <sdk>```, ```-arch <arch>```, ```-destination <destination>```,
 * ```-derivedDataPath <path>```, ```-archivePath <path>```, ```-jobs <count>```,
-* ```-parallelizeTargets```, ```-quiet```, ```-verbose```, ```-list```, and
-* ```-showBuildSettings``` are accepted for command-line compatibility.
+* ```-parallelizeTargets```, ```-quiet```, and ```-verbose``` are accepted for command-line compatibility.
+
+```-list``` and ```-showBuildSettings``` read a project, not a workspace.
+Schemes are the project's scheme files, shared and per user.
+
+Objective-C and Objective-C++ sources are compiled with ```-fobjc-arc```
+when the target's ```CLANG_ENABLE_OBJC_ARC``` is ```YES```
+(```-fobjc-weak``` when only ```CLANG_ENABLE_OBJC_WEAK``` is), followed by
+each file's ```COMPILER_FLAGS```. Every product links ```libm```, and
+```libdispatch``` where GNUstep Base uses it, as macOS products get both
+from libSystem.
 
 Buildtool exits with status 0 on success and nonzero on a failed operation,
 invalid project path, or exception. An explicit project path never falls back
@@ -55,6 +66,9 @@ buildtool -workspace MyWorkspace.xcworkspace
 buildtool -project MyApp.xcodeproj -target MyApp -configuration Debug
 buildtool -project MyApp.xcodeproj clean
 buildtool -project MyApp.xcodeproj generate make
+buildtool -project MyApp.xcodeproj -list -json
+buildtool -project MyApp.xcodeproj -configuration Debug -showBuildSettings
+buildtool -project MyApp.xcodeproj -scheme MyApp -showBuildSettings test
 ```
 
 XCode

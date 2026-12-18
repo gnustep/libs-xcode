@@ -201,6 +201,28 @@
   return result;
 }
 
+- (NSString *) systemLinkString
+{
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  NSDictionary *configDict =
+      [context configForTargetName: [[self target] name]];
+  NSString *result = @"";
+
+  if (![[configDict objectForKey: @"target"] isEqualToString: @"msvc"])
+    {
+      result = [self frameworkLinkString: @"System"];
+    }
+
+#ifdef GS_USE_LIBDISPATCH
+#if GS_USE_LIBDISPATCH
+  result =
+      [result stringByAppendingString: [self frameworkLinkString: @"dispatch"]];
+#endif
+#endif
+
+  return result;
+}
+
 - (NSString *) linkString
 {
   NSString *cfgString = [self _gsConfigString];
@@ -216,9 +238,9 @@
   NSString *uninstalledProductsDir =
       [buildDir stringByAppendingPathComponent: @"Products"];
   NSString *linkString = [NSString
-      stringWithFormat: @"-L/usr/local/lib -L/opt/local/lib -L%@ -L%@ -L%@ ",
-                       userLibDir, localLibDir, systemLibDir];
-  ;
+      stringWithFormat:
+          @"-L/usr/local/lib -L/opt/local/lib -L%@ -L%@ -L%@ `%@ --variable=LDFLAGS` ",
+          userLibDir, localLibDir, systemLibDir, cfgString];
   NSFileManager *manager = [NSFileManager defaultManager];
   NSDirectoryEnumerator *dirEnumerator =
       [manager enumeratorAtPath: uninstalledProductsDir];
@@ -342,8 +364,8 @@
         linkString = [linkString stringByAppendingString: testLibrary];
     }
 
-  // linkString = [linkString stringByAppendingString: @" -lpthread -lobjc -lm "];
   linkString = [linkString stringByAppendingString: @" -lobjc "];
+  linkString = [linkString stringByAppendingString: [self systemLinkString]];
 
   // Do substitutions and additions for buildtool.plist...
   NSDictionary *substitutionList = [configDict objectForKey: @"substitutions"];
@@ -396,10 +418,8 @@
   NSString *linkString = [self linkString];
   linkString = [linkString
       stringByAppendingString:
-          [NSString
-              stringWithFormat:
-                  @" `%@ --base-libs` `%@ --variable=LDFLAGS` -lgnustep-base ",
-                  cfgString, cfgString]];
+          [NSString stringWithFormat: @" `%@ --base-libs` -lgnustep-base ",
+                                     cfgString]];
 
   NSProcessInfo *pi = [NSProcessInfo processInfo];
   NSUInteger os = [pi operatingSystem];
@@ -465,12 +485,10 @@
     }
 
   linkString = [NSString
-      stringWithFormat:
-          [linkString stringByAppendingString:
-                          @" `%@ --objc-flags --objc-libs "
-                          @"--base-libs --gui-libs` `%@ --variable=LDFLAGS` "
-                          @"-lgnustep-base -lgnustep-gui "],
-          cfgString, cfgString];
+      stringWithFormat: [linkString stringByAppendingString:
+                                       @" `%@ --objc-flags` `%@ --gui-libs` "
+                                       @"-lgnustep-base -lgnustep-gui "],
+                       cfgString, cfgString];
   NSDebugLog (@"LINK: %@", linkString);
 
   NSString *command = nil;

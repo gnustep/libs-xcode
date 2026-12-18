@@ -68,7 +68,8 @@ jobs:
           xvfb-run -a make check CC="$CC"
           # The full GUI suite currently blocks in a modal delete confirmation.
           for check in --check-output --check-sound \
-                       --check-architecture --check-appkit-resources; do
+                       --check-architecture --check-appkit-resources \
+                       --check-git-commit-push; do
             timeout --kill-after=10s 5m xvfb-run -a make -C Applications/ycode/Tests check \
               CC="$CC" YCODE_TEST_ARGUMENTS="$check"
           done

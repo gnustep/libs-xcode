@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodeGSWebTemplate">
+  <head>
+    <title>Ycode GSWeb Application Template</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode GSWeb Application Template</heading>
+      <p>
+        This template builds a GSWeb application using GNUstep's gswapp.make.
+        Application owns the server, Session provides per-visitor state, Main
+        implements the initial component, and DirectAction supplies its default
+        action. Main.gswc contains HTML, bindings, and component metadata.
+      </p>
+      <p>
+        Select Application and the GSWeb framework in New Project. Ycode uses
+        GNUmakefile format and writes relative Run/Debug settings for the generated
+        .gswa bundle. Building requires the installed GSWeb development framework.
+        The development server listens on 127.0.0.1:9001; its Info.plist supplies
+        the configurable host and port defaults.
+      </p>
+      <p><uref url="../Ycode/Ycode.html">Ycode developer reference</uref></p>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

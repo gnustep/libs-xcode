@@ -23,6 +23,7 @@
 */
 
 #import "YCodePreferences.h"
+#import "YCodeLanguage.h"
 #import "YCodeEditorController.h"
 #import "YCodeProjectReplace.h"
 #import "YCodeWindowController.h"
@@ -831,8 +832,10 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
 
 - (BOOL) canGoToDefinition
 {
-  return [_currentDocument textView] && [YCodeLanguageServer executablePath] &&
-         [YCodeLanguageServer languageIDForPath: [_currentDocument filePath]];
+  return
+      [_currentDocument textView] &&
+      [YCodeLanguageServer executablePathForPath: [_currentDocument filePath]]
+      && [YCodeLanguageServer languageIDForPath: [_currentDocument filePath]];
 }
 
 - (BOOL) canGoBack
@@ -929,34 +932,59 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
 {
   if (![self canGoToDefinition])
     return NO;
+  NSDictionary *configuration = [[[YCodeLanguageRegistry sharedRegistry]
+      languageForFile: [_currentDocument filePath]]
+      languageServerConfiguration];
+  if (!_languageServer)
+    _languageServer = [[YCodeLanguageServer alloc] initWithDelegate: self];
+  if (![_languageServer acceptsPath: [_currentDocument filePath]])
+    {
+      NSEnumerator *documents = [_openDocuments objectEnumerator];
+      YCodeEditorDocument *document;
+      while ((document = [documents nextObject]))
+        [self clearCodeDiagnosticsForDocument: document];
+    }
+  [_languageServer setServerConfiguration: configuration];
   if (![_languageServer isRunning])
     {
       [YCodeCompilerSettings
           removePreparedConfiguration: _compilerConfiguration];
-      ASSIGN (
-          _compilerConfiguration,
-          [YCodeCompilerSettings
-              prepareConfiguration:
+      if ([[configuration objectForKey: @"Command"] isEqual: @"clangd"])
+        {
+          ASSIGN (_compilerConfiguration,
                   [YCodeCompilerSettings
-                      configurationForProject: _project
-                                   sourcePath: [_currentDocument filePath]]]);
-      if ([_compilerConfiguration objectForKey: @"error"])
-        return NO;
-      if (!_languageServer)
-        _languageServer = [[YCodeLanguageServer alloc] initWithDelegate: self];
-      [_languageServer
-          setCompilationDatabaseDirectory: [_compilerConfiguration
-                                              objectForKey: @"directory"]];
-      NSMutableArray *flags = [NSMutableArray
-          arrayWithObject:
-              [@"-working-directory="
-                  stringByAppendingString: [_compilerConfiguration
-                                              objectForKey: @"root"]]];
-      [flags
-          addObjectsFromArray: [_compilerConfiguration objectForKey: @"flags"]];
-      [_languageServer setFallbackFlags: flags];
-      if (![_languageServer
-              startInDirectory: [_compilerConfiguration objectForKey: @"root"]])
+                      prepareConfiguration:
+                          [YCodeCompilerSettings
+                              configurationForProject: _project
+                                           sourcePath: [_currentDocument
+                                                          filePath]]]);
+          if ([_compilerConfiguration objectForKey: @"error"])
+            return NO;
+          [_languageServer
+              setCompilationDatabaseDirectory: [_compilerConfiguration
+                                                  objectForKey: @"directory"]];
+          NSMutableArray *flags = [NSMutableArray
+              arrayWithObject:
+                  [@"-working-directory="
+                      stringByAppendingString: [_compilerConfiguration
+                                                  objectForKey: @"root"]]];
+          [flags addObjectsFromArray: [_compilerConfiguration
+                                         objectForKey: @"flags"]];
+          [_languageServer setFallbackFlags: flags];
+        }
+      else
+        {
+          DESTROY (_compilerConfiguration);
+          [_languageServer setCompilationDatabaseDirectory: nil];
+          [_languageServer setFallbackFlags: nil];
+        }
+      NSString *directory = [_compilerConfiguration objectForKey: @"root"];
+      if (![directory length])
+        directory = [_project projectDirectoryPath];
+      if (![directory length])
+        directory =
+            [[_currentDocument filePath] stringByDeletingLastPathComponent];
+      if (![_languageServer startInDirectory: directory])
         return NO;
     }
   [self synchronizeLanguageServer];
@@ -983,7 +1011,7 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
           [_renamePreview
               showRenameError:
                   [_compilerConfiguration objectForKey: @"error"]
-                      ?: @"clangd is unavailable. Check Code Intelligence Status or restart the server."];
+                      ?: @"The language server is unavailable. Check Code Intelligence Status or restart the server."];
           return;
         }
       if ([_compilerConfiguration objectForKey: @"error"])
@@ -1067,7 +1095,9 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
           [_languageServer
               statusDescriptionForPath: [_currentDocument filePath]]
               ?: @"Code intelligence is unavailable for this file.",
-          [YCodeLanguageServer executablePath] ?: @"Not found or disabled",
+          [YCodeLanguageServer
+              executablePathForPath: [_currentDocument filePath]]
+              ?: @"Not found or disabled",
           [_compilerConfiguration objectForKey: @"directory"]
               ?: @"Automatic / fallback flags",
           [_compilerConfiguration objectForKey: @"error"] ?: @"",

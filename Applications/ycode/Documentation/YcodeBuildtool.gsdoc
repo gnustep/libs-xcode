@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodeBuildtool">
+  <head>
+    <title>Ycode Buildtool Editor Reference</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode Buildtool Editor Reference</heading>
+      <p>
+        YCodeBuildtoolConfiguration supplies the setting metadata, validation,
+        and property-list decoding shared by the buildtool configuration editor's
+        form and source views. Metadata comes from the bundle's Settings.plist.
+      </p>
+      <p>
+        This API describes editor validation; the command-line buildtool remains
+        responsible for interpreting buildtool.plist during a build.
+      </p>
+      <p><uref url="../Ycode/Ycode.html">Ycode overview and editor extension APIs</uref></p>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

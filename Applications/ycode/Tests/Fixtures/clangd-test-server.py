@@ -15,6 +15,9 @@ def send(message):
 
 documents = {}
 versions = {}
+generic = "--generic" in sys.argv
+if generic:
+    assert sys.argv[1:] == ["--generic", "argument with spaces"]
 while True:
     length = None
     while True:
@@ -29,16 +32,28 @@ while True:
     method = message.get('method')
     params = message.get('params', {})
     if method == 'initialize':
+        if generic:
+            assert params['initializationOptions'] == {'fixture': 'configured'}
         send({'jsonrpc': '2.0', 'id': message['id'], 'result': {
-            'capabilities': {'positionEncoding': 'utf-16', 'textDocumentSync': 2,
+            'capabilities': {'positionEncoding': 'utf-16', 'textDocumentSync': ({'openClose': True, 'change': 2,
+                                 'save': {'includeText': True}} if generic else 2),
                              'definitionProvider': True}}})
     elif method == 'textDocument/didOpen':
         doc = params['textDocument']
         documents[doc['uri']] = doc['text']
         versions[doc['uri']] = doc['version']
     elif method == 'textDocument/didChange':
+        change = params['contentChanges'][0]
+        previous = documents[params['textDocument']['uri']]
+        assert change['range']['start'] == {'line': 0, 'character': 0}
+        lines = previous.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+        assert change['range']['end'] == {'line': len(lines) - 1,
+            'character': len(lines[-1].encode('utf-16-le')) // 2}
         documents[params['textDocument']['uri']] = params['contentChanges'][0]['text']
         versions[params['textDocument']['uri']] = params['textDocument']['version']
+    elif method == 'textDocument/didSave':
+        if generic:
+            assert params['text'] == documents[params['textDocument']['uri']]
     elif method == 'textDocument/didClose':
         documents.pop(params['textDocument']['uri'], None)
     elif method == 'textDocument/rename':

@@ -24,6 +24,10 @@
 
 #import "YCInspectorView.h"
 
+/**
+ * Sound inspector providing waveform decoding, playback controls, and file
+ * information.
+ */
 @interface YCSoundInspectorView : YCInspectorView
 {
   NSString *_path;
@@ -41,6 +45,13 @@
   NSTimeInterval _duration;
 }
 
+/**
+ * Starts, pauses, or resumes playback of the inspected sound.
+ */
 - (void) togglePlayback: (id)sender;
+
+/**
+ * Stops playback of the inspected sound and resets its playback position.
+ */
 - (void) stopPlayback: (id)sender;
 @end

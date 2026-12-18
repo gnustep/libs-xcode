@@ -45,4 +45,17 @@
  */
 - (BOOL) testWithOptions: (NSDictionary *)options;
 
+/**
+ * Returns the names of the project's schemes (shared ones and every
+ * user's), sorted.
+ */
+- (NSArray *) schemeNames;
+
+/**
+ * Returns the unit-test targets the test action runs for
+ * <var>options</var> (its <code>target</code> or <code>scheme</code>), or
+ * nil when they name no such target or scheme.
+ */
+- (NSArray *) testTargetsWithOptions: (NSDictionary *)options;
+
 @end

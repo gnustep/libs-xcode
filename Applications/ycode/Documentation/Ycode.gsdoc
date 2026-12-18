@@ -1,0 +1,109 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="Ycode">
+  <head>
+    <title>Ycode Developer Reference</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode Developer Reference</heading>
+      <p>
+        Ycode is the GNUstep IDE supplied with libs-xcode. It edits, builds,
+        runs, tests, and debugs Xcode projects, imports and exports ProjectCenter
+        projects, and works with makefile directories. This reference describes
+        its application APIs and extension points.
+      </p>
+      <section>
+        <heading>Using Ycode</heading>
+        <p>
+          Open a project or makefile directory, select a target and build
+          configuration, and use the project actions to build, run, or debug.
+          Source files open in editor tabs; interface files open in their
+          associated application, such as Gorm. The terminal provides an
+          interactive shell, while Source Control provides repository status,
+          review, staging, commits, and remote operations.
+        </p>
+        <p>
+          The application includes an offline guide under Info &gt; Help on
+          GNUstep and Help &gt; Ycode Help on macOS. The source distribution's
+          Applications/ycode/README.md contains the detailed user guide;
+          Documentation/Ycode-Quickstart.md walks through creating a first app.
+        </p>
+      </section>
+      <section>
+        <heading>Application structure</heading>
+        <list>
+          <item>
+            <ref type="class" id="AppController" /> coordinates application
+            menus, project creation, preferences, and help.
+            <ref type="class" id="YCodeDocumentController" /> handles project
+            opening, workspaces, and recent-project history.
+          </item>
+          <item>
+            <ref type="class" id="YCodeProject" /> owns the project model and
+            its controllers. <ref type="class" id="YCodeWindowController" />
+            connects the navigator, editor, inspectors, and output panes.
+          </item>
+          <item>
+            <ref type="class" id="YCodeEditorController" /> manages editor tabs,
+            file watching, searching, and language-server requests.
+            <ref type="class" id="YCodeEditorDocument" /> is the editor factory
+            and subclass contract.
+          </item>
+          <item>
+            <ref type="class" id="YCodeBuildSystem" /> coordinates asynchronous
+            builds and process execution. <ref type="class" id="YCodeDebugger" />
+            separates debugger transport and presentation from the backend.
+          </item>
+          <item>
+            <ref type="class" id="YCodeTerminalParser" /> implements terminal
+            state and escape handling. <ref type="class" id="YCodeTerminalView" />
+            supplies rendering, scrollback, selection, and shell transport.
+            <ref type="class" id="YCodeGitController" /> uses terminal rendering
+            for streamed remote-operation progress.
+          </item>
+        </list>
+      </section>
+      <section>
+        <heading>Extension points</heading>
+        <p>
+          Editor bundles subclass YCodeEditorDocument and implement the
+          YCodeEditorPlugin protocol. YCodeEditorRegistry checks API versions and
+          selects an editor by capability and priority. Language definitions are
+          loaded by YCodeLanguageRegistry; executable language providers implement
+          YCodeLanguageProvider. Debugger bundles implement YCodeDebuggerBackend
+          and are discovered by YCodeDebuggerRegistry. Inspectors subclass
+          YCInspectorView and register a unique identifier with the project window.
+        </p>
+        <p>
+          These APIs use Objective-C 1.0 syntax and manual reference counting.
+          Optional callbacks are expressed through informal protocols where
+          needed. Consult the individual declarations for ownership, thread,
+          coordinate, and asynchronous-result contracts.
+        </p>
+      </section>
+      <section>
+        <heading>Bundle and template references</heading>
+        <list>
+          <item><uref url="../YcodeGDB/YcodeGDB.html">GDB backend</uref></item>
+          <item><uref url="../YcodeBuildtool/YcodeBuildtool.html">Buildtool editor metadata</uref></item>
+          <item><uref url="../YcodeAppKitTemplate/YcodeAppKitTemplate.html">AppKit application template</uref></item>
+          <item><uref url="../YcodeUIKitTemplate/YcodeUIKitTemplate.html">UIKit application template</uref></item>
+          <item><uref url="../YcodeGSWebTemplate/YcodeGSWebTemplate.html">GSWeb application template</uref></item>
+          <item><uref url="../YcodeWebObjectsTemplate/YcodeWebObjectsTemplate.html">GSWeb WebObjects-compatible template</uref></item>
+        </list>
+      </section>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

@@ -10,6 +10,7 @@
 
 #import "YCodePreferences.h"
 #import "YCodeLanguageServer.h"
+#import "YCodeLanguage.h"
 #import "YCodeControlIcons.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "AppController.h"
@@ -17,6 +18,7 @@
 #import "YCodeWindowController.h"
 #import "YCodeDocumentController.h"
 #import "YCodeProject.h"
+#import "YCodeBuildSystem.h"
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
 #import "YCodeTextView.h"
@@ -167,6 +169,17 @@ YCodeFileURLFromPath (NSString *path)
   [self buildMainMenu];
   [self updateApplicationMenuName];
   [self connectDocumentMenuActions];
+
+#ifdef GNUSTEP
+  /* Windows95 menus need a project window to expose File > Open. */
+  if (NSInterfaceStyleForKey (@"NSMenuInterfaceStyle", nil)
+          == NSWindows95InterfaceStyle
+      &&
+      [[[NSDocumentController sharedDocumentController] documents] count] == 0)
+    {
+      [self openProject: self];
+    }
+#endif
 }
 
 - (BOOL) applicationShouldOpenUntitledFile: (NSApplication *)application
@@ -315,6 +328,36 @@ YCodeFileURLFromPath (NSString *path)
   [editMenu addItem: [NSMenuItem separatorItem]];
   [editMenu
       addItem: YCodeMenuItem (@"Find...", @selector (findInFile:), @"f", self)];
+  [editMenu
+      addItem: YCodeMenuItem (@"Format Document",
+                             @selector (formatLanguageDocument:), @"", nil)];
+  NSMenu *languageMenu = [[NSMenu alloc] initWithTitle: @"Language Commands"];
+  NSEnumerator *languages =
+      [[[YCodeLanguageRegistry sharedRegistry] languages] objectEnumerator];
+  YCodeLanguage *language;
+  while ((language = [languages nextObject]))
+    {
+      NSEnumerator *commands = [[language commands] objectEnumerator];
+      NSDictionary *command;
+      while ((command = [commands nextObject]))
+        {
+          NSMenuItem *item = YCodeMenuItem (
+              [NSString stringWithFormat: @"%@: %@", [language identifier],
+                                         [command objectForKey: @"Title"]],
+              @selector (performLanguageCommand:),
+              [command objectForKey: @"KeyEquivalent"] ?: @"", nil);
+          [item setRepresentedObject: [NSDictionary
+                                         dictionaryWithObjectsAndKeys:
+                                             language, @"Language", command,
+                                             @"Command", nil]];
+          [languageMenu addItem: item];
+        }
+    }
+  NSMenuItem *languageItem
+      = YCodeMenuItem (@"Language Commands", NULL, @"", nil);
+  [languageItem setSubmenu: languageMenu];
+  [editMenu addItem: languageItem];
+  [languageMenu release];
   [editMenu addItem: YCodeMenuItem (@"Complete Word", @selector (completeWord:),
                                    @"", self)];
   [editMenu addItem: YCodeMenuItem (@"Go to Definition",
@@ -410,6 +453,9 @@ YCodeFileURLFromPath (NSString *path)
       addItem: YCodeMenuItem (@"Run", @selector (runProject:), @"r", self)];
   [productMenu
       addItem: YCodeMenuItem (@"Stop", @selector (stopProject:), @".", self)];
+  [productMenu addItem: YCodeMenuItem (@"Project Settings…",
+                                      @selector (showProjectBuildSettings:),
+                                      @"", self)];
   [productMenu addItem: YCodeMenuItem (@"Code Intelligence Settings…",
                                       @selector (showProjectCompilerSettings:),
                                       @"", self)];
@@ -501,6 +547,34 @@ YCodeFileURLFromPath (NSString *path)
     if (![project canCloseDocument])
       return NSTerminateCancel;
 
+  NSMutableArray *activeProjects = [NSMutableArray array];
+  NSMutableArray *names = [NSMutableArray array];
+  documents = [[[NSDocumentController sharedDocumentController] documents]
+      objectEnumerator];
+  while ((project = [documents nextObject]) != nil)
+    if ([[project buildSystem] isBusy])
+      {
+        [activeProjects addObject: project];
+        [names addObject: [project displayName]];
+      }
+  if ([activeProjects count])
+    {
+      NSAlert *alert = AUTORELEASE ([NSAlert new]);
+      [alert setMessageText: @"Terminate running processes and quit?"];
+      [alert
+          setInformativeText:
+              [NSString
+                  stringWithFormat:
+                      @"These projects still have an active program, debugger, build or test:\n\n%@\n\nTerminate them before quitting, or cancel to keep working.",
+                      [names componentsJoinedByString: @"\n"]]];
+      [alert addButtonWithTitle: @"Cancel"];
+      [alert addButtonWithTitle: @"Terminate and Quit"];
+      if ([alert runModal] != NSAlertSecondButtonReturn)
+        return NSTerminateCancel;
+      documents = [activeProjects objectEnumerator];
+      while ((project = [documents nextObject]) != nil)
+        [[project buildSystem] stop];
+    }
   return NSTerminateNow;
 }
 
@@ -539,23 +613,22 @@ YCodeFileURLFromPath (NSString *path)
             : index == 1
                 ? [NSArray arrayWithObjects: @"Xcode", @"ProjectCenter",
                                             @"GNUmakefile", nil]
-                : [NSArray arrayWithObjects: @"AppKit", @"UIKit", nil];
+                : [NSArray arrayWithObjects: @"AppKit", @"UIKit", @"GSWeb",
+                                            @"GSWebWO", nil];
       NSEnumerator *enumerator = [values objectEnumerator];
       NSString *value;
       while ((value = [enumerator nextObject]) != nil)
         {
-          NSString *title = [value isEqual: @"Library"] ? @"Dynamic Library"
-                            : [value isEqual: @"StaticLibrary"]
-                                ? @"Static Library"
-                                : value;
+          NSString *title =
+              [value isEqual: @"GSWebWO"] ? @"GSWeb (WebObjects compatibility)"
+              : [value isEqual: @"Library"]       ? @"Dynamic Library"
+              : [value isEqual: @"StaticLibrary"] ? @"Static Library"
+                                                 : value;
           [popup addItemWithTitle: title];
           [[popup lastItem] setRepresentedObject: value];
         }
-      if (index == 0 || index == 1)
-        {
-          [popup setTarget: self];
-          [popup setAction: @selector (newProjectTypeChanged:)];
-        }
+      [popup setTarget: self];
+      [popup setAction: @selector (newProjectTypeChanged:)];
       if (index == 2)
         {
           [popup setAutoenablesItems: NO];
@@ -563,7 +636,7 @@ YCodeFileURLFromPath (NSString *path)
               setEnabled: [YCodeProject supportsUIKitApplications]];
           [popup
               setToolTip:
-                  @"UIKit uses GNUstep development libraries or the active Xcode iOS Simulator SDK. Apple UIKit requires Xcode format."];
+                  @"UIKit uses GNUstep development libraries or the active Xcode iOS Simulator SDK. Apple UIKit requires Xcode format. GSWeb uses GNUmakefile format and requires installed GSWeb development libraries."];
         }
       [view addSubview: popup];
     }
@@ -578,12 +651,21 @@ YCodeFileURLFromPath (NSString *path)
   NSPopUpButton *format = (NSPopUpButton *)[view viewWithTag: 101];
   BOOL application =
       [[[type selectedItem] representedObject] isEqual: @"Application"];
+  NSString *frameworkName = [[framework selectedItem] representedObject];
+  BOOL gsWeb = application
+               && ([frameworkName isEqual: @"GSWeb"] ||
+                   [frameworkName isEqual: @"GSWebWO"]);
+  if (gsWeb)
+    [format selectItemWithTitle: @"GNUmakefile"];
+  [format setEnabled: !gsWeb];
   BOOL uiKit =
       [YCodeProject supportsUIKitApplicationsInFormat: [[format selectedItem]
                                                           representedObject]];
   [framework setEnabled: application];
   [[framework itemAtIndex: 1] setEnabled: uiKit];
-  if (!application || !uiKit)
+  if (!application
+      || (!gsWeb && !uiKit &&
+          [[[framework selectedItem] representedObject] isEqual: @"UIKit"]))
     [framework selectItemAtIndex: 0];
 }
 
@@ -1173,6 +1255,11 @@ YCodeFileURLFromPath (NSString *path)
   [[self currentProjectWindowController] replaceInProject: sender];
 }
 
+- (IBAction) showProjectBuildSettings: (id)sender
+{
+  [[self currentProject] showBuildSettings];
+}
+
 - (IBAction) showSourceControl: (id)sender
 {
   [[self currentProjectWindowController] showSourceControl: sender];
@@ -1226,6 +1313,9 @@ YCodeFileURLFromPath (NSString *path)
     return [[[self currentProject] projectPath] length] > 0;
   if (action == @selector (createProjectSettings:))
     return [[self currentProject] canCreateSettingsFile];
+  if (action == @selector (showProjectBuildSettings:))
+    return [[[[self currentProject] projectPath] pathExtension]
+        isEqual: @"xcodeproj"];
   if (action == @selector (showProjectCompilerSettings:))
     return [[self currentProject] projectPath] != nil;
   if (action == @selector (showCodeIntelligenceStatus:))
@@ -1708,6 +1798,12 @@ YCodeFileURLFromPath (NSString *path)
   [_connectionPreferencesView addSubview: _connectionWidthChoice];
 }
 
+- (void) changeSystemBrowser: (id)sender
+{
+  [YCodePreferences
+      setUseSystemBrowser: [_systemBrowserCheckbox state] == NSOnState];
+}
+
 - (void) selectPreferenceGroup: (id)sender
 {
   if ([_fontChoices containsObject: [_preferencesPanel firstResponder]] ||
@@ -1726,6 +1822,7 @@ YCodeFileURLFromPath (NSString *path)
       setHidden: [_preferencesGroup indexOfSelectedItem] != 5];
   [_issuePreferencesView
       setHidden: [_preferencesGroup indexOfSelectedItem] != 6];
+  [_runPreferencesView setHidden: [_preferencesGroup indexOfSelectedItem] != 7];
   if ([_editorPreferencesView isHidden])
     [_columnGuideColorWell deactivate];
   if ([_issuePreferencesView isHidden])
@@ -1950,15 +2047,28 @@ YCodeFileURLFromPath (NSString *path)
           initWithFrame: NSMakeRect (20, 498, 350, 28)
               pullsDown: NO]);
       [_preferencesGroup
-          addItemsWithTitles: [NSArray arrayWithObjects: @"Editor Colors",
-                                                       @"Editor", @"Fonts",
-                                                       @"Indentation",
-                                                       @"Terminal",
-                                                       @"Connection Line",
-                                                       @"Issues", nil]];
+          addItemsWithTitles: [NSArray
+                                 arrayWithObjects: @"Editor Colors", @"Editor",
+                                                  @"Fonts", @"Indentation",
+                                                  @"Terminal",
+                                                  @"Connection Line",
+                                                  @"Issues", @"Run", nil]];
       [_preferencesGroup setTarget: self];
       [_preferencesGroup setAction: @selector (selectPreferenceGroup:)];
       [content addSubview: _preferencesGroup];
+      _runPreferencesView = AUTORELEASE (
+          [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 490)]);
+      [content addSubview: _runPreferencesView];
+      _systemBrowserCheckbox = AUTORELEASE (
+          [[NSButton alloc] initWithFrame: NSMakeRect (20, 441, 350, 28)]);
+      [_systemBrowserCheckbox setButtonType: NSSwitchButton];
+      [_systemBrowserCheckbox setTitle: @"Use OS default browser for GSWeb"];
+      [_systemBrowserCheckbox setTarget: self];
+      [_systemBrowserCheckbox setAction: @selector (changeSystemBrowser:)];
+      [_systemBrowserCheckbox
+          setToolTip:
+              @"Enabled by default. Turn off to prefer a registered GNUstep browser, with the OS default as fallback."];
+      [_runPreferencesView addSubview: _systemBrowserCheckbox];
       _colorPreferencesView = AUTORELEASE (
           [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 390, 450)]);
       [content addSubview: _colorPreferencesView];
@@ -2051,10 +2161,9 @@ YCodeFileURLFromPath (NSString *path)
           initWithFrame: NSMakeRect (170, 152, 185, 28)
               pullsDown: NO]);
       [_languageServerMode
-          addItemsWithTitles: [NSArray arrayWithObjects: @"Automatic (clangd)",
-                                                       @"Disabled",
-                                                       @"Custom executable",
-                                                       nil]];
+          addItemsWithTitles: [NSArray
+                                 arrayWithObjects: @"Automatic", @"Disabled",
+                                                  @"Custom executable", nil]];
       [_languageServerMode setTarget: self];
       [_languageServerMode
           setAction: @selector (changeLanguageServerPreferences:)];
@@ -2073,7 +2182,8 @@ YCodeFileURLFromPath (NSString *path)
       [_languageServerPath
           setAction: @selector (changeLanguageServerPreferences:)];
       [_languageServerPath
-          setToolTip: @"Absolute path to clangd. Press Return to apply."];
+          setToolTip:
+              @"Overrides clangd only. Other servers use their language bundle settings. Press Return to apply."];
       [_editorPreferencesView addSubview: _languageServerPath];
       _languageServerStatus = AUTORELEASE (
           [[NSTextField alloc] initWithFrame: NSMakeRect (20, 53, 335, 54)]);
@@ -2150,6 +2260,8 @@ YCodeFileURLFromPath (NSString *path)
   [self refreshFontPreferences];
   [self refreshTerminalPreferences];
   [self refreshIssueColors];
+  [_systemBrowserCheckbox
+      setState: [YCodePreferences useSystemBrowser] ? NSOnState : NSOffState];
   [_fileWatchingCheckbox setState: [YCodePreferences fileWatchingEnabled]
                                       ? NSOnState
                                       : NSOffState];

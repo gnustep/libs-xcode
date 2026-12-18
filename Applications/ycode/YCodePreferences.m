@@ -37,6 +37,21 @@ NSString *YCodeLanguageServerPreferencesDidChangeNotification
     = @"YCodeLanguageServerPreferencesDidChange";
 
 @implementation YCodePreferences
++ (BOOL) useSystemBrowser
+{
+  id value = [[NSUserDefaults standardUserDefaults]
+      objectForKey: @"YCodeUseSystemBrowser"];
+  return [value respondsToSelector: @selector (boolValue)] ? [value boolValue]
+                                                          : YES;
+}
+
++ (void) setUseSystemBrowser: (BOOL)enabled
+{
+  [[NSUserDefaults standardUserDefaults] setBool: enabled
+                                          forKey: @"YCodeUseSystemBrowser"];
+  [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
 + (BOOL) buildtoolSourceEnabled
 {
   return [[NSUserDefaults standardUserDefaults]

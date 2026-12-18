@@ -1,15 +1,20 @@
 # Debugger bundles
 
+External developers can use the [installed plugin SDK](SDK/README.md) for public
+headers, build support, examples, and API documentation. No source checkout is
+needed to build against an installed SDK.
+
+
 Ycode's debugger backends are executable Foundation bundles. The application
 owns process transport, toolbar controls, transcripts, source navigation, and
 the variables outline. Backends translate generic actions into debugger commands
 and interpret incoming bytes into session state, source locations, breakpoints,
 and variables.
 
-The included **GDB** bundle contains the existing GDB/MI2 implementation. It
-preserves the existing breakpoint defaults and the `DebuggerPath` setting. GDB
-must still be installed; the bundle is an adapter, not a copy of the GDB program.
-Other debuggers need their own backend implementation.
+Ycode includes **GDB** (GDB/MI2) and **LLDB** (Debug Adapter Protocol).
+Install `gdb` or `lldb-dap` on the debugger process's PATH. The user defaults
+`DebuggerPath` and `LLDBDAPPath` override the respective executable paths.
+Both bundles share saved source breakpoints, conditions, and watches.
 
 ## Discovery and selection
 
@@ -22,13 +27,14 @@ Later valid bundles with the same identifier override earlier registrations.
 Use unique Objective-C class names even when overriding an identifier; loaded
 classes cannot safely be replaced or unloaded.
 
-GDB (`gdb`) is the default. Set the `YCodeDebuggerBackend` user default to select
-another installed backend. A project's settings dictionary can override this
-with `DebuggerBackend`, for example in a directory project's `.ycode.plist`:
+Projects use GDB (`gdb`) when `.ycode.plist` is absent or `DebuggerBackend`
+is missing or blank. This takes precedence over the registry's
+`YCodeDebuggerBackend` user default. To opt into LLDB, put the following
+entry in the project directory's `.ycode.plist` dictionary.
 
 ```xml
 <key>DebuggerBackend</key>
-<string>gdb</string>
+<string>lldb</string>
 ```
 
 Selection happens when a project's debugger session is first created. Reopen
@@ -56,6 +62,9 @@ The protocol separates these responsibilities:
 - **Launch:** return a command and an array of arguments for the target
   executable. Ycode starts it in the project directory using the configured
   environment. Argument boundaries are preserved; no shell command is built.
+- **Startup:** Implement `debuggerDidLaunch` to send an initial request once
+  the pipes are open. LLDB sends `initialize` here and waits for Go to send
+  `launch`. GDB waits for its prompt and needs no startup callback.
 - **Transport:** `receiveData:` receives arbitrary stdout byte chunks. Buffer
   incomplete messages in the backend. Send complete UTF-8 commands through
   `debuggerBackend:sendCommand:`; include required framing and terminators.
@@ -81,8 +90,7 @@ The protocol separates these responsibilities:
   user breakpoints. Delegates are non-owning references. Use manual reference
   counting, and deliver callbacks on the main thread.
 
-The included implementation is in [DebuggerBundles/GDB](DebuggerBundles/GDB).
-It has no dependency on the application's Objective-C classes or AppKit.
+The GDB and LLDB implementations live under `DebuggerBundles/`. Both use Foundation alone.
 The stable application facade is [YCodeDebugger.h](YCodeDebugger.h).
 
 ## Optional inspection API
@@ -116,10 +124,10 @@ Inspection resumes after the next stop, frame selection, or rejected command.
 
 ## Building and checking
 
-`make -C Applications/ycode` builds the bundle and embeds it in the app.
+`make -C Applications/ycode` builds both bundles and embeds them in the app.
 `make -C Applications/ycode/Tests all` does the same for test resources. The
-native Xcode project has a build phase that compiles a Foundation-only native
-bundle using `DebuggerBundles/build-macos.sh` and signs it when signing is
+native Xcode project has a build phase that compiles native
+bundles using `DebuggerBundles/build-macos.sh` and signs them when signing is
 configured.
 
 From the Ycode Tests directory, run `ycode_tests --check-debugger-bundles` in a

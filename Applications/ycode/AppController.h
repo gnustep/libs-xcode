@@ -17,6 +17,10 @@
 @class YCodeProject;
 @class YCodeCompilerSettings;
 
+/**
+ * Application delegate coordinating project creation, application menus,
+ * preferences, and help windows.
+ */
 @interface AppController : NSObject
 {
   YCodeWindowController *windowController;
@@ -44,6 +48,8 @@
   NSView *_terminalPreferencesView;
   NSView *_connectionPreferencesView;
   NSView *_issuePreferencesView;
+  NSView *_runPreferencesView;
+  NSButton *_systemBrowserCheckbox;
   NSMutableArray *_issueColorWells;
   NSColorWell *_connectionColorWell;
   NSPopUpButton *_connectionWidthChoice;
@@ -66,7 +72,16 @@
  * Initializes the class.
  */
 + (void) initialize;
+
+/**
+ * Returns a diagnostic summary of the executable, toolchain, and GNUstep
+ * environment.
+ */
 + (NSString *) developmentEnvironmentSummary;
+
+/**
+ * Shows the development environment diagnostic window.
+ */
 - (void) showDevelopmentEnvironment: (id)sender;
 
 /**
@@ -93,6 +108,10 @@
  * Called when the application finishes launching.
  */
 - (void) applicationDidFinishLaunching: (NSNotification *)aNotif;
+
+/**
+ * Returns NO so application startup does not create an empty project.
+ */
 - (BOOL) applicationShouldOpenUntitledFile: (NSApplication *)application;
 
 /**
@@ -104,6 +123,11 @@
  * Creates a new project in the specified directory, using its name.
  */
 - (void) createNewProjectAtURL: (NSURL *)projectURL;
+
+/**
+ * Creates a project at <var>projectURL</var> using the selected project
+ * format, target type, and application framework.
+ */
 - (void) createNewProjectAtURL: (NSURL *)projectURL
                        format: (NSString *)format
                   productType: (NSString *)productType
@@ -111,6 +135,7 @@
 
 /** Prints the active text editor, including unsaved changes. */
 - (IBAction) printDocument: (id)sender;
+
 /** Configures paper size, orientation, and margins for subsequent printing. */
 - (IBAction) runPageLayout: (id)sender;
 
@@ -118,13 +143,45 @@
  * Saves the active source file, or the project when no source file is open.
  */
 - (IBAction) saveDocument: (id)sender;
+
+/**
+ * Shows the Save Project panel and saves the active project structure to the
+ * selected path.
+ */
 - (IBAction) saveDocumentAs: (id)sender;
+
+/**
+ * Uses the Save Project panel to save the active project structure to a
+ * selected path, following the same workflow as -saveDocumentAs:.
+ */
 - (IBAction) saveDocumentTo: (id)sender;
+
+/**
+ * Saves the active project structure through the project-save workflow. This
+ * entry point does not iterate over source-editor documents.
+ */
 - (IBAction) saveAllDocuments: (id)sender;
+
 /** Saves project structure while keeping source-file Save independent. */
 - (IBAction) saveProject: (id)sender;
+
+/**
+ * Creates a settings file for the active directory project.
+ */
 - (IBAction) createProjectSettings: (id)sender;
+
+/** Opens the active Xcode project build-settings editor. */
+- (IBAction) showProjectBuildSettings: (id)sender;
+
+/**
+ * Creates and opens a buildtool configuration for the active project.
+ */
 - (IBAction) createBuildtoolConfiguration: (id)sender;
+
+/**
+ * Prompts for a destination and exports the active project in ProjectCenter
+ * format.
+ */
 - (IBAction) exportProjectCenter: (id)sender;
 
 /**
@@ -160,23 +217,75 @@
  * Standard document menu entry points.
  */
 - (IBAction) newDocument: (id)sender;
+
+/**
+ * Shows the project-opening panel.
+ */
 - (IBAction) openDocument: (id)sender;
 
 /**
  * Project and view menu entry points.
  */
 - (IBAction) buildProject: (id)sender;
+
+/**
+ * Shows the project-wide replacement preview panel.
+ */
 - (IBAction) replaceInProject: (id)sender;
+
+/**
+ * Opens the Git panel for the active project.
+ */
 - (IBAction) showSourceControl: (id)sender;
+
+/**
+ * Toggles the active project's terminal pane while preserving its session.
+ */
 - (IBAction) openTerminal: (id)sender;
+
+/**
+ * Starts cleaning the active project's build products.
+ */
 - (IBAction) cleanProject: (id)sender;
+
+/**
+ * Builds and runs the active project's selected target.
+ */
 - (IBAction) runProject: (id)sender;
+
+/**
+ * Builds the selected target and starts a debugger session.
+ */
 - (IBAction) debugProject: (id)sender;
+
+/**
+ * Dispatches the debugger action identified by the sender's tag.
+ */
 - (IBAction) debugAction: (id)sender;
+
+/**
+ * Toggles a breakpoint at the current source location.
+ */
 - (IBAction) toggleBreakpoint: (id)sender;
+
+/**
+ * Stops the active build, test, run, or debugger operation.
+ */
 - (IBAction) stopProject: (id)sender;
+
+/**
+ * Toggles visibility of the project navigator.
+ */
 - (IBAction) toggleNavigator: (id)sender;
+
+/**
+ * Toggles visibility of the inspector pane.
+ */
 - (IBAction) toggleInspector: (id)sender;
+
+/**
+ * Toggles visibility of the output pane.
+ */
 - (IBAction) toggleBottomPanel: (id)sender;
 
 @end

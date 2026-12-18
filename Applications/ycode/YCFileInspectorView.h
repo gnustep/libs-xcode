@@ -24,6 +24,10 @@
 
 #import "YCInspectorView.h"
 
+/**
+ * Inspector showing the selected document's path, type, encoding, and file
+ * details.
+ */
 @interface YCFileInspectorView : YCInspectorView
 {
   NSTextView *_details;

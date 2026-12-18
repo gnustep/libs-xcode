@@ -40,6 +40,10 @@
 @class YCodeGitController;
 @class YCodeProjectReplace;
 
+/**
+ * Coordinates one project window, its editor and navigator, build output,
+ * debugger, terminal, and source-control panels.
+ */
 @interface YCodeWindowController
     : NSWindowController <YCodeBuildSystemDelegate>
 {
@@ -122,65 +126,194 @@
   BOOL _bottomPanelVisible;
 }
 
+/* Project management */
 /**
- * Project management
+ * Returns the project associated with this controller.
  */
 - (YCodeProject *) project;
+
+/**
+ * Sets the project associated with this controller.
+ */
 - (void) setProject: (YCodeProject *)project;
+
+/**
+ * Loads a project from the supplied project path.
+ */
 - (void) openProject: (NSString *)projectPath;
+
 /** Toggle terminal visibility while preserving the shell session. */
 - (IBAction) openTerminal: (id)sender;
+
+/**
+ * Returns whether the terminal tab is currently visible.
+ */
 - (BOOL) isTerminalVisible;
+
+/**
+ * Closes the current project and its associated editor state.
+ */
 - (void) closeProject;
 
+/* Interface layout */
 /**
- * Interface layout
+ * Constructs and connects the project window's main interface.
  */
 - (void) setupInterface;
+
+/**
+ * Creates the project and debugger toolbar controls.
+ */
 - (void) setupToolbar;
+
+/**
+ * Creates the project navigator and its result tabs.
+ */
 - (void) setupNavigatorArea;
+
+/**
+ * Creates the editor area and its tab view.
+ */
 - (void) setupEditorArea;
+
+/**
+ * Creates the inspector tabs and registers built-in inspectors.
+ */
 - (void) setupInspectorArea;
+
+/**
+ * Creates the console, issues, debugger, and terminal panes.
+ */
 - (void) setupBottomPanel;
 
+/* Panel visibility */
 /**
- * Panel visibility
+ * Returns whether the navigator pane is visible.
  */
 - (BOOL) isNavigatorVisible;
+
+/**
+ * Sets whether the navigator pane is visible.
+ */
 - (void) setNavigatorVisible: (BOOL)visible;
+
+/**
+ * Returns whether the inspector pane is visible.
+ */
 - (BOOL) isInspectorVisible;
+
+/**
+ * Sets whether the inspector pane is visible.
+ */
 - (void) setInspectorVisible: (BOOL)visible;
+
+/**
+ * Returns whether the output pane is visible.
+ */
 - (BOOL) isBottomPanelVisible;
+
+/**
+ * Sets whether the output pane is visible.
+ */
 - (void) setBottomPanelVisible: (BOOL)visible;
 
+/* Actions */
 /**
- * Actions
+ * Toggles visibility of the project navigator.
  */
 - (IBAction) toggleNavigator: (id)sender;
-- (IBAction) toggleInspector: (id)sender;
-- (IBAction) toggleBottomPanel: (id)sender;
-/** Register an inspector once per identifier; subsequent calls are ignored. */
-- (void) registerInspectorView: (YCInspectorView *)inspector;
-- (IBAction) runProject: (id)sender;
-- (BOOL) validateDebuggerAction: (SEL)action tag: (NSInteger)tag;
-- (IBAction) debugProject: (id)sender;
-- (IBAction) debugAction: (id)sender;
-- (IBAction) toggleBreakpoint: (id)sender;
-- (IBAction) debugConsoleCommand: (id)sender;
-- (IBAction) searchProject: (id)sender;
-/** All searchable project files, including referenced external files. */
-- (NSArray *) projectSearchPaths;
-- (IBAction) replaceInProject: (id)sender;
-- (IBAction) showSourceControl: (id)sender;
-- (IBAction) testProject: (id)sender;
-- (IBAction) buildProject: (id)sender;
-- (IBAction) cleanProject: (id)sender;
-- (IBAction) stopProject: (id)sender;
 
 /**
- * Controllers
+ * Toggles visibility of the inspector pane.
+ */
+- (IBAction) toggleInspector: (id)sender;
+
+/**
+ * Toggles visibility of the output pane.
+ */
+- (IBAction) toggleBottomPanel: (id)sender;
+
+/** Register an inspector once per identifier; subsequent calls are ignored. */
+- (void) registerInspectorView: (YCInspectorView *)inspector;
+
+/**
+ * Builds and runs the active project's selected target.
+ */
+- (IBAction) runProject: (id)sender;
+
+/**
+ * Returns whether the debugger command identified by selector and tag is
+ * currently available.
+ */
+- (BOOL) validateDebuggerAction: (SEL)action tag: (NSInteger)tag;
+
+/**
+ * Builds the selected target and starts a debugger session.
+ */
+- (IBAction) debugProject: (id)sender;
+
+/**
+ * Dispatches the debugger action identified by the sender's tag.
+ */
+- (IBAction) debugAction: (id)sender;
+
+/**
+ * Toggles a breakpoint at the current source location.
+ */
+- (IBAction) toggleBreakpoint: (id)sender;
+
+/**
+ * Sends the entered debugger command to the active debugger session.
+ */
+- (IBAction) debugConsoleCommand: (id)sender;
+
+/**
+ * Searches the project's files and displays navigable matches.
+ */
+- (IBAction) searchProject: (id)sender;
+
+/** All searchable project files, including referenced external files. */
+- (NSArray *) projectSearchPaths;
+
+/**
+ * Shows the project-wide replacement preview panel.
+ */
+- (IBAction) replaceInProject: (id)sender;
+
+/**
+ * Opens the Git panel for the active project.
+ */
+- (IBAction) showSourceControl: (id)sender;
+
+/**
+ * Builds and runs tests for the selected project target.
+ */
+- (IBAction) testProject: (id)sender;
+
+/**
+ * Starts a build for the active project.
+ */
+- (IBAction) buildProject: (id)sender;
+
+/**
+ * Starts cleaning the active project's build products.
+ */
+- (IBAction) cleanProject: (id)sender;
+
+/**
+ * Stops the active build, test, run, or debugger operation.
+ */
+- (IBAction) stopProject: (id)sender;
+
+/* Controllers */
+/**
+ * Returns the controller managing the project navigator.
  */
 - (YCodeProjectNavigatorController *) navigatorController;
+
+/**
+ * Returns the controller managing this document's editor tabs.
+ */
 - (YCodeEditorController *) editorController;
 
 @end

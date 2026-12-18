@@ -26,6 +26,7 @@
 #define _YCODEVARIABLESVIEW_H_
 #import <AppKit/AppKit.h>
 @class YCodeDebugger;
+
 /** Vertical variables/transcript split for the debugger tab. */
 @interface YCodeVariablesView : NSSplitView
 {
@@ -44,9 +45,26 @@
   CGFloat _fraction;
 }
 
+/**
+ * Initializes a debugger split view around the existing transcript scroll
+ * view.
+ */
 - (id) initWithFrame: (NSRect)frame transcript: (NSScrollView *)transcript;
+
+/**
+ * Associates the inspection view with the debugger session and refreshes its
+ * contents.
+ */
 - (void) setDebugger: (YCodeDebugger *)debugger;
+
+/**
+ * Returns whether the inspection portion of the debugger pane is visible.
+ */
 - (BOOL) variablesVisible;
+
+/**
+ * Toggles the debugger inspection pane and updates its layout.
+ */
 - (IBAction) toggleVariables: (id)sender;
 @end
 #endif

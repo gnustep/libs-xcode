@@ -49,7 +49,7 @@ ADDITIONAL_INCLUDE_DIRS += -I../..
 #
 # Resource files
 #
-Ycode_RESOURCE_FILES = CompilerCapture/obj/ycode-compiler-capture \
+Ycode_RESOURCE_FILES = GitProcess/obj/ycode-git-process$(EXEEXT) CompilerCapture/obj/ycode-compiler-capture \
 COPYING \
 TestHost/YCodeTestHost.bundle \
 Resources/Ycode.tiff \
@@ -73,12 +73,15 @@ Resources/ProjectCenterIcons/FileJava.tiff
 # Header files
 #
 Ycode_HEADER_FILES = \
+YcodePlugin.h \
 YCodeGitController.h \
+YCodeANSITranscript.h \
 YCodeProjectReplace.h \
 YCodeTerminalView.h \
 YCodeTerminalTypes.h \
 YCodeTerminalParser.h \
 YCodeCompilerSettings.h \
+YCodeProjectSettings.h \
 YCodeCodeBrowser.h \
 YCodeLanguageServer.h \
 YCodeLanguage.h \
@@ -114,10 +117,12 @@ YCodeControlIcons.h
 #
 Ycode_OBJC_FILES = \
 YCodeGitController.m \
+YCodeANSITranscript.m \
 YCodeProjectReplace.m \
 YCodeTerminalView.m \
 YCodeTerminalParser.m \
 YCodeCompilerSettings.m \
+YCodeProjectSettings.m \
 YCodeCodeBrowser.m \
 YCodeLanguageServer.m \
 YCodeLanguage.m \

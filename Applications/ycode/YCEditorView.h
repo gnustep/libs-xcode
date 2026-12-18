@@ -33,6 +33,10 @@
 @class YCEditorLineNumberView;
 @class YCodeDebugger;
 
+/**
+ * Legacy source-editor container providing text operations, settings, and a
+ * line-number ruler. Folding entry points are placeholders.
+ */
 @interface YCEditorView : NSView <NSTextViewDelegate>
 {
   NSScrollView *_scrollView;
@@ -64,104 +68,289 @@
   BOOL _useRegex;
 }
 
+/* Document association */
 /**
- * Document association
+ * Returns the editor document associated with this view.
  */
 - (YCodeEditorDocument *) document;
+
+/**
+ * Sets the editor document associated with this view.
+ */
 - (void) setDocument: (YCodeEditorDocument *)document;
 
+/* Text view access */
 /**
- * Text view access
+ * Returns the underlying text view, or nil for an editor without text.
  */
 - (NSTextView *) textView;
+
+/**
+ * Returns the scroll view containing the editor content.
+ */
 - (NSScrollView *) scrollView;
 
+/* Content management */
 /**
- * Content management
+ * Returns the current editor text.
  */
 - (NSString *) text;
+
+/**
+ * Sets the current editor text.
+ */
 - (void) setText: (NSString *)text;
+
+/**
+ * Returns whether the editor has a nonempty selection.
+ */
 - (BOOL) hasSelection;
+
+/**
+ * Returns the text in the selected character range.
+ */
 - (NSString *) selectedText;
+
+/**
+ * Returns the selected UTF-16 character range.
+ */
 - (NSRange) selectedRange;
+
+/**
+ * Sets the selected UTF-16 character range.
+ */
 - (void) setSelectedRange: (NSRange)range;
 
+/* Editor settings */
 /**
- * Editor settings
+ * Returns the font used to display editor text.
  */
 - (NSFont *) font;
+
+/**
+ * Sets the font used to display editor text.
+ */
 - (void) setFont: (NSFont *)font;
+
+/**
+ * Returns the foreground color used for plain editor text.
+ */
 - (NSColor *) textColor;
+
+/**
+ * Sets the foreground color used for plain editor text.
+ */
 - (void) setTextColor: (NSColor *)color;
+
+/**
+ * Returns the background color of the editor.
+ */
 - (NSColor *) backgroundColor;
+
+/**
+ * Sets the background color of the editor.
+ */
 - (void) setBackgroundColor: (NSColor *)color;
+
+/**
+ * Returns whether line-number rulers are enabled.
+ */
 - (BOOL) showLineNumbers;
+
+/**
+ * Sets whether line-number rulers are enabled.
+ */
 - (void) setShowLineNumbers: (BOOL)show;
+
+/**
+ * Returns whether the current source line is highlighted.
+ */
 - (BOOL) highlightCurrentLine;
+
+/**
+ * Sets whether the current source line is highlighted.
+ */
 - (void) setHighlightCurrentLine: (BOOL)highlight;
+
+/**
+ * Returns the tab width in character columns.
+ */
 - (NSInteger) tabWidth;
+
+/**
+ * Sets the tab width in character columns.
+ */
 - (void) setTabWidth: (NSInteger)width;
+
+/**
+ * Returns whether tab insertion uses spaces.
+ */
 - (BOOL) useSpacesForTabs;
+
+/**
+ * Sets whether tab insertion uses spaces.
+ */
 - (void) setUseSpacesForTabs: (BOOL)useSpaces;
 
+/* Syntax highlighting */
 /**
- * Syntax highlighting
+ * Returns whether syntax coloring is enabled.
  */
 - (BOOL) syntaxHighlighting;
+
+/**
+ * Sets whether syntax coloring is enabled.
+ */
 - (void) setSyntaxHighlighting: (BOOL)highlighting;
+
+/**
+ * Returns the syntax highlighter associated with the editor, or nil for non-text
+ * editors.
+ */
 - (YCodeSyntaxHighlighter *) syntaxHighlighter;
+
+/**
+ * Applies the configured syntax colors to the current text.
+ */
 - (void) applySyntaxHighlighting;
 
+/* Text operations */
 /**
- * Text operations
+ * Inserts text at the current selection.
  */
 - (void) insertText: (NSString *)text;
+
+/**
+ * Inserts <var>text</var> at the specified UTF-16 character offset.
+ */
 - (void) insertText: (NSString *)text atLocation: (NSUInteger)location;
+
+/**
+ * Deletes the selected character range.
+ */
 - (void) deleteSelectedText;
+
+/**
+ * Selects all editor text.
+ */
 - (void) selectAll;
+
+/**
+ * Copies the selected editor text to the pasteboard.
+ */
 - (void) copy;
+
+/**
+ * Copies the selected editor text to the pasteboard and removes it.
+ */
 - (void) cut;
+
+/**
+ * Inserts text from the pasteboard at the current selection.
+ */
 - (void) paste;
 
+/* Line operations */
 /**
- * Line operations
+ * Returns the one-based line containing the insertion point.
  */
 - (NSUInteger) currentLineNumber;
-- (NSUInteger) totalLineCount;
-- (NSRange) rangeOfLine: (NSUInteger)lineNumber;
-- (void) goToLine: (NSUInteger)lineNumber;
-- (void) selectLine: (NSUInteger)lineNumber;
 
 /**
- * Find and replace
+ * Returns the number of source lines in the editor.
+ */
+- (NSUInteger) totalLineCount;
+
+/**
+ * Returns the UTF-16 range of the specified one-based source line.
+ */
+- (NSRange) rangeOfLine: (NSUInteger)lineNumber;
+
+/**
+ * Moves the insertion point to the specified one-based source line and
+ * reveals it.
+ */
+- (void) goToLine: (NSUInteger)lineNumber;
+
+/**
+ * Selects and reveals the specified one-based source line.
+ */
+- (void) selectLine: (NSUInteger)lineNumber;
+
+/* Find and replace */
+/**
+ * Finds and selects text using the supplied string-comparison options.
  */
 - (void) findText: (NSString *)searchText
          options: (NSStringCompareOptions)options;
+
+/**
+ * Replaces occurrences of the search text using the supplied comparison
+ * options.
+ */
 - (void) replaceText: (NSString *)searchText
            withText: (NSString *)replaceText
             options: (NSStringCompareOptions)options;
+
+/**
+ * Selects the next match for the stored search text.
+ */
 - (void) findNext;
+
+/**
+ * Selects the previous match for the stored search text.
+ */
 - (void) findPrevious;
 
+/* Indentation */
 /**
- * Indentation
+ * Increases indentation of the selected lines.
  */
 - (void) indentSelectedLines;
-- (void) unindentSelectedLines;
-- (void) commentSelectedLines;
-- (void) uncommentSelectedLines;
 
 /**
- * Folding (basic support)
+ * Decreases indentation of the selected lines.
+ */
+- (void) unindentSelectedLines;
+
+/**
+ * Reserved for language-aware line commenting; this legacy view currently
+ * performs no action. The active source editor implements commenting in
+ * YCodeTextView.
+ */
+- (void) commentSelectedLines;
+
+/**
+ * Reserved for language-aware removal of comments; this legacy view currently
+ * performs no action.
+ */
+- (void) uncommentSelectedLines;
+
+/* Folding (basic support) */
+/**
+ * Returns NO; folding detection is not implemented by this legacy editor
+ * view.
  */
 - (BOOL) canFoldAtLine: (NSUInteger)lineNumber;
+
+/**
+ * Reserved for folding support; the current implementation does not change
+ * the text view.
+ */
 - (void) foldAtLine: (NSUInteger)lineNumber;
+
+/**
+ * Reserved for unfolding support; the current implementation does not change
+ * the text view.
+ */
 - (void) unfoldAtLine: (NSUInteger)lineNumber;
 
 @end
 
+/* Line number view */
 /**
- * Line number view
+ * Source ruler that combines line numbers with breakpoint and
+ * execution-location indicators.
  */
 @interface YCEditorRulerView : NSRulerView
 {
@@ -174,13 +363,22 @@
 - (void) setDebugger: (YCodeDebugger *)debugger
                file: (NSString *)file
              active: (BOOL)active;
+
+/**
+ * Returns whether the ruler's debugger gutter is active.
+ */
 - (BOOL) debugGutterVisible;
+
 /** Apply ruler preferences without hiding the debugger gutter. */
 - (void) updateRulerVisibility;
+
 /** One-based source line at a point in ruler coordinates, or zero outside text. */
 - (NSUInteger) sourceLineAtPoint: (NSPoint)point;
 @end
 
+/**
+ * Line-number ruler associated with a YCEditorView.
+ */
 @interface YCEditorLineNumberView : NSRulerView
 {
   YCEditorView *_editorView;
@@ -189,8 +387,19 @@
   NSFont *_font;
 }
 
+/**
+ * Initializes a line-number ruler for <var>editorView</var>.
+ */
 - (id) initWithEditorView: (YCEditorView *)editorView;
+
+/**
+ * Returns the view displaying the document's contents.
+ */
 - (YCEditorView *) editorView;
+
+/**
+ * Sets the view displaying the document's contents.
+ */
 - (void) setEditorView: (YCEditorView *)editorView;
 
 @end

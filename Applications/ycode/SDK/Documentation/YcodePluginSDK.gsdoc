@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN" "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodePluginSDK">
+  <head><title>Ycode Plugin SDK</title></head>
+  <body><chapter><heading>Ycode Plugin SDK</heading>
+    <p>This reference covers the installed public plugin interfaces. See the
+    SDK README and language, editor, and debugger guides for build instructions,
+    bundle discovery, callback contracts, and compatibility requirements.</p>
+    <p>Import Ycode/YcodePlugin.h for the complete SDK, or individual headers
+    for Foundation-only language providers and debugger backends. Bundle API
+    versions are independent of the SDK source version. Native bundles must
+    match the host platform and Objective-C runtime; rebuild editor subclasses
+    against the headers shipped with the host.</p>
+    <p>The installed examples demonstrate a native language provider, an editable
+    document, and an inert debugger adapter skeleton. Plugins run inside Ycode
+    and use manual reference counting. The host retains ownership of document
+    tabs, process transport, menus, and close/save prompts.</p>
+  </chapter></body>
+</gsdoc>

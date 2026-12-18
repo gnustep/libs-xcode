@@ -187,6 +187,34 @@ GSXCInheritedSetting (id value, id inherited)
   ASSIGN (name, object);
 }
 
+- (NSDictionary *) buildSettingsInheritingFrom: (NSDictionary *)parent
+{
+  NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  NSEnumerator *en = [buildSettings keyEnumerator];
+  NSString *key = nil;
+
+  if (parent != nil)
+    {
+      [result addEntriesFromDictionary: parent];
+    }
+
+  while ((key = [en nextObject]) != nil)
+    {
+      id value = [buildSettings objectForKey: key];
+
+      if ([key isEqual: @"OTHER_LDFLAGS"] ||
+          [key isEqual: @"HEADER_SEARCH_PATHS"])
+        value = GSXCSettingWords (value);
+      value = GSXCInheritedSetting (value, [parent objectForKey: key]);
+      if (value != nil)
+        {
+          [result setObject: value forKey: key];
+        }
+    }
+
+  return result;
+}
+
 - (void) apply
 {
   xcputs (

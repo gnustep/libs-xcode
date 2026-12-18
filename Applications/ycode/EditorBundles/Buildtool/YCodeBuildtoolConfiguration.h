@@ -28,11 +28,36 @@
 
 /** Setting metadata and validation shared by the form and source editor. */
 @interface YCodeBuildtoolConfiguration : NSObject
+/**
+ * Returns setting metadata dictionaries from the bundle's Settings.plist
+ * resource.
+ */
 + (NSArray *) settings;
+
+/**
+ * Returns the setting metadata for <var>key</var>, or nil if the key is
+ * unknown.
+ */
 + (NSDictionary *) settingForKey: (NSString *)key;
+
+/**
+ * Returns a validation message for <var>value</var> according to
+ * <var>setting</var>, or nil when accepted.
+ */
 + (NSString *) validationErrorForValue: (id)value
                               setting: (NSDictionary *)setting;
+
+/**
+ * Returns a validation message for the configuration dictionary, or nil when
+ * accepted.
+ */
 + (NSString *) validationErrorForDictionary: (NSDictionary *)dictionary;
+
+/**
+ * Decodes and validates property-list data. Returns a mutable dictionary, or
+ * nil and an error message. The optional format pointer receives the detected
+ * format.
+ */
 + (NSMutableDictionary *) dictionaryFromData: (NSData *)data
                                      format: (NSPropertyListFormat *)format
                                       error: (NSString **)error;

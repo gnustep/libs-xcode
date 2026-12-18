@@ -20,6 +20,21 @@ This guide covers [installation](#build-and-installation),
 [Makefile settings](#makefile-folders), and [architectures](#architecture-selection).
 See the [repository README](../../README.md#12-ycode) for a screenshot and overview.
 
+## Documentation
+
+The [documentation directory](Documentation/README.md) contains the developer
+overview and the GNUstep autogsdoc build for Ycode, its bundles, and its project
+templates. Generate the API references from the repository root with:
+
+```sh
+make -C Applications/ycode/Documentation
+```
+
+Open `Applications/ycode/Documentation/Ycode/Ycode.html` for the overview and
+API indexes. This is a separate documentation build; it does not compile or
+install the application. The documentation directory also links to the user
+guide, offline help, and first-application walkthrough.
+
 ## Build and installation
 
 Build the local libs-xcode framework and Ycode from the repository root:
@@ -78,7 +93,7 @@ the chosen location and generates the project inside it. There is no separate
 name dialog.
 Templates include Application, Tool, Bundle, Framework, Dynamic Library, and
 Static Library. For Application projects, **App framework** selects **AppKit**
-(the default) or **UIKit**. GNUstep discovers UIKit framework bundles or flat
+(the default), **UIKit**, **GSWeb**, or **GSWeb (WebObjects compatibility)**. GNUstep discovers UIKit framework bundles or flat
 header/library installations using its library locations and `gnustep-config`.
 Both headers and a linkable library are required.
 
@@ -95,6 +110,36 @@ The UIKit starter creates `main.m`, an application delegate, and a programmatic
 `UIWindow`, with a bundle identifier and launch metadata. Apple device builds
 require choosing the device SDK and configuring signing in Xcode. Use Xcode
 for simulator/device Run and Debug; Ycode's launcher is for desktop applications.
+
+GSWeb applications use **GNUmakefile** format, which is selected automatically
+when **App framework > GSWeb** is chosen. Install GNUstep Base, GNUstep make with
+`gswapp.make`, and the GSWeb development framework from **libs-gsweb** before
+building. This template uses GSWeb's native API and component naming, with
+`Application`, `Session`, `DirectAction`, and `Main` classes and a `Main.gswc`
+page containing HTML and dynamic bindings. It does not generate an Xcode or
+ProjectCenter project.
+
+Choose **Run** to build and start the server and open its URL in a browser. The
+starter listens on `127.0.0.1:9001`; its generated Info.plist contains the server
+defaults. Stop the server before starting another on the same port, or change
+`GSWPort` and clean/rebuild. The generated `.ycode.plist` points to the `.gswa`
+bundle, so Run and Debug can locate its executable without installation or
+machine-specific paths. Edit `Main.m` and `Main.gswc` to develop the page.
+
+**GSWeb (WebObjects compatibility)** provides a separate starter using GSWeb's
+WebObjects-compatible API, not Apple's WebObjects runtime. It uses `WO*`
+classes, `WOApplicationMain()`, and `Main.wo` components with `.wod` bindings and
+`.woo` metadata. Install libs-gsweb's **WebObjects** and **WOExtensions**
+compatibility frameworks and `Auxiliary/gsweb_wo.make`. This choice also selects
+GNUmakefile format. Its server defaults use `WOHost` and `WOPort` rather than
+`GSWHost` and `GSWPort`. GNUstep make still produces a `.gswa` bundle; open the
+URL printed by the running server. Both templates support Build, Run, and Debug.
+
+When running a GSWeb application, Ycode opens the reported server URL once the
+server announces it is running. Preferences > Run > Use OS default browser for
+GSWeb is enabled by default (xdg-open on Unix). Turn it off to prefer a registered
+GNUstep browser, with the OS default browser as fallback.
+This also applies to the WebObjects compatibility template and custom ports.
 
 AppKit applications start with `main.m`, `AppController.h/.m`, and a
 `MainMenu.xib` containing a window and About/Quit menu. The controller is wired
@@ -223,12 +268,16 @@ snippet placeholders and defaults are expanded with the first argument selected;
 unsupported snippet transformations and nested placeholders are omitted. Empty semantic results fall back to word completion.
 Diagnostics underline errors and warnings without changing file contents.
 
-In **Preferences > Editor**, choose **Automatic (clangd)**, **Disabled**, or
-**Custom executable**. Automatic searches PATH; Custom accepts an absolute path
-such as `/usr/bin/clangd-19` (press Return to apply). clangd remains optional.
+In **Preferences > Editor**, choose **Automatic**, **Disabled**, or
+**Custom executable**. Automatic searches PATH; Custom accepts an absolute clangd
+path such as `/usr/bin/clangd-19` (press Return to apply). Language bundles can
+configure other installed stdio servers for the same supported semantic features.
+Custom overrides clangd only; Disabled applies to every language server.
+All language servers remain optional.
 Opening a C-family file in a project starts it in the background when available.
 Unsaved documents are synchronized. Responses from obsolete text or cursor
-positions are discarded; diagnostic versions must match the current document.
+positions are discarded; supplied diagnostic versions must match the current document.
+Generic servers may omit diagnostic versions; clangd diagnostics require them.
 **Edit > Restart Code Intelligence** refreshes the connection. Highlighting,
 word completion, search, builds, and debugging remain available without clangd.
 
@@ -249,7 +298,7 @@ Semantic accuracy depends on those flags and clangd's support for the toolchain.
 Semantic rename is available through **Edit > Rename Symbol…**; other semantic
 refactorings are not implemented.
 
-**Edit > Rename Symbol…** renames the symbol at the current cursor through clangd.
+**Edit > Rename Symbol…** renames the symbol at the current cursor through the active language server.
 Enter a new name and choose **Preview** to review all changed files, then
 **Apply to Editors**. Rename changes stay unsaved, with undo available in each
 file. All returned files are included together; overlapping edits, unsupported
@@ -257,7 +306,7 @@ file operations, unknown files, stale document versions, and changes made after
 preview are rejected. Save the files when ready. clangd must have accurate
 compiler settings and an index for project-wide references.
 
-**Edit > Code Intelligence Status…** reports the clangd executable, current file
+**Edit > Code Intelligence Status…** reports the language-server executable, current file
 state, active indexing progress, outstanding requests, and compilation database.
 Reopen it to refresh the report. This action is available even when clangd is
 missing or disabled.
@@ -350,7 +399,15 @@ configured indentation spaces; Ruby closing keywords align with their opening
 blocks. **Edit > Comment/Uncomment Lines** toggles line comments using the
 current language, supports undo, and marks the file modified when its content
 changes. See [Language bundles](LANGUAGE_BUNDLES.md) for installation paths,
-provider APIs, and the definition format.
+provider APIs, and the definition format. The [plugin SDK](SDK/README.md) installs
+public headers, build support, examples, and an HTML API reference for external
+bundles. Use `make -C Applications/ycode install-sdk` to install it separately,
+or `make -C Applications/ycode check-sdk` to verify a staged installation.
+Native providers can supply Return
+indentation, **Edit > Format Document**, and commands under **Edit > Language
+Commands**, while retaining normal undo and saving. Bundles can also configure
+installed stdio language servers; the custom executable preference continues to
+override clangd only.
 
 **File > Save** and its keyboard shortcut save the active source tab. With no
 source tab open, Save saves the project.
@@ -391,6 +448,45 @@ stops are wider. Shift-Tab also unindents the current line without a selection.
 **Edit > Convert Tabs to Spaces** expands every tab in the current file to its
 configured tab stop, preserving line endings and the selected text. Conversion
 is one undoable edit and does not change indentation preferences.
+
+When quitting with an active project program, debugger, build, or test, Ycode
+offers **Terminate and Quit** or **Cancel**. It checks all open projects and
+reviews unsaved files before asking to terminate their processes.
+
+## Project build settings
+
+For an open `.xcodeproj`, choose **Project > Project Settings…** (**Product** on
+macOS). Select the project or a target, then one of its saved configurations.
+**Form** lists common settings; **Advanced** includes additional keys and lets
+you add your own. The table distinguishes local overrides from project-level
+values in the matching configuration. SDK defaults and `.xcconfig` values are
+resolved during the build and are not expanded in this table.
+
+Select a row to edit its value, or enter a new setting name. Choose **String**
+or **List (one per line)** to preserve argument and search-path types. **Set
+Override** updates the draft; typed values also follow their original
+configuration when switching views or saving. **Remove Override** restores
+inheritance. Use `$(inherited)` or `${inherited}` to extend a parent setting.
+Common keys cover compiler and linker flags, search paths, product name, bundle
+identifier, architecture, SDK, optimization, and Mach-O output type.
+
+The **Automatic Reference Counting (ARC)** control offers **Inherit / Default**,
+**Yes**, and **No**. Enabling ARC requires Clang and a compatible Objective-C
+runtime, such as libobjc2 on GNUstep. Sources using manual reference counting
+must be converted or excluded from ARC with per-file flags.
+
+**Source** displays the complete project property list and accepts changes to
+existing configurations' `buildSettings` dictionaries. This first version keeps
+project objects, references, and configuration names fixed. Invalid Source stays
+editable and cannot be saved or replace the Form draft. Source formatting and
+comments may be normalized on save; unknown fields and objects are preserved.
+
+**Save Settings** writes the project and updates Ycode's open build model for
+the next build. It refuses to overwrite external file edits or unsaved project
+structure, or to save during a build/run operation. Use **Reload** after saving
+structural changes. Closing the panel, project, or application offers to save,
+discard, or cancel when settings are modified. Directory and ProjectCenter
+projects continue to use their existing makefile and configuration editors.
 
 ## Running tests
 
@@ -471,18 +567,22 @@ under GNU GPL v3 or later; attribution and license texts are included in
 
 ## Debugging
 
-Choose **Project > Debug** to build the selected target and open a GDB session.
-Debugger support is supplied by executable backend bundles. The included GDB
-bundle provides the existing debugging workflow; additional backends can supply
-their own launch commands, stepping, breakpoints, and variables without changing
-the editor or debugger pane. Select a backend with the `YCodeDebuggerBackend`
-user default or the project's `DebuggerBackend` setting. See
-[Debugger bundles](DEBUGGER_BUNDLES.md) for installation and the provider API.
+Choose **Project > Debug** to build the selected target and start a debugger.
+Ycode uses **GDB** when the project directory has no `.ycode.plist` or the
+file omits `DebuggerBackend`. To select **LLDB**, add this entry inside the
+file's top-level dictionary and reopen the project.
 
-GDB must be installed and available on `PATH`; set the `DebuggerPath` user
-preference to use a specific GDB executable (for example,
-`defaults write Ycode DebuggerPath /usr/bin/gdb`). This uses GDB's MI2 interface,
-not LLDB. Build with debug symbols for source stepping.
+```xml
+<key>DebuggerBackend</key>
+<string>lldb</string>
+```
+
+Install the executable for your chosen backend on `PATH`. GDB uses `gdb`
+with MI2. LLDB uses LLVM's `lldb-dap` adapter. To specify an executable path,
+use the `DebuggerPath` preference for GDB or `LLDBDAPPath` for LLDB, for
+example `defaults write Ycode LLDBDAPPath /usr/bin/lldb-dap-22`.
+Build with debug symbols for source stepping. See
+[Debugger bundles](DEBUGGER_BUNDLES.md) for installation and the provider API.
 
 **Project > Debugger** provides Go, Pause, Continue, Restart, Next, Step Into,
 Step Out, and Up/Down stack-frame navigation. Debug initially waits for Go,
@@ -490,7 +590,7 @@ so you can set breakpoints before the program starts. Select a source line and
 choose **Toggle Breakpoint at Selection** to add or remove a breakpoint;
 Ycode remembers source breakpoints per project in its user preferences.
 The bottom pane has separate **Console**, **Issues**, **Debugger**, and **Terminal** tabs.
-The Debugger tab contains the GDB transcript, icon buttons for execution
+The Debugger tab contains the debugger transcript, icon buttons for execution
 controls, and a command field. Hover over a button to see its action name. Build and program output remain in Console. Starting a debugger session
 or stopping at a source location selects the Debugger tab.
 
@@ -536,22 +636,24 @@ In **Variables**, enter an expression and choose **Add Watch**. Select a watched
 expression and choose **Remove** to remove it. Watches use the selected stopped
 frame and support the same child expansion as locals. Names are retained while
 running; values are unavailable until the next stop. Expressions are evaluated
-by GDB and may have the usual debugger-expression side effects.
+by the debugger and may have the usual debugger-expression side effects.
 
 In **Breakpoints**, select a row, enter a condition, and choose **Set Condition**.
 An empty condition clears it; double-click a row to copy its current condition
-into the field. Conditions are saved only after GDB accepts them, or immediately
+into the field. With GDB, conditions are saved only after GDB accepts them, or immediately
 when configuring a breakpoint before launch. The status column distinguishes
 Saved, Pending, Resolved, and Disabled. Watch expressions and conditions are
 remembered per project. Additional inspection controls require a backend that
-implements the optional inspection API; the bundled GDB backend does.
+implements the optional inspection API; both bundled backends implement it. LLDB shows enabled and disabled breakpoints and reports unresolved locations in the transcript.
 
 The toolbar status distinguishes **Building for Debug**, **Starting debugger**,
 **Debugger ready**, **Running under debugger**, **Stopped**, and **Program exited**.
-The debug area opens when a session starts, and the gutter appears before GDB
+The debug area opens when a session starts, and the gutter appears before the debugger
 becomes ready. **Run** remains a separate, non-debugger operation.
 
-The field in the Debugger tab accepts GDB commands such as `print variable`,
+With LLDB, enter commands such as `bt` and `frame variable` in the Debugger tab.
+When the program exits, choose **Project > Debug** to start another LLDB session.
+With GDB, the field accepts commands such as `print variable`,
 `backtrace`, `break main`, `disable 1`, and `enable 1`. Press Return to send a
 command. **Project > Stop** ends the debugger session; an inferior's normal exit
 leaves GDB available for another Go. A failed build never launches the debugger.
@@ -585,44 +687,146 @@ make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-ide-workflow
 
 ## Source control
 
-**Project > Source Control...** (**Product** on macOS) opens a Git panel for the
-repository containing the project folder. Git must be available on `PATH`.
-The panel shows the entire repository, including changes outside a project
-subdirectory. **Refresh** reads current saved-file status. The two status
-characters describe the index and working tree; `??` means untracked and `U`
-indicates an unmerged conflict.
+**Project > Source Control...** (**Product** on macOS) opens the Git repository
+containing the project. Git must be on `PATH`. The panel covers the entire
+repository, including files outside the project subdirectory. **Refresh** reads
+saved-file status, local branches, remotes, upstream and ahead/behind counts.
+Counts describe the last fetched remote state; **Fetch** updates it. Detached HEAD
+is shown explicitly and must be switched to a local branch before Push or Pull.
 
-Select files and choose **Diff** or **Staged Diff** to review changes. With no
-selection these commands review the whole repository. Untracked files appear in
-status but do not appear in Git diffs until staged; **Open File** opens them for
-inspection. **Stage** stages selected paths, including deletions; save modified
-editor tabs first. **Unstage** removes selected changes from the index while
-preserving working files, including before the first commit. Renames include
-both their original and new paths.
+The permanent **Commit All** scope line reports the number of saved changed paths
+and explains that selection and partial staging do not exclude files. The table's
+two status characters describe the index and working tree; `??` means untracked,
+and `U` (also `AA` or `DD`) identifies an unresolved conflict.
 
-Select one or more tracked files and choose **Revert…** to restore their last
-committed versions (HEAD), discarding both staged and unstaged changes. The
-confirmation lists every affected path and defaults to Cancel. Deleted files
-are restored; staged new files absent from HEAD are removed. Renames restore
-both paths. This operation cannot be undone in the editor. Save or close files
-with unsaved editor edits first. Untracked files are refused and left unchanged;
-Revert requires an existing commit. Open text editors refresh after success,
-and Git errors are displayed in the output area.
+### Review and commit
 
-Enter a message and choose **Commit Staged Changes** to commit all staged changes
-in the repository, irrespective of the row selection. **History** shows the
-latest 50 commit summaries. Git's configured identity, hooks and signing settings
-still apply. Errors appear in the output area; the message is retained after a
-failed commit. Commands run in the background; **Cancel** stops the active Git
-process, after which Refresh reports the repository's current state.
+Select files and choose **Diff** or **Staged Diff**. With no selection, the review
+covers the repository. Diff includes new files without staging them; additions and
+removals have distinct colors. Binary files receive Git's binary-difference summary.
+Double-click a file or choose **Open File** to inspect it in the editor.
+**Stage** and **Unstage** operate on selected paths, including deletions and both
+sides of renames. Unsaved buffers in any project window must be saved before Stage.
+Unstage preserves working files, including before the first commit.
 
-Double-click a conflicted file to edit its conflict markers in Ycode, save it,
-and Stage it after resolving the conflict. This is manual conflict resolution;
-there is no three-way merge editor. Branch switching, fetching, pushing and
-pulling remain available through the integrated terminal. The panel does not
-perform network operations. Working changes are discarded only through the
-confirmed Revert action. Gorm remains the external
-interface editor.
+Enter a subject in the commit field and an optional multiline message in the text
+area below it. **Commit All Changes** saves modified repository buffers across all
+open project windows, stages current additions, modifications and deletions, and
+commits them regardless of the table selection. This replaces partial staging with
+current disk contents. Ignored untracked files and the contents of nested repositories
+are excluded. Unsaved project-document metadata is not an editor buffer; save the
+project first when changing its structure. Changes made after staging starts need
+a later commit. External-change conflicts and failed saves stop the operation.
+
+Resolve Git conflicts and explicitly Stage their resolutions before committing.
+Identity, hooks and signing settings still apply. Failures retain the subject and
+body. Cancellation or failure may leave files saved or staged; Ycode does not roll
+those changes back. It does not remove Git lock files after interrupted operations.
+
+**History** replaces the changed-file table with a graphical branch-and-merge
+view alongside commit subjects, branch/tag labels, authors, dates, and short
+commit IDs. **Current Branch** shows history reachable from HEAD, including
+merged branches; **All Branches** includes other local and remote branches and
+tags. Colored commit nodes and curved paths show parent relationships in Git's
+topological order, with one row per commit.
+
+Select a commit to show its full message, changed-file summary, and patch below.
+**Show Commit** also reloads the selected commit. Enter a number in **Commits**
+and press Return or **Apply** to set the limit (1–100000; initially 50). Ycode
+remembers this choice for future panels and keeps it when switching branch
+scope. **More History** doubles the displayed limit, up to 100000, while
+preserving selection. **Refresh** updates history along with repository
+metadata. Choose **Changes** to return to the working-tree file list.
+
+Reviews and command output are bounded to 8 MiB and report truncation. A
+truncated history response is not shown as a partial graph.
+
+### Create a GitHub repository
+
+Choose **Share on GitHub…** in Source Control to create a repository and upload
+committed history using the GitHub CLI (`gh`). Install `gh` on Ycode's PATH and
+run `gh auth login --hostname github.com` in Terminal first. For HTTPS Git
+credentials, run `gh auth setup-git` if needed; SSH agents also remain supported.
+
+For a project without Git, this action first offers to initialize a repository
+in the project directory. Review the files and `.gitignore`, save the project,
+and use **Commit All Changes** before choosing **Share on GitHub…** again.
+Sharing requires a local branch, at least one commit, and a clean working tree.
+
+Enter a repository name (or `owner/name` for an organization), a new remote name,
+and **Private** (the default) or **Public** visibility. **Create and Upload**
+runs `gh repo create --source … --remote … --push` for the whole repository
+shown in the dialog. Existing remotes are never replaced. Subsequent uploads
+use **Push**. Progress and cancellation use the Git panel's existing controls.
+
+If creation succeeds but uploading fails or is cancelled, the GitHub repository
+may already exist. Refresh and inspect the remote, then use **Push** to finish;
+Ycode does not delete repositories or retry creation automatically.
+
+### Remotes, branches and synchronization
+
+Enter a remote name and URL, then choose **Save Remote** to add it or update its
+fetch URL. Select a configured remote (or type its name and press Return) to load
+its URL. If Git has a separate push URL, the destination summary displays that
+actual push URL; Save Remote does not change a separately configured push URL.
+Git credential helpers, SSH agents and SSH configuration remain authoritative.
+Interactive credential entry is available through Terminal, not the Git panel.
+
+The **Local branch** field lists existing local branches and accepts a new name.
+**New Branch** creates and switches to it. **Switch Branch** selects an existing
+local branch. Both require saved editors and a clean repository, including no
+untracked files; Ycode does not automatically stash or discard work.
+
+The **Remote branch** field chooses the destination branch; blank means the
+current local branch name. **Push** explicitly sends the current HEAD to that
+branch on the selected remote and establishes its upstream. It does not save or
+commit working changes. The summary displays the selected destination. A successful
+push refreshes branch state. Push never requests a force update.
+
+**Fetch** downloads the selected remote's refs without changing working files.
+**Set Upstream** associates the current local branch with the selected remote
+branch, which must already have been fetched. **Pull (FF only)** updates from the
+selected remote branch only when a fast-forward is possible. It requires a clean
+repository and saved editor buffers; it never automatically merges, rebases or
+stashes. Divergence and rejected pushes are reported without rewriting history.
+Open editors refresh after successful Pull or branch switching, preserving edits
+made while Git was running through the normal external-change conflict handling.
+
+### Conflicts and reverting
+
+**Conflicts** selects the unresolved paths. Select one and choose **Merge View**
+to inspect Base, Ours and Theirs (Git index stages 1, 2 and 3) side by side, with
+an editable resolution below. These stage labels follow Git semantics, including
+during a rebase. Missing stages are marked unavailable. For UTF-8 text files,
+**Apply to Editor** creates an undoable, unsaved editor change. Save the file and
+Stage it explicitly to mark it resolved. If the file or any open buffer changed
+since preview, reopen Merge View. Deleted, binary or non-UTF-8 files require manual
+resolution through the editor or Terminal; their available stages can be inspected.
+
+**Revert…** restores selected tracked paths to HEAD in both the index and working
+tree. Its confirmation lists the affected paths and defaults to Cancel. Deleted
+files are restored; staged new files absent from HEAD are removed. Untracked files
+are refused. Revert requires an existing commit and cannot be undone in the editor.
+Unsaved edits in any project window block it before confirmation. Open editors in
+all windows are checked for external changes after completion.
+
+### Progress, cancellation and deadlines
+
+Git output streams while operations run, including network progress and hooks.
+**Cancel** stops the operation and its ordinary descendants: the bundled runner
+uses an isolated process group on POSIX and a kill-on-close job on Windows. POSIX
+cancellation escalates from termination to a forced kill after one second. A child
+that keeps the output pipe open after Git exits is also stopped; detached processes
+cannot keep the panel indefinitely waiting on that pipe.
+
+The default per-command deadline is five minutes. Set the `YCodeGitCommandTimeout`
+user default to a number of seconds (at least one) to adjust it, for example
+`defaults write Ycode YCodeGitCommandTimeout 900`. After cancellation or timeout,
+inspect repository state before retrying: a push may already have updated the remote.
+Authentication failures include guidance to check helpers/agents or use Terminal.
+Deliberately detached processes that escape a POSIX process group are outside its
+termination scope. No remote operation is performed just by opening or refreshing
+the panel.
 
 ## Makefile folders
 
@@ -668,7 +872,8 @@ Reopen the folder after editing these settings. `MakeTargets` supplies the
 Target toolbar choices; Automatic uses `BuildTarget`, or make's default target
 when omitted. Clean and Tests use their own targets. `Executable` is an absolute
 path or a path relative to the folder, and enables Run and Debug after building.
-For an application bundle, specify the executable inside the bundle. Ycode does
+For an application bundle (including GSWeb `.gswa` bundles), specify the bundle
+path or the executable inside it. Ycode does
 not parse arbitrary makefiles to discover targets. For directory projects without
 a configured executable, Run and Debug discover a built product or open a file
 chooser. Build first if needed, then select the executable. The result is saved

@@ -53,6 +53,7 @@
 #import "YCodeEditorDocument.h"
 #import "YCodeEditorRegistry.h"
 #import "YCodeCompilerSettings.h"
+#import "YCodeProjectSettings.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "YCEditorView.h"
 #import "YCInspectorView.h"
@@ -71,6 +72,81 @@
 #include <signal.h>
 #include <errno.h>
 #endif
+
+@interface YCodeGitController (GitHubTesting)
+- (void) runArguments: (NSArray *)arguments operation: (NSString *)operation;
+- (BOOL) beginGitHubPublishWithName: (NSString *)name
+                            remote: (NSString *)remote
+                           private: (BOOL)isPrivate;
+@end
+
+@interface YCodeBuildSystem (QuitTesting)
+- (BOOL) runCommand: (NSString *)command withArguments: (NSArray *)arguments;
+@end
+
+@interface YCodeBuildSystem (GSWebBrowserTesting)
+- (void) openGSWebBrowserFromOutput: (NSString *)output;
+- (BOOL) openGSWebURL: (NSURL *)url;
+@end
+
+@interface YCodeBrowserTestBuildSystem : YCodeBuildSystem
+{
+@public
+  NSUInteger openedURLs;
+  NSURL *lastURL;
+}
+
+- (void) prepareGSWebRun: (BOOL)gsWeb;
+@end
+
+@implementation YCodeBrowserTestBuildSystem
+- (void) prepareGSWebRun: (BOOL)gsWeb
+{
+  _status = YCodeBuildStatusRunning;
+  _gsWebRun = gsWeb;
+  _gsWebBrowserOpened = NO;
+}
+
+- (BOOL) openGSWebURL: (NSURL *)url
+{
+  openedURLs++;
+  ASSIGN (lastURL, url);
+  return YES;
+}
+
+- (void) dealloc
+{
+  RELEASE (lastURL);
+  [super dealloc];
+}
+
+@end
+
+@interface YCodeBrowserRoutingTest : YCodeBuildSystem
+{
+@public
+  BOOL workspaceAvailable;
+  BOOL systemAvailable;
+  NSUInteger workspaceAttempts;
+  NSUInteger systemAttempts;
+}
+
+@end
+
+@implementation YCodeBrowserRoutingTest
+- (BOOL) openWorkspaceURL: (NSURL *)url
+{
+  workspaceAttempts++;
+  return workspaceAvailable;
+}
+
+- (BOOL) openSystemURL: (NSURL *)url
+{
+  systemAttempts++;
+  return systemAvailable;
+}
+
+@end
 
 @interface YCodeWindowController (RunSettingsTesting)
 - (BOOL) prepareRun;
@@ -275,10 +351,27 @@ colorMatches (NSColor *color, CGFloat red, CGFloat green, CGFloat blue)
          && fabs ([rgb blueComponent] - blue) < 0.001;
 }
 
+@interface YCodeStartupTestController : AppController
+{
+@public
+  BOOL requestedProject;
+}
+
+@end
+
+@implementation YCodeStartupTestController
+- (IBAction) openProject: (id)sender
+{
+  requestedProject = YES;
+}
+
+@end
+
 static void
 testApplicationStartup (void)
 {
-  AppController *delegate = [[AppController alloc] init];
+  YCodeStartupTestController *delegate =
+      [[YCodeStartupTestController alloc] init];
   [NSApp setDelegate: delegate];
   [delegate buildMainMenu];
   [NSApp finishLaunching];
@@ -289,9 +382,15 @@ testApplicationStartup (void)
   testAssert (![delegate applicationShouldOpenUntitledFile: NSApp],
               @"Suppress automatic untitled documents");
 #ifdef GNUSTEP
-  NSMenu *menu = [NSApp mainMenu];
+  BOOL windows95 = NSInterfaceStyleForKey (@"NSMenuInterfaceStyle", nil)
+                   == NSWindows95InterfaceStyle;
+  testAssert (delegate->requestedProject == windows95,
+              @"Only Windows95 menus prompt for a project at startup");
+  NSMenu *mainMenu = [NSApp mainMenu];
+  /* GNUstep groups application commands under the first horizontal menu. */
+  NSMenu *menu = windows95 ? [[mainMenu itemAtIndex: 0] submenu] : mainMenu;
   testAssert ([[[menu itemAtIndex: 0] title] isEqualToString: @"Info"],
-              @"GNUstep main menu starts with Info after launch");
+              @"GNUstep application menu starts with Info after launch");
   testAssert (
       [[[menu itemWithTitle: @"Info"] submenu] itemWithTitle: @"Preferences..."]
           != nil,
@@ -302,14 +401,15 @@ testApplicationStartup (void)
   testAssert ([[menu itemWithTitle: @"Services"] submenu] ==
                   [NSApp servicesMenu],
               @"Services submenu is registered with the application");
-  testAssert ([[menu itemWithTitle: @"Windows"] submenu] == [NSApp windowsMenu]
-                  && [menu itemWithTitle: @"Project"] != nil,
+  testAssert ([[mainMenu itemWithTitle: @"Windows"] submenu] ==
+                      [NSApp windowsMenu]
+                  && [mainMenu itemWithTitle: @"Project"] != nil,
               @"GNUstep Project and Windows menus are available");
   testAssert ([[menu itemAtIndex: [menu numberOfItems] - 1] action] ==
                       @selector (terminate:)
                   && [[menu itemAtIndex: [menu numberOfItems] - 2] action] ==
                          @selector (hide:),
-              @"Hide and Quit are at the end of the main menu");
+              @"Hide and Quit are at the end of the application menu");
 #endif
   NSMenu *editMenu = [[[NSApp mainMenu] itemWithTitle: @"Edit"] submenu];
 #ifdef GNUSTEP
@@ -2572,6 +2672,215 @@ testFontAndSidebarPreferences (void)
 }
 
 static void
+testProjectBuildSettings (NSString *directory)
+{
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"Project Settings Fixture"];
+  YCodeProject *project =
+      [YCodeProject createNewProjectAtPath: root
+                                      name: @"SettingsFixture"
+                                      type: @"Xcode"
+                               productType: @"Tool"];
+  testAssert (project != nil, @"Create an Xcode project for settings editing");
+  if (!project)
+    return;
+  NSString *path = [[project projectPath]
+      stringByAppendingPathComponent: @"project.pbxproj"];
+  NSMutableDictionary *raw = [NSPropertyListSerialization
+      propertyListWithData: [NSData dataWithContentsOfFile: path]
+                   options: NSPropertyListMutableContainersAndLeaves
+                    format: NULL
+                     error: NULL];
+  NSMutableDictionary *objects = [raw objectForKey: @"objects"];
+  NSDictionary *future =
+      [NSDictionary dictionaryWithObjectsAndKeys: @"PBXFutureObject", @"isa",
+                                                 @"keep me", @"value", nil];
+  [objects setObject: future forKey: @"FUTURE_OBJECT"];
+  [raw writeToFile: path atomically: YES];
+  YCodeProjectSettings *settings =
+      [[YCodeProjectSettings alloc] initWithProject: project];
+  testAssert ([settings reload],
+              @"Settings loads project and target configurations");
+  NSPopUpButton *scope = [settings valueForKey: @"_scope"];
+  NSPopUpButton *configuration = [settings valueForKey: @"_configuration"];
+  NSPopUpButton *mode = [settings valueForKey: @"_mode"];
+  testAssert ([scope numberOfItems] == 2 &&
+                  [configuration itemWithTitle: @"Debug"] != nil &&
+                  [configuration indexOfSelectedItem] >= 0,
+              @"Settings offers project/target and the saved configurations");
+  [configuration selectItemWithTitle: @"Debug"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert ([settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: @"YES"],
+              @"Project ARC override can be set");
+  NSArray *paths =
+      [NSArray arrayWithObjects: @"$(inherited)", @"Directory With Spaces",
+                                @"a\"b\\c", nil];
+  [settings setSetting: @"HEADER_SEARCH_PATHS" value: paths];
+  [settings setSetting: @"CUSTOM_FLAGS"
+                 value: @"$(inherited) -DTEST=\"two words\""];
+  [scope selectItemAtIndex: 1];
+  [scope sendAction: [scope action] to: [scope target]];
+  testAssert (
+      [configuration itemWithTitle: @"Release"] != nil,
+      @"Target Release configuration is available independently of project configurations");
+  [settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: @"NO"];
+  [settings setSetting: @"CLANG_ENABLE_OBJC_ARC" value: nil];
+  NSString *targetID = [[configuration selectedItem] representedObject];
+  id releaseBefore = [[[[[project project] targets] objectAtIndex: 0]
+      buildConfigurationList] configurationWithName: @"Release"];
+  NSDictionary *releaseSettings = [[releaseBefore buildSettings] copy];
+  testAssert ([settings save], @"Settings saves the project atomically");
+  NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile: path];
+  testAssert (
+      [[[saved objectForKey: @"objects"] objectForKey: @"FUTURE_OBJECT"]
+          isEqual: future]
+          &&
+          [[[saved objectForKey: @"objects"] allKeys] count] == [objects count],
+      @"Settings preserves unknown objects and all project identifiers");
+  XCBuildConfiguration *projectDebug = [[[project project]
+      buildConfigurationList] configurationWithName: @"Debug"];
+  XCBuildConfiguration *targetDebug =
+      [[[[[project project] targets] objectAtIndex: 0] buildConfigurationList]
+          configurationWithName: @"Debug"];
+  testAssert (
+      [[[projectDebug buildSettings] objectForKey: @"HEADER_SEARCH_PATHS"]
+          isEqual: paths]
+          && [[[targetDebug
+              buildSettingsInheritingFrom: [projectDebug buildSettings]]
+              objectForKey: @"CLANG_ENABLE_OBJC_ARC"] isEqual: @"YES"]
+          && [[releaseBefore buildSettings] isEqual: releaseSettings],
+      @"Save updates the live build model, preserves lists and inheritance, and isolates configurations");
+  [releaseSettings release];
+  [mode selectItemAtIndex: 1];
+  [mode sendAction: [mode action] to: [mode target]];
+  testAssert ([[settings valueForKey: @"_keys"] containsObject: @"CUSTOM_FLAGS"],
+              @"Advanced mode includes inherited custom keys");
+  [settings setSetting: @"PRODUCT_NAME" value: @"ChangedProduct"];
+  [mode selectItemAtIndex: 2];
+  [mode sendAction: [mode action] to: [mode target]];
+  NSTextView *source = [settings valueForKey: @"_source"];
+  testAssert ([[source string] rangeOfString: @"ChangedProduct"].location
+                  != NSNotFound,
+              @"Switching to Source includes unsaved form edits");
+  NSString *valid = [[settings sourceText] copy];
+  [source setString: @"{ malformed"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: source];
+  [mode selectItemAtIndex: 0];
+  [mode sendAction: [mode action] to: [mode target]];
+  testAssert (
+      [mode indexOfSelectedItem] == 2 && ![settings save] &&
+          [[source string] isEqual: @"{ malformed"],
+      @"Invalid Source remains editable and cannot replace the project");
+  [source
+      setString: [valid stringByReplacingOccurrencesOfString: @"ChangedProduct"
+                                                 withString: @"SourceProduct"]];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: source];
+  testAssert (
+      [settings save] &&
+          [[[targetDebug buildSettings] objectForKey: @"PRODUCT_NAME"]
+              isEqual: @"SourceProduct"],
+      @"Validated Source changes update the selected target in the live model");
+  testAssert (
+      ![settings
+          acceptSource:
+              [valid
+                  stringByReplacingOccurrencesOfString: @"FUTURE_OBJECT"
+                                            withString: @"BROKEN_REFERENCE"]],
+      @"Source cannot alter the project object graph");
+  [valid release];
+  [mode selectItemAtIndex: 0];
+  [mode sendAction: [mode action] to: [mode target]];
+  [settings setSetting: @"OTHER_LDFLAGS" value: @"$(inherited) -lExample"];
+  NSData *before = [NSData dataWithContentsOfFile: path];
+  NSMutableData *external = [NSMutableData dataWithData: before];
+  [external appendData: [@"\n// external change\n"
+                           dataUsingEncoding: NSUTF8StringEncoding]];
+  [external writeToFile: path atomically: YES];
+  testAssert (
+      ![settings save] &&
+          [[NSData dataWithContentsOfFile: path] isEqual: external],
+      @"External project edits are never overwritten by a settings draft");
+  [before writeToFile: path atomically: YES];
+  [project updateChangeCount: NSChangeDone];
+  testAssert (![settings save],
+              @"Unsaved project structure cannot be overwritten by settings");
+  [project updateChangeCount: NSChangeCleared];
+  answerCloseAlert (NSAlertThirdButtonReturn);
+  testAssert (![settings canClose], @"Cancel preserves unsaved settings");
+  answerCloseAlert (NSAlertFirstButtonReturn);
+  testAssert ([settings canClose], @"Save on close persists valid settings");
+  NSDictionary *targetSaved =
+      [[[NSDictionary dictionaryWithContentsOfFile: path]
+          objectForKey: @"objects"] objectForKey: targetID];
+  testAssert (
+      [[[targetSaved objectForKey: @"buildSettings"]
+          objectForKey: @"OTHER_LDFLAGS"] isEqual: @"$(inherited) -lExample"],
+      @"Link flags retain inherited expressions on disk");
+  NSTextField *keyField = [settings valueForKey: @"_key"];
+  NSTextView *valueField = [settings valueForKey: @"_value"];
+  [valueField setString: @"value without a key"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: valueField];
+  [configuration selectItemWithTitle: @"Release"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert (
+      [[configuration titleOfSelectedItem] isEqual: @"Debug"],
+      @"An incomplete setting keeps the original configuration selected");
+  [keyField setStringValue: @"UI_TYPED_VALUE"];
+  [valueField setString: @"value with spaces and $(inherited)"];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSControlTextDidChangeNotification
+                    object: keyField];
+  [[NSNotificationCenter defaultCenter]
+      postNotificationName: NSTextDidChangeNotification
+                    object: valueField];
+  [configuration selectItemWithTitle: @"Release"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  testAssert (
+      [settings save] &&
+          [[[targetDebug buildSettings] objectForKey: @"UI_TYPED_VALUE"]
+              isEqual: @"value with spaces and $(inherited)"]
+          && [[releaseBefore buildSettings] objectForKey: @"UI_TYPED_VALUE"]
+                 == nil,
+      @"Changing configuration retains typed values in their original configuration");
+  [configuration selectItemWithTitle: @"Debug"];
+  [configuration sendAction: [configuration action] to: [configuration target]];
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--project-settings-screenshot"])
+    {
+      [settings show];
+      NSView *view = [[settings valueForKey: @"_panel"] contentView];
+      [[view window] display];
+      NSBitmapImageRep *bitmap =
+          [view bitmapImageRepForCachingDisplayInRect: [view bounds]];
+      [view cacheDisplayInRect: [view bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-project-settings.png"
+           atomically: YES];
+    }
+  [project showBuildSettings];
+  YCodeProjectSettings *ownedSettings =
+      [project valueForKey: @"_buildSettingsEditor"];
+  [ownedSettings setSetting: @"CUSTOM_CLOSE_CHECK" value: @"YES"];
+  answerCloseAlert (NSAlertThirdButtonReturn);
+  testAssert (![project canCloseDocument],
+              @"Project closure reviews its settings draft");
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  testAssert ([project canCloseDocument],
+              @"Discarding the settings draft permits project closure");
+  [ownedSettings close];
+  [settings close];
+  [settings release];
+  [project stopWatchingFiles];
+}
+
+static void
 testCloseModifiedFiles (NSString *directory)
 {
   [NSApp finishLaunching];
@@ -2627,6 +2936,67 @@ testCloseModifiedFiles (NSString *directory)
   [app release];
   [project close];
   [project release];
+}
+
+static void
+testQuitRunningProjects (NSString *directory)
+{
+#ifndef _WIN32
+  NSDocumentController *documents =
+      [NSDocumentController sharedDocumentController];
+  YCodeProject *first = [YCodeProject new];
+  YCodeProject *second = [YCodeProject new];
+  [first
+      setProjectPath: [directory
+                         stringByAppendingPathComponent: @"First.xcodeproj"]];
+  [second
+      setProjectPath: [directory
+                         stringByAppendingPathComponent: @"Second.xcodeproj"]];
+  [documents addDocument: first];
+  [documents addDocument: second];
+  YCodeBuildSystem *firstBuild = [first buildSystem];
+  YCodeBuildSystem *secondBuild = [second buildSystem];
+  [firstBuild setValue: [NSNumber numberWithInt: YCodeBuildStatusRunning]
+                forKey: @"_status"];
+  [secondBuild setValue: [NSNumber numberWithInt: YCodeBuildStatusBuilding]
+                 forKey: @"_status"];
+  testAssert ([firstBuild runCommand: @"/bin/sleep"
+                       withArguments: [NSArray arrayWithObject: @"30"]]
+                  && [secondBuild runCommand: @"/bin/sleep"
+                               withArguments: [NSArray arrayWithObject: @"30"]],
+              @"Quit fixtures launch live project subprocesses");
+  NSTask *firstTask = [[firstBuild valueForKey: @"_currentTask"] retain];
+  NSTask *secondTask = [[secondBuild valueForKey: @"_currentTask"] retain];
+  AppController *app = [AppController new];
+  answerCloseAlert (NSAlertFirstButtonReturn);
+  testAssert (
+      [app applicationShouldTerminate: NSApp] == NSTerminateCancel &&
+          [firstTask isRunning] && [secondTask isRunning],
+      @"Cancel Quit leaves running programs and builds alive across projects");
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  testAssert ([app applicationShouldTerminate: NSApp] == NSTerminateNow,
+              @"Terminate and Quit permits application termination");
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 5];
+  while (([firstBuild isBusy] || [secondBuild isBusy]) &&
+         [deadline timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert (![firstTask isRunning] && ![secondTask isRunning],
+              @"Terminate and Quit stops subprocesses in every project");
+  testAssert ([app applicationShouldTerminate: NSApp] == NSTerminateNow,
+              @"Completed processes do not trigger another quit prompt");
+  [firstBuild stop];
+  [secondBuild stop];
+  [firstTask release];
+  [secondTask release];
+  [documents removeDocument: first];
+  [documents removeDocument: second];
+  [first close];
+  [second close];
+  [first release];
+  [second release];
+  [app release];
+#endif
 }
 
 static void
@@ -3711,6 +4081,86 @@ testLanguageServer (NSString *directory)
                                                   error: NULL];
   NSString *fixture = [[[NSFileManager defaultManager] currentDirectoryPath]
       stringByAppendingPathComponent: @"Fixtures/clangd-test-server.py"];
+  [YCodePreferences setLanguageServerMode: @"custom" path: fixture];
+  NSString *genericPath =
+      [directory stringByAppendingPathComponent: @"example.yclsp"];
+  NSDictionary *genericConfiguration = [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          fixture, @"Command", @"fixture-language", @"LanguageID",
+          [NSArray
+              arrayWithObjects: @"--generic", @"argument with spaces", nil],
+          @"Arguments",
+          [NSDictionary dictionaryWithObject: @"configured" forKey: @"fixture"],
+          @"InitializationOptions", nil];
+  YCodeLanguage *genericLanguage = [[YCodeLanguage alloc]
+      initWithDefinition: [NSDictionary dictionaryWithObjectsAndKeys:
+                                           @"generic-fixture", @"Identifier",
+                                           [NSArray arrayWithObject: @"yclsp"],
+                                           @"Extensions",
+                                           [NSDictionary dictionary],
+                                           @"Patterns", genericConfiguration,
+                                           @"LanguageServer", nil]];
+  NSMutableDictionary *extensions =
+      [[YCodeLanguageRegistry sharedRegistry] valueForKey: @"extensions"];
+  id previousLanguage = [[extensions objectForKey: @"yclsp"] retain];
+  [extensions setObject: genericLanguage forKey: @"yclsp"];
+  testAssert (
+      [[YCodeLanguageServer executablePathForPath: genericPath] isEqual: fixture]
+          && [[YCodeLanguageServer languageIDForPath: genericPath]
+              isEqual: @"fixture-language"],
+      @"Non-clangd bundles supply executable paths and language identifiers");
+  [YCodePreferences setLanguageServerMode: @"disabled" path: @""];
+  testAssert (![YCodeLanguageServer executablePathForPath: genericPath],
+              @"Disabled preference applies to every language server");
+  [YCodePreferences setLanguageServerMode: @"custom" path: @"/missing/clangd"];
+  testAssert (
+      [[YCodeLanguageServer executablePathForPath: genericPath]
+          isEqual: fixture],
+      @"Custom clangd preference does not replace other language servers");
+  YCodeLanguageServerProbe *genericProbe = [YCodeLanguageServerProbe new];
+  YCodeLanguageServer *genericServer =
+      [[YCodeLanguageServer alloc] initWithDelegate: genericProbe];
+  [genericServer setServerConfiguration: genericConfiguration];
+  testAssert ([genericServer startInDirectory: directory],
+              @"Configured stdio language server launches");
+  testAssert (![genericServer acceptsPath: @"other.m"],
+              @"Unrelated languages are isolated from the active server");
+  [genericServer synchronizePath: genericPath text: @"first😀\r\nline"];
+  [genericServer definitionForPath: genericPath offset: 0 context: @"generic"];
+  waitForLanguageServer (genericProbe);
+  testAssert (
+      !genericProbe->error &&
+          [[[genericProbe->result lastObject] objectForKey: @"observedText"]
+              isEqual: @"first😀\r\nline"],
+      @"Generic server receives initialization options, arguments, and documents");
+  genericProbe->completed = NO;
+  [genericServer synchronizePath: genericPath text: @"updated"];
+  [genericServer savedPath: genericPath];
+  [genericServer definitionForPath: genericPath
+                            offset: 0
+                           context: @"generic-change"];
+  waitForLanguageServer (genericProbe);
+  testAssert (
+      !genericProbe->error &&
+          [[[genericProbe->result lastObject] objectForKey: @"observedText"]
+              isEqual: @"updated"],
+      @"Incremental sync carries a UTF-16 replacement range and save includes requested text");
+  [genericServer
+      setServerConfiguration: [[[YCodeLanguageRegistry sharedRegistry]
+                                 languageForFile: @"other.m"]
+                                 languageServerConfiguration]];
+  testAssert (
+      ![genericServer isRunning] && [genericServer acceptsPath: @"other.m"]
+          && ![genericServer acceptsPath: genericPath],
+      @"Switching server configuration stops the old process and resets document ownership");
+  [genericServer release];
+  [genericProbe release];
+  if (previousLanguage)
+    [extensions setObject: previousLanguage forKey: @"yclsp"];
+  else
+    [extensions removeObjectForKey: @"yclsp"];
+  [previousLanguage release];
+  [genericLanguage release];
   [YCodePreferences setLanguageServerMode: @"custom" path: fixture];
   AppController *app = [AppController new];
   [app showPrefPanel: nil];
@@ -6394,9 +6844,154 @@ writeExecutable (NSString *path, NSString *contents)
 
 @end
 
+static NSData *
+dapMessage (NSString *json)
+{
+  NSData *body = [json dataUsingEncoding: NSUTF8StringEncoding];
+  NSString *header = [NSString stringWithFormat: @"Content-Length: %lu\r\n\r\n",
+                                                (unsigned long)[body length]];
+  NSMutableData *message = [NSMutableData
+      dataWithData: [header dataUsingEncoding: NSASCIIStringEncoding]];
+  [message appendData: body];
+  return message;
+}
+
+static void
+testLLDB (void)
+{
+  YCodeDebugger *debugger =
+      [[YCodeDebugger alloc] initWithBackendIdentifier: @"lldb"];
+  YCodeDebuggerProbe *probe = [YCodeDebuggerProbe new];
+  [debugger setDelegate: probe];
+  [debugger setSourceDirectory: @"/tmp/source tree"];
+  [debugger launchArgumentsForExecutable: @"/tmp/Product With Spaces"];
+  [debugger toggleBreakpointAtFile: @"Main.m" line: 7];
+  [debugger toggleBreakpointAtFile: @"Main.m" line: 9];
+  [debugger toggleBreakpointEnabledAtFile: @"Main.m" line: 9];
+  [debugger setCondition: @"i > 2" forBreakpoint: @"/tmp/source tree/Main.m:7"];
+  [debugger debuggerDidLaunch];
+  testAssert ([[debugger displayName] isEqual: @"LLDB"] &&
+                  [debugger supportsInspection] &&
+                  [probe->commands hasPrefix: @"Content-Length: "] &&
+                  [probe->commands containsString: @"initialize"]
+                  && ![debugger isReady],
+              @"LLDB initiates the DAP handshake before enabling Go");
+  NSData *reply = dapMessage (
+      @"{\"type\":\"response\",\"request_seq\":1,\"success\":true,\"body\":{\"supportsRestartRequest\":true}}");
+  [debugger receiveData: [reply subdataWithRange: NSMakeRange (0, 10)]];
+  testAssert (![debugger isReady], @"LLDB waits for a complete header");
+  [debugger receiveData: [reply subdataWithRange: NSMakeRange (10, [reply length]
+                                                                     - 10)]];
+  testAssert ([debugger canPerformAction: YCodeDebuggerRun],
+              @"LLDB waits for Go after initialize");
+  [debugger performAction: YCodeDebuggerRun];
+  testAssert ([probe->commands containsString: @"Product With Spaces"],
+              @"LLDB launches the executable as a single JSON value");
+  [probe->commands setString: @""];
+  [debugger receiveData: dapMessage (@"{\"event\":\"initialized\"}")];
+  NSRange separator = [probe->commands rangeOfString: @"\r\n\r\n"];
+  NSRange second = [probe->commands rangeOfString: @"Content-Length:"
+                                          options: NSBackwardsSearch];
+  NSDictionary *request = nil;
+  if (separator.location != NSNotFound && second.location != NSNotFound
+      && second.location > NSMaxRange (separator))
+    {
+      NSString *json = [probe->commands
+          substringWithRange: NSMakeRange (NSMaxRange (separator),
+                                          second.location
+                                              - NSMaxRange (separator))];
+      request = [NSJSONSerialization
+          JSONObjectWithData: [json dataUsingEncoding: NSUTF8StringEncoding]
+                     options: 0
+                       error: NULL];
+    }
+  NSArray *points =
+      [[request objectForKey: @"arguments"] objectForKey: @"breakpoints"];
+  testAssert (
+      [[request objectForKey: @"command"] isEqual: @"setBreakpoints"] &&
+          [points count] == 1 &&
+          [[[points lastObject] objectForKey: @"condition"] isEqual: @"i > 2"] &&
+          [probe->commands containsString: @"configurationDone"] &&
+          [debugger canPerformAction: YCodeDebuggerPause],
+      @"LLDB configures only enabled breakpoints with conditions before running");
+  NSMutableData *events = [NSMutableData
+      dataWithData:
+          dapMessage (
+              @"{\"event\":\"output\",\"body\":{\"output\":\"héllo\"}}")];
+  [events
+      appendData:
+          dapMessage (
+              @"{\"event\":\"stopped\",\"body\":{\"threadId\":42,\"reason\":\"breakpoint\"}}")];
+  [debugger receiveData: events];
+  testAssert (
+      [probe->output containsString: @"héllo"] &&
+          [probe->commands containsString: @"stackTrace"]
+          && ![debugger isRunning],
+      @"LLDB consumes multiple UTF-8 messages and requests the stopped stack");
+  [[debugger variables] setEnabled: YES];
+  [debugger
+      receiveData:
+          dapMessage (
+              @"{\"request_seq\":6,\"success\":true,\"body\":{\"stackFrames\":[{\"id\":12,\"name\":\"main\",\"line\":7,\"source\":{\"path\":\"Main.m\"}}]}}")];
+  testAssert ([probe->file isEqual: @"/tmp/source tree/Main.m"]
+                  && probe->line == 7 &&
+                  [probe->commands containsString: @"scopes"],
+              @"LLDB navigates to the selected frame and requests variables");
+  [debugger performAction: YCodeDebuggerNext];
+  [debugger
+      receiveData:
+          dapMessage (
+              @"{\"request_seq\":7,\"success\":true,\"body\":{\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":1}]}}")];
+  testAssert ([debugger isRunning] && ![debugger executionLine]
+                  && ![[[debugger variables] groups] count],
+              @"Resuming discards late LLDB inspection responses");
+  [debugger reset];
+  testAssert (![debugger isReady] &&
+                  [debugger breakpointStateAtFile: @"Main.m" line: 9]
+                      == YCodeBreakpointInactive,
+              @"LLDB reset retains disabled breakpoints");
+  [debugger setDelegate: nil];
+  [debugger release];
+  [probe release];
+}
+
+static void
+testProjectDebuggerSelection (NSString *directory)
+{
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"DebuggerSelection"];
+  [[NSFileManager defaultManager] createDirectoryAtPath: root
+                            withIntermediateDirectories: YES
+                                             attributes: nil
+                                                  error: NULL];
+  NSString *path = [root stringByAppendingPathComponent: @".ycode.plist"];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Test.xcodeproj"]];
+  YCodeBuildSystem *build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"gdb"],
+              @"Missing .ycode.plist selects GDB despite a user default");
+  [build release];
+  [[NSDictionary dictionary] writeToFile: path atomically: YES];
+  build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"gdb"],
+              @"Missing DebuggerBackend selects GDB");
+  [build release];
+  [[NSDictionary dictionaryWithObject: @"lldb"
+                               forKey: @"DebuggerBackend"] writeToFile: path
+                                                           atomically: YES];
+  build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"lldb"],
+              @"Project can opt into LLDB");
+  [build release];
+  [project release];
+  [[NSFileManager defaultManager] removeItemAtPath: root error: NULL];
+}
+
 static void
 testDebuggerBundles (NSString *directory)
 {
+  testLLDB ();
   NSString *resources = [[NSBundle mainBundle] pathForResource: @"Debuggers"
                                                         ofType: nil];
   testAssert ([resources length] > 0,
@@ -6491,6 +7086,7 @@ testDebuggerBundles (NSString *directory)
       objectForKey: @"YCodeDebuggerBackend"] retain];
   [[NSUserDefaults standardUserDefaults] setObject: @"missing-backend"
                                             forKey: @"YCodeDebuggerBackend"];
+  testProjectDebuggerSelection (directory);
   YCodeDebugger *missing = [YCodeDebugger new];
   testAssert (missing == nil,
               @"Unavailable default backend fails session creation safely");
@@ -10327,6 +10923,293 @@ testFrameworkDiscovery (NSString *directory)
 }
 
 static void
+testGSWebProjectTemplate (NSString *directory, BOOL webObjects)
+{
+  NSString *frameworkName = webObjects ? @"GSWebWO" : @"GSWeb";
+  NSString *name = webObjects ? @"WO Starter" : @"Web Starter";
+  NSString *productName = webObjects ? @"WO_Starter" : @"Web_Starter";
+  NSString *component = webObjects ? @"Main.wo" : @"Main.gswc";
+  NSString *product = [productName stringByAppendingPathExtension: @"gswa"];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  AppController *controller = AUTORELEASE ([[AppController alloc] init]);
+  NSView *accessory = [controller newProjectAccessoryView];
+  NSPopUpButton *frameworks = (NSPopUpButton *)[accessory viewWithTag: 102];
+  NSPopUpButton *formats = (NSPopUpButton *)[accessory viewWithTag: 101];
+  NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
+  [frameworks selectItemWithTitle: webObjects
+                                      ? @"GSWeb (WebObjects compatibility)"
+                                      : @"GSWeb"];
+  testAssert (
+      [[[frameworks selectedItem] representedObject] isEqual: frameworkName],
+      @"GSWeb framework choices retain distinct template identifiers");
+  [NSApp sendAction: [frameworks action]
+                 to: [frameworks target]
+               from: frameworks];
+  testAssert (
+      [[[formats selectedItem] representedObject] isEqual: @"GNUmakefile"]
+          && ![formats isEnabled],
+      @"GSWeb applications select GNUmakefile format");
+  [types selectItemAtIndex: 1];
+  [NSApp sendAction: [types action] to: [types target] from: types];
+  testAssert (
+      ![frameworks isEnabled] && [formats isEnabled] &&
+          [[[frameworks selectedItem] representedObject] isEqual: @"AppKit"],
+      @"Leaving Application clears GSWeb and restores format selection");
+  NSString *invalid = [directory stringByAppendingPathComponent: @"InvalidWeb"];
+  testAssert ([YCodeProject createNewProjectAtPath: invalid
+                                              name: @"InvalidWeb"
+                                              type: @"Xcode"
+                                       productType: @"Application"
+                              applicationFramework: frameworkName]
+                      == nil
+                  && ![manager fileExistsAtPath: invalid],
+              @"Unsupported GSWeb formats fail before creating files");
+  testAssert ([YCodeProject createNewProjectAtPath: invalid
+                                              name: @"InvalidWeb"
+                                              type: @"GNUmakefile"
+                                       productType: @"Tool"
+                              applicationFramework: frameworkName]
+                      == nil
+                  && ![manager fileExistsAtPath: invalid],
+              @"GSWeb is restricted to application templates");
+  NSString *path = [directory stringByAppendingPathComponent: name];
+  YCodeProject *project = [YCodeProject createNewProjectAtPath: path
+                                                          name: name
+                                                          type: @"GNUmakefile"
+                                                   productType: @"Application"
+                                          applicationFramework: frameworkName];
+  testAssert (project != nil && [project isDirectoryProject],
+              @"Create a GSWeb directory project with spaces in its name");
+  NSString *makefile =
+      [NSString stringWithContentsOfFile:
+                    [path stringByAppendingPathComponent: @"GNUmakefile"]
+                                encoding: NSUTF8StringEncoding
+                                   error: NULL];
+  testAssert (
+      [makefile rangeOfString: [@"GSWAPP_NAME = "
+                                  stringByAppendingString: productName]]
+                  .location
+              != NSNotFound
+          && [makefile rangeOfString: [@"_COMPONENTS = "
+                                         stringByAppendingString: component]]
+                     .location
+                 != NSNotFound
+          && [makefile rangeOfString: webObjects
+                                         ? @"/Auxiliary/gsweb_wo.make"
+                                         : @"ADDITIONAL_GSW_LIBS += -lGSWeb"]
+                     .location
+                 != NSNotFound
+          && [makefile rangeOfString: @"/gswapp.make"].location != NSNotFound &&
+          [makefile rangeOfString: @"MAIN_MODEL_FILE"].location == NSNotFound,
+      @"GSWeb makefiles package components and link the server framework");
+  NSDictionary *info = [NSDictionary
+      dictionaryWithContentsOfFile:
+          [path stringByAppendingPathComponent:
+                    [productName stringByAppendingString: @"Info.plist"]]];
+  testAssert (
+      [[info objectForKey: @"NSPrincipalClass"] isEqual: @"Application"] &&
+          [[[info objectForKey: @"defaults"]
+              objectForKey: webObjects ? @"WOHost" : @"GSWHost"]
+              isEqual: @"127.0.0.1"]
+          && [info objectForKey: @"NSMainNibFile"] == nil,
+      @"GSWeb metadata configures a local development server without AppKit nibs");
+  NSArray *files = [NSArray
+      arrayWithObjects: @"main.m", @"Application.h", @"Application.m",
+                       @"Main.h", @"Main.m", @"Session.h", @"Session.m",
+                       @"DirectAction.h", @"DirectAction.m",
+                       [component stringByAppendingPathComponent: @"Main.html"],
+                       [component
+                           stringByAppendingPathComponent: webObjects
+                                                              ? @"Main.wod"
+                                                              : @"Main.gswd"],
+                       [component
+                           stringByAppendingPathComponent: webObjects
+                                                              ? @"Main.woo"
+                                                              : @"Main.gswi"],
+                       @"README.md", nil];
+  NSEnumerator *enumerator = [files objectEnumerator];
+  NSString *file;
+  while ((file = [enumerator nextObject]) != nil)
+    testAssert (
+        [manager fileExistsAtPath: [path stringByAppendingPathComponent: file]],
+        [@"GSWeb starter contains " stringByAppendingString: file]);
+  testAssert (
+      [[[project settings] objectForKey: @"Executable"] isEqual: product],
+      @"GSWeb projects configure a relocatable bundle for Run and Debug");
+  NSString *entry = [NSString
+      stringWithContentsOfFile: [path stringByAppendingPathComponent: @"main.m"]
+                      encoding: NSUTF8StringEncoding
+                         error: NULL];
+  testAssert (
+      [entry rangeOfString: webObjects ? @"WOApplicationMain"
+                                      : @"GSWApplicationMain"]
+                  .location
+              != NSNotFound
+          && [entry rangeOfString: webObjects ? @"<WebObjects/WebObjects.h>"
+                                             : @"<GSWeb/GSWeb.h>"]
+                     .location
+                 != NSNotFound,
+      @"Each GSWeb mode uses its own header and application entry point");
+  testAssert (
+      [[[info objectForKey: @"defaults"]
+          objectForKey: webObjects ? @"WOPort" : @"GSWPort"] intValue]
+              == 9001
+          && [[info objectForKey: @"defaults"]
+                 objectForKey: webObjects ? @"GSWPort" : @"WOPort"]
+                 == nil,
+      @"GSWeb modes use their corresponding default names without mixing namespaces");
+  if (webObjects)
+    testAssert (
+        [makefile rangeOfString: @"-lGSWeb"].location == NSNotFound
+            && ![manager fileExistsAtPath: [path stringByAppendingPathComponent:
+                                                    @"Main.gswc"]],
+        @"Compatibility projects do not include native GSWeb linkage or components");
+  NSString *probe = [directory stringByAppendingPathComponent: @"Probe.gswa"];
+#ifdef GNUSTEP
+  NSString *infoPath =
+      [probe stringByAppendingPathComponent: @"Resources/Info-gnustep.plist"];
+  NSString *executable = [probe stringByAppendingPathComponent: @"Probe"];
+#else
+  NSString *infoPath =
+      [probe stringByAppendingPathComponent: @"Contents/Info.plist"];
+  NSString *executable =
+      [probe stringByAppendingPathComponent: @"Contents/MacOS/Probe"];
+#endif
+  [manager createDirectoryAtPath: [infoPath stringByDeletingLastPathComponent]
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [manager createDirectoryAtPath: [executable stringByDeletingLastPathComponent]
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [[NSDictionary dictionaryWithObjectsAndKeys: @"Probe", @"NSExecutable",
+                                              @"Probe", @"CFBundleExecutable",
+                                              nil] writeToFile: infoPath
+                                                    atomically: YES];
+  writeExecutable (executable, @"#!/bin/sh\nexit 0\n");
+  [[project settings] setObject: probe forKey: @"Executable"];
+  testAssert ([[[project buildSystem] findExecutable] isEqual: executable],
+              @"Directory-project launch resolves a GSWeb bundle executable");
+  [[project settings] setObject: directory forKey: @"Executable"];
+  testAssert ([[project buildSystem] findExecutable] == nil,
+              @"An ordinary directory cannot be launched as an executable");
+  [[project settings] setObject: product forKey: @"Executable"];
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--check-gsweb-build"])
+    {
+      YCodeBuildSystem *build = [project buildSystem];
+      testAssert ([build build], @"Ycode starts the generated GSWeb build");
+      waitForBuild (build, NO);
+      testAssert (
+          [build status] == YCodeBuildStatusSuccess &&
+              [[build findExecutable] length] > 0,
+          @"Ycode builds the GSWeb application and resolves its bundle executable");
+    }
+  [project stopWatchingFiles];
+}
+
+static void
+testGSWebBrowserOpening (void)
+{
+  YCodeBrowserRoutingTest *routing
+      = AUTORELEASE ([[YCodeBrowserRoutingTest alloc] initWithProject: nil]);
+  NSURL *url = [NSURL URLWithString: @"http://localhost:9001/"];
+  routing->workspaceAvailable = YES;
+  routing->systemAvailable = YES;
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id previous = [[defaults objectForKey: @"YCodeUseSystemBrowser"] retain];
+  [defaults removeObjectForKey: @"YCodeUseSystemBrowser"];
+  testAssert ([YCodePreferences useSystemBrowser],
+              @"OS browser preference defaults to enabled");
+  testAssert ([routing openGSWebURL: url] && routing->systemAttempts == 1
+                  && routing->workspaceAttempts == 0,
+              @"Default browser routing bypasses the GNUstep browser");
+  AppController *preferences = [AppController new];
+  [preferences showPrefPanel: nil];
+  NSPopUpButton *groups = [preferences valueForKey: @"preferencesGroup"];
+  [groups selectItemWithTitle: @"Run"];
+  [groups sendAction: [groups action] to: [groups target]];
+  NSButton *checkbox = [preferences valueForKey: @"systemBrowserCheckbox"];
+  testAssert ([checkbox state] == NSOnState
+                  && ![[checkbox superview] isHidden],
+              @"Run preferences expose the enabled OS browser checkbox");
+  [checkbox performClick: nil];
+  testAssert (![YCodePreferences useSystemBrowser],
+              @"OS browser checkbox saves the disabled preference");
+  [preferences showPrefPanel: nil];
+  testAssert ([checkbox state] == NSOffState,
+              @"Reopening preferences preserves the browser choice");
+  [[preferences valueForKey: @"preferencesPanel"] orderOut: nil];
+  [preferences release];
+  routing->systemAttempts = 0;
+  testAssert (
+      [routing openGSWebURL: url] && routing->workspaceAttempts == 1
+          && routing->systemAttempts == 0,
+      @"A registered workspace browser takes precedence over the OS fallback");
+  routing->workspaceAvailable = NO;
+  testAssert ([routing openGSWebURL: url] && routing->systemAttempts == 1,
+              @"A missing or failed workspace browser uses the OS default");
+  routing->systemAvailable = NO;
+  testAssert (
+      ![routing openGSWebURL: url],
+      @"Browser launch failure is reported when neither handler succeeds");
+  [YCodePreferences setUseSystemBrowser: YES];
+  routing->workspaceAvailable = YES;
+  NSUInteger attempts = routing->workspaceAttempts;
+  testAssert (
+      ![routing openGSWebURL: url] && routing->workspaceAttempts == attempts,
+      @"OS browser preference does not switch to GNUstep on launch failure");
+  if (previous)
+    [defaults setObject: previous forKey: @"YCodeUseSystemBrowser"];
+  else
+    [defaults removeObjectForKey: @"YCodeUseSystemBrowser"];
+  [defaults synchronize];
+  RELEASE (previous);
+  YCodeBrowserTestBuildSystem *build = AUTORELEASE (
+      [[YCodeBrowserTestBuildSystem alloc] initWithProject: nil]);
+  NSString *prefix = @"Application running. To use direct connect enter\n";
+  NSString *native = [prefix
+      stringByAppendingString:
+          @"http://127.0.0.1:9123/GSWeb/Starter.gswa/0/\nin your web Browser.\n"];
+  [build prepareGSWebRun: YES];
+  [build openGSWebBrowserFromOutput: @"http://127.0.0.1:9001/\n"];
+  [build openGSWebBrowserFromOutput: [native substringToIndex: [prefix length]
+                                                             + 12]];
+  testAssert (build->openedURLs == 0,
+              @"GSWeb browser waits for the startup marker and complete URL");
+  [build openGSWebBrowserFromOutput: native];
+  [build openGSWebBrowserFromOutput: native];
+  testAssert (build->openedURLs == 1 &&
+                  [[build->lastURL absoluteString]
+                      isEqual: @"http://127.0.0.1:9123/GSWeb/Starter.gswa/0/"],
+              @"GSWeb opens its reported URL with custom port once per run");
+  [build prepareGSWebRun: NO];
+  [build openGSWebBrowserFromOutput: native];
+  testAssert (build->openedURLs == 1,
+              @"Ordinary executables do not trigger browser opening");
+  [build prepareGSWebRun: YES];
+  [build openGSWebBrowserFromOutput:
+             [prefix stringByAppendingString: @"file:///tmp/test\n"]];
+  testAssert (build->openedURLs == 1, @"GSWeb browser only accepts web URLs");
+  [build
+      openGSWebBrowserFromOutput:
+          [prefix stringByAppendingString:
+                      @"http://localhost:9234/WebObjects/Starter.woa/0/\n"]];
+  testAssert (build->openedURLs == 2 &&
+                  [[build->lastURL port] intValue] == 9234,
+              @"A subsequent compatibility run opens its own URL");
+}
+
+static void
+testGSWebProjectTemplates (NSString *directory)
+{
+  testGSWebBrowserOpening ();
+  testGSWebProjectTemplate (directory, NO);
+  testGSWebProjectTemplate (directory, YES);
+}
+
+static void
 testUIKitProjectTemplates (NSString *directory)
 {
   AppController *controller = AUTORELEASE ([[AppController alloc] init]);
@@ -10334,9 +11217,9 @@ testUIKitProjectTemplates (NSString *directory)
   NSPopUpButton *frameworks = (NSPopUpButton *)[accessory viewWithTag: 102];
   NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
   testAssert (
-      [frameworks numberOfItems] == 2 &&
+      [frameworks numberOfItems] == 4 &&
           [[[frameworks selectedItem] representedObject] isEqual: @"AppKit"],
-      @"New applications offer AppKit and UIKit and default to AppKit");
+      @"New applications offer AppKit, UIKit and both GSWeb modes and default to AppKit");
   testAssert ([[frameworks itemAtIndex: 1] isEnabled] ==
                   [YCodeProject supportsUIKitApplications],
               @"UIKit choice reflects installed GNUstep development support");
@@ -11404,6 +12287,286 @@ testMatchingDelimiters (void)
   else
     [defaults removeObjectForKey: @"YCodeDisableMatchingDelimiters"];
   [saved release];
+}
+
+/* Exercise native editing callbacks without replacing the shared text editor. */
+@interface YCodeTestModeProvider : NSObject
+{
+@public
+  BOOL invalidEdit;
+  BOOL raises;
+}
+
+@end
+@implementation YCodeTestModeProvider
+- (NSString *) language: (YCodeLanguage *)language
+    indentationForText: (NSString *)text
+             selection: (NSRange)selection
+           indentWidth: (NSUInteger)width
+              tabWidth: (NSUInteger)tabWidth
+              usesTabs: (BOOL)tabs
+{
+  if (raises)
+    [NSException raise: @"Fixture" format: @"Indentation failure"];
+  return invalidEdit ? @"not whitespace" : @"   ";
+}
+
+- (NSDictionary *) language: (YCodeLanguage *)language
+                formatText: (NSString *)text
+                 selection: (NSRange)selection
+{
+  if (raises)
+    [NSException raise: @"Fixture" format: @"Formatting failure"];
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          [text uppercaseString], @"Text",
+          [NSValue valueWithRange: invalidEdit
+                                      ? NSMakeRange (NSNotFound, 1)
+                                      : NSMakeRange (0, [text length])],
+          @"Range", nil];
+}
+
+- (NSDictionary *) language: (YCodeLanguage *)language
+            performCommand: (NSString *)identifier
+                      text: (NSString *)text
+                 selection: (NSRange)selection
+{
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys: @"replacement", @"Text",
+                                   [NSValue valueWithRange: selection],
+                                   @"Range", nil];
+}
+
+@end
+
+static void
+testLanguageEditingHooks (NSString *directory)
+{
+  YCodeTestModeProvider *provider = [YCodeTestModeProvider new];
+  NSDictionary *command = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"replace", @"Identifier",
+                                   @"Replace Selection", @"Title", @"",
+                                   @"KeyEquivalent", nil];
+  NSMutableDictionary *definition = [NSMutableDictionary
+      dictionaryWithObjectsAndKeys: @"fixture-mode", @"Identifier",
+                                   [NSArray arrayWithObject: @"ycmode"],
+                                   @"Extensions", [NSDictionary dictionary],
+                                   @"Patterns",
+                                   [NSArray arrayWithObject: command],
+                                   @"Commands", nil];
+  YCodeLanguage *language =
+      [[YCodeLanguage alloc] initWithDefinition: definition provider: provider];
+  testAssert (
+      language != nil,
+      @"Executable provider accepts valid commands and editing callbacks");
+  YCodeLanguage *invalid =
+      [[YCodeLanguage alloc] initWithDefinition: definition];
+  testAssert (!invalid,
+              @"Data-only bundles cannot register unimplemented commands");
+  [invalid release];
+  [definition setObject: [NSArray arrayWithObjects: command, command, nil]
+                 forKey: @"Commands"];
+  invalid = [[YCodeLanguage alloc] initWithDefinition: definition
+                                             provider: provider];
+  testAssert (!invalid,
+              @"Duplicate command identifiers reject the definition");
+  [invalid release];
+  NSMutableDictionary *extensions =
+      [[YCodeLanguageRegistry sharedRegistry] valueForKey: @"extensions"];
+  id previous = [[extensions objectForKey: @"ycmode"] retain];
+  [extensions setObject: language forKey: @"ycmode"];
+  NSMenu *savedMenu = [[NSApp mainMenu] retain];
+  NSMenu *savedWindowsMenu = [[NSApp windowsMenu] retain];
+  NSMenu *savedServicesMenu = [[NSApp servicesMenu] retain];
+  [NSApp setMainMenu: nil];
+  AppController *app = [AppController new];
+  [app awakeFromNib];
+  NSMenu *editMenu = [[[NSApp mainMenu] itemWithTitle: @"Edit"] submenu];
+  NSMenu *commandsMenu =
+      [[editMenu itemWithTitle: @"Language Commands"] submenu];
+  NSMenuItem *registeredItem = (NSMenuItem *)[commandsMenu
+      itemWithTitle: @"fixture-mode: Replace Selection"];
+  testAssert (
+      registeredItem != nil &&
+          [registeredItem action] == @selector (performLanguageCommand:) &&
+          [[editMenu itemWithTitle: @"Format Document"] action] ==
+              @selector (formatLanguageDocument:),
+      @"Application menu exposes provider commands and formatting through the responder chain");
+
+  YCodeEditorDocument *document = [[YCodeEditorDocument alloc]
+      initWithFilePath: [directory
+                           stringByAppendingPathComponent: @"hooks.ycmode"]
+               content: @"hello"];
+  YCodeTextView *view = (YCodeTextView *)[document textView];
+  NSWindow *window =
+      [[NSWindow alloc] initWithContentRect: NSMakeRect (0, 0, 400, 300)
+                                  styleMask: NSTitledWindowMask
+                                    backing: NSBackingStoreBuffered
+                                      defer: NO];
+  [window setReleasedWhenClosed: NO];
+  [window setContentView: [document editorView]];
+  [window makeFirstResponder: view];
+  [view setSelectedRange: NSMakeRange (5, 0)];
+  [view insertNewline: nil];
+  testAssert ([[view string] isEqual: @"hello\n   "],
+              @"Provider indentation runs through the standard text editor");
+  [document setContent: @"hello"];
+  [view setSelectedRange: NSMakeRange (0, 5)];
+  NSUndoManager *undo = [view undoManager];
+  [undo removeAllActions];
+  [undo beginUndoGrouping];
+  [view formatLanguageDocument: nil];
+  [undo endUndoGrouping];
+  testAssert ([[view string] isEqual: @"HELLO"] && [document isModified],
+              @"Formatting marks the shared document modified");
+  [undo undo];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Provider formatting is undoable");
+  NSMenuItem *item =
+      [[NSMenuItem alloc] initWithTitle: @"Replace"
+                                 action: @selector (performLanguageCommand:)
+                          keyEquivalent: @""];
+  [item
+      setRepresentedObject: [NSDictionary
+                               dictionaryWithObjectsAndKeys: language,
+                                                            @"Language",
+                                                            command,
+                                                            @"Command", nil]];
+  testAssert ([view validateMenuItem: item],
+              @"Registered command is enabled for its language");
+  [view setSelectedRange: NSMakeRange (0, 5)];
+  [undo beginUndoGrouping];
+  [view performLanguageCommand: item];
+  [undo endUndoGrouping];
+  testAssert ([[view string] isEqual: @"replacement"],
+              @"Command replaces the selected text");
+  [undo undo];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Language command is undoable");
+  provider->invalidEdit = YES;
+  [view formatLanguageDocument: nil];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Out-of-range provider edits cannot corrupt the document");
+  [view setSelectedRange: NSMakeRange (5, 0)];
+  [view insertNewline: nil];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Invalid indentation falls back to built-in rules");
+  provider->raises = YES;
+  [view formatLanguageDocument: nil];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Provider exceptions leave text intact");
+  provider->raises = NO;
+  provider->invalidEdit = NO;
+  [view setEditable: NO];
+  testAssert (![view validateMenuItem: item],
+              @"Read-only documents disable provider commands");
+  [view formatLanguageDocument: nil];
+  [view performLanguageCommand: item];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Provider actions leave read-only documents unchanged");
+  [view setEditable: YES];
+  [view setFilePath: @"unrelated.py"];
+  testAssert (![view validateMenuItem: item],
+              @"Language command is disabled for other modes");
+  [view performLanguageCommand: item];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Inactive commands cannot modify another language");
+  [item release];
+  [window close];
+  [window release];
+  [document release];
+  [NSApp setMainMenu: savedMenu];
+  [NSApp setWindowsMenu: savedWindowsMenu];
+  [NSApp setServicesMenu: savedServicesMenu];
+  [savedMenu release];
+  [savedWindowsMenu release];
+  [savedServicesMenu release];
+  [app release];
+  if (previous)
+    [extensions setObject: previous forKey: @"ycmode"];
+  else
+    [extensions removeObjectForKey: @"ycmode"];
+  [previous release];
+  [language release];
+  [provider release];
+}
+
+static void
+testInstalledPluginSDK (NSString *workspace)
+{
+  YCodeLanguageRegistry *languages = [[YCodeLanguageRegistry alloc]
+      initWithSearchPaths:
+          [NSArray arrayWithObject: [workspace stringByAppendingPathComponent:
+                                                  @"Language"]]];
+  YCodeLanguage *language = [languages languageForFile: @"example.sdk-source"];
+  testAssert ([[language identifier] isEqual: @"sdk-example"],
+              @"Installed SDK language bundle loads its executable provider");
+  id provider = [language editingProvider];
+  NSDictionary *edit = [provider language: language
+                               formatText: @"  note  "
+                                selection: NSMakeRange (0, 0)];
+  testAssert ([[edit objectForKey: @"Text"] isEqual: @"note\n"],
+              @"External provider formatting callback is callable");
+  edit = [provider language: language
+             performCommand: @"uppercase"
+                       text: @"note"
+                  selection: NSMakeRange (0, 4)];
+  testAssert ([[edit objectForKey: @"Text"] isEqual: @"NOTE"],
+              @"External provider command callback is callable");
+  testAssert (
+      [[provider language: language
+          indentationForText: @"note"
+                   selection: NSMakeRange (4, 0)
+                 indentWidth: 3
+                    tabWidth: 8
+                    usesTabs: NO] isEqual: @"   "],
+      @"External provider indentation uses the installed callback contract");
+  [languages release];
+
+  YCodeEditorRegistry *editors = [[YCodeEditorRegistry alloc]
+      initWithSearchPaths:
+          [NSArray
+              arrayWithObject: [workspace
+                                  stringByAppendingPathComponent: @"Editor"]]];
+  NSString *path =
+      [workspace stringByAppendingPathComponent: @"example.sdk-note"];
+  [@"original" writeToFile: path
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  Class editor = [editors editorClassForFilePath: path];
+  testAssert (editor != Nil &&
+                  [editor isSubclassOfClass: [YCodeEditorDocument class]],
+              @"External editor resolves its superclass from the Ycode host");
+  YCodeEditorDocument *document = [[editor alloc] initWithFilePath: path];
+  testAssert ([document loadFromFile] &&
+                  [[document content] isEqual: @"original"] &&
+                  [document editorView] != nil && [document isEditable],
+              @"External editor loads a document and supplies its view");
+  [document setContent: @"saved from external bundle"];
+  testAssert ([document isModified] && [document saveToFile]
+                  && ![document isModified] &&
+                  [[NSString stringWithContentsOfFile: path
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL]
+                      isEqual: @"saved from external bundle"],
+              @"External editor uses host modification and save handling");
+  [document release];
+  [editors release];
+
+  YCodeDebuggerRegistry *debuggers = [[YCodeDebuggerRegistry alloc]
+      initWithSearchPaths:
+          [NSArray arrayWithObject: [workspace stringByAppendingPathComponent:
+                                                  @"Debugger"]]];
+  id<YCodeDebuggerBackend> backend =
+      [debuggers newBackendWithIdentifier: @"org.gnustep.ycode.sdk.debugger"];
+  testAssert (
+      backend != nil && ![backend isReady]
+          && ![backend canPerformAction: YCodeDebuggerRun] &&
+          [backend launchCommandForExecutable: @"unused"] == nil,
+      @"External debugger skeleton registers without pretending to implement a debugger");
+  [backend release];
+  [debuggers release];
 }
 
 static void
@@ -12596,6 +13759,9 @@ captureWorkflowPanel (id controller, NSString *filename)
   if (![directory length])
     return;
   NSPanel *panel = [controller valueForKey: @"_panel"];
+  [panel makeKeyAndOrderFront: nil];
+  [[NSRunLoop currentRunLoop]
+      runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]];
   [panel display];
   NSView *view = [panel contentView];
   NSBitmapImageRep *bitmap =
@@ -12605,6 +13771,1011 @@ captureWorkflowPanel (id controller, NSString *filename)
                                       properties: [NSDictionary dictionary]];
   [data writeToFile: [directory stringByAppendingPathComponent: filename]
          atomically: YES];
+}
+
+static void
+testGitHistoryGraph (NSString *directory)
+{
+#ifndef _WIN32
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id oldCount = [[defaults objectForKey: @"YCodeGitHistoryCommitCount"] retain];
+  [defaults setInteger: 50 forKey: @"YCodeGitHistoryCommitCount"];
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"Graph Repository"];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Graph Author", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"graph@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"--allow-empty",
+                                               @"-m", @"Base", nil]);
+  NSString *branch = [YCodeGitController branchForDirectory: root];
+  NSString *base = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"checkout", @"-b", @"feature", nil]);
+  [@"feature change\n"
+      writeToFile: [root stringByAppendingPathComponent: @"feature.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"add", @"feature.txt", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"-m",
+                                               @"Feature commit", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", branch, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"--allow-empty",
+                                               @"-m", @"Main commit", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"merge", @"--no-ff", @"feature",
+                                         @"-m", @"Merge feature", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"tag", @"release-test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", @"-b", @"unmerged",
+                                               base, nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"commit", @"--allow-empty", @"-m",
+                                         @"Unmerged commit", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"checkout", branch, nil]);
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Graph.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  [git history: nil];
+  waitForWorkflowGit (git);
+  NSArray *rows = [git valueForKey: @"_historyRows"];
+  NSUInteger count = 0, i, feature = NSNotFound;
+  BOOL connectors = NO, tags = NO;
+  for (i = 0; i < [rows count]; i++)
+    {
+      NSDictionary *row = [rows objectAtIndex: i];
+      if ([row objectForKey: @"hash"])
+        count++;
+      if ([[row objectForKey: @"parents"] count] == 2 &&
+          [[[row objectForKey: @"graph"] objectForKey: @"edges"] count] >= 2)
+        connectors = YES;
+      if ([[row objectForKey: @"subject"] isEqual: @"Feature commit"])
+        feature = i;
+      if ([[row objectForKey: @"refs"] length] &&
+          [[row objectForKey: @"refs"] rangeOfString: @"release-test"].location
+              != NSNotFound)
+        tags = YES;
+    }
+  testAssert (
+      count == 4 && [rows count] == 4 && connectors && tags,
+      @"Current-branch history shows merge connectors and branch/tag decorations");
+  NSTableView *table = [git valueForKey: @"_history"];
+  if (feature != NSNotFound)
+    [table selectRowIndexes: [NSIndexSet indexSetWithIndex: feature]
+        byExtendingSelection: NO];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+feature change"]
+              .location
+          != NSNotFound,
+      @"Selecting a graph commit automatically displays its patch");
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  rows = [git valueForKey: @"_historyRows"];
+  testAssert ([table selectedRow] >= 0 &&
+                  [[[rows objectAtIndex: [table selectedRow]]
+                      objectForKey: @"subject"] isEqual: @"Feature commit"],
+              @"More History preserves the selected commit");
+  NSPopUpButton *scope = [git valueForKey: @"_historyScope"];
+  [scope selectItemAtIndex: 1];
+  [git historyScopeChanged: nil];
+  waitForWorkflowGit (git);
+  rows = [git valueForKey: @"_historyRows"];
+  count = 0;
+  for (i = 0; i < [rows count]; i++)
+    if ([[rows objectAtIndex: i] objectForKey: @"hash"])
+      count++;
+  testAssert (
+      count == 5 &&
+          [[git valueForKey: @"_historyLimit"] unsignedIntegerValue] == 100,
+      @"All Branches includes unmerged history and retains the commit limit");
+  NSTextField *countField = [git valueForKey: @"_historyCount"];
+  [countField setStringValue: @"0"];
+  [git historyCountChanged: nil];
+  testAssert (![git isBusy] && [[git valueForKey: @"_historyRows"] count] == 5,
+              @"Invalid commit counts leave the existing graph intact");
+  [countField setStringValue: @"2"];
+  [git historyCountChanged: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyRows"] count] == 2 &&
+                  [defaults integerForKey: @"YCodeGitHistoryCommitCount"] == 2,
+              @"GUI commit count limits history and saves the preference");
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyRows"] count] == 4 &&
+                  [countField integerValue] == 4,
+              @"More History doubles the displayed count");
+  [countField setStringValue: @"250"];
+  [git historyCountChanged: nil];
+  waitForWorkflowGit (git);
+  YCodeGitController *reopened =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  testAssert ([[reopened valueForKey: @"_historyCount"] integerValue] == 250,
+              @"New Source Control panels restore the chosen count");
+  [reopened close];
+  [reopened release];
+  NSPopUpButton *view = [git valueForKey: @"_historyView"];
+  [view selectItemAtIndex: 0];
+  [git historyViewChanged: nil];
+  testAssert (
+      [[table enclosingScrollView] isHidden]
+          && ![[[git valueForKey: @"_table"] enclosingScrollView] isHidden],
+      @"Changes view restores the working-tree table");
+  if ([[[NSProcessInfo processInfo] arguments]
+          containsObject: @"--git-graph-screenshot"])
+    {
+      [git history: nil];
+      waitForWorkflowGit (git);
+      NSView *content = [[git valueForKey: @"_panel"] contentView];
+      [[content window] display];
+      NSBitmapImageRep *bitmap =
+          [content bitmapImageRepForCachingDisplayInRect: [content bounds]];
+      [content cacheDisplayInRect: [content bounds] toBitmapImageRep: bitmap];
+      [[bitmap representationUsingType: NSPNGFileType
+                            properties: [NSDictionary dictionary]]
+          writeToFile: @"/tmp/ycode-git-graph.png"
+           atomically: YES];
+    }
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+  if (oldCount)
+    [defaults setObject: oldCount forKey: @"YCodeGitHistoryCommitCount"];
+  else
+    [defaults removeObjectForKey: @"YCodeGitHistoryCommitCount"];
+  [defaults synchronize];
+  [oldCount release];
+#endif
+}
+
+static void
+testGitCollaboration (NSString *temporaryDirectory)
+{
+#ifndef _WIN32
+  id oldHistoryCount = [[[NSUserDefaults standardUserDefaults]
+      objectForKey: @"YCodeGitHistoryCommitCount"] retain];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root =
+      [temporaryDirectory stringByAppendingPathComponent: @"Git Collaboration"];
+  NSString *remote = [temporaryDirectory
+      stringByAppendingPathComponent: @"Collaboration Remote.git"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"ycode@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"init", @"--bare", remote, nil]);
+  NSString *file = [root stringByAppendingPathComponent: @"shared.txt"];
+  [@"base\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Main.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  [window showWindow: nil];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  [git diff: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+base"].location
+          != NSNotFound,
+      @"Review displays a new file as an addition without staging it");
+  [[git valueForKey: @"_message"] setStringValue: @"Initial subject"];
+  [[git valueForKey: @"_body"] setString: @"First body line\nSecond body line"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *message = workflowGit (
+      root, [NSArray arrayWithObjects: @"log", @"-1", @"--format=%B", nil]);
+  testAssert (
+      [message rangeOfString:
+                   @"Initial subject\n\nFirst body line\nSecond body line"]
+              .location
+          != NSNotFound,
+      @"Commit preserves a subject and multiline body");
+  NSString *mainBranch = [YCodeGitController branchForDirectory: root];
+  [[git valueForKey: @"_remote"] setStringValue: @"origin"];
+  [[git valueForKey: @"_remoteURL"] setStringValue: remote];
+  [git saveRemote: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: remote]
+              .location
+          != NSNotFound,
+      @"Remote setup displays the actual push URL");
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (
+          root, [NSArray arrayWithObjects: @"rev-parse", @"@{upstream}", nil])
+          isEqual: workflowGit (root, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Publishing a branch establishes its upstream");
+  [[git valueForKey: @"_branch"] setStringValue: @"topic"];
+  [git createBranch: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[YCodeGitController branchForDirectory: root] isEqual: @"topic"],
+              @"Create Branch switches to the new local branch");
+  [[git valueForKey: @"_branch"] setStringValue: mainBranch];
+  [git switchBranch: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[YCodeGitController branchForDirectory: root] isEqual: mainBranch],
+      @"Switch Branch selects an existing branch");
+
+  /* Another project window in the same repository must protect its buffers. */
+  YCodeProject *sibling = [YCodeProject new];
+  [sibling
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Sibling.xcodeproj"]];
+  YCodeWindowController *other = [YCodeWindowController new];
+  [other setProject: sibling];
+  [other showWindow: nil];
+  [[window editorController] openFile: file];
+  [[other editorController] openFile: file];
+  YCodeEditorDocument *otherDocument =
+      [[other editorController] documentForFilePath: file];
+  [otherDocument setContent: @"unsaved sibling\n"];
+  [otherDocument setModified: YES];
+  [@"disk change\n" writeToFile: file
+                     atomically: YES
+                       encoding: NSUTF8StringEncoding
+                          error: NULL];
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  selectWorkflowGitPaths (git, [NSArray arrayWithObject: @"shared.txt"]);
+  [git stage: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_status"] stringValue]
+              rangeOfString: @"all project windows"]
+                  .location
+              != NSNotFound,
+      @"Stage refuses unsaved sibling-window edits even when the owner has a clean copy");
+  [git revert: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_status"] stringValue]
+              rangeOfString: @"unsaved edits"]
+                  .location
+              != NSNotFound,
+      @"Revert checks every project's buffers before showing confirmation");
+  [[git valueForKey: @"_branch"] setStringValue: @"topic"];
+  [git switchBranch: nil];
+  testAssert (
+      ![git isBusy] &&
+          [[YCodeGitController branchForDirectory: root] isEqual: mainBranch],
+      @"Branch switching refuses unsaved sibling editors");
+  [@"base\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [otherDocument setModified: NO];
+  [otherDocument reloadFromFile];
+  [[[window editorController] documentForFilePath: file]
+      checkForExternalChanges];
+  [other close];
+  [other release];
+  [sibling release];
+
+  /* Simulate another developer and fetch/pull their commit using the panel. */
+  NSString *peer =
+      [temporaryDirectory stringByAppendingPathComponent: @"Peer Clone"];
+  workflowGit (root, [NSArray arrayWithObjects: @"clone", @"--branch",
+                                               mainBranch, remote, peer, nil]);
+  workflowGit (
+      peer, [NSArray arrayWithObjects: @"config", @"user.name", @"Peer", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"peer@example.invalid", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (peer, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  [@"peer edit\n"
+      writeToFile: [peer stringByAppendingPathComponent: @"shared.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  workflowGit (
+      peer, [NSArray arrayWithObjects: @"commit", @"-am", @"Peer change", nil]);
+  workflowGit (peer, [NSArray arrayWithObject: @"push"]);
+  [git fetch: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: @"+0 -1"]
+              .location
+          != NSNotFound,
+      @"Fetch refreshes upstream ahead/behind counts");
+  [git pull: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (root,
+                    [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+          isEqual: workflowGit (peer, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Pull fast-forwards to the selected remote branch");
+  testAssert ([[[[window editorController] documentForFilePath: file] content]
+                  isEqual: @"peer edit\n"],
+              @"Pull refreshes open editors");
+  [git setUpstream: nil];
+  waitForWorkflowGit (git);
+  [git history: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_history"] numberOfRows] == 2,
+              @"History exposes selectable commits");
+  [git showCommit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_details"] string] rangeOfString: @"+peer edit"]
+              .location
+          != NSNotFound,
+      @"Commit review includes its changed-file patch");
+  NSUInteger previousHistoryLimit =
+      [[git valueForKey: @"_historyLimit"] unsignedIntegerValue];
+  [git moreHistory: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_historyLimit"] unsignedIntegerValue]
+                  == MIN (previousHistoryLimit * 2, 100000),
+              @"More History expands the history window");
+
+  /* Refuse divergent Pull without creating a merge or rewriting local history. */
+  NSString *base = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  [@"ours\n" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Local divergence"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *ours = [workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+      stringByTrimmingCharactersInSet: [NSCharacterSet newlineCharacterSet]];
+  [@"theirs\n" writeToFile: [peer stringByAppendingPathComponent: @"shared.txt"]
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  workflowGit (peer, [NSArray arrayWithObjects: @"commit", @"-am",
+                                               @"Peer divergence", nil]);
+  workflowGit (peer, [NSArray arrayWithObject: @"push"]);
+  [git pull: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound
+          && [[workflowGit (
+              root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+              stringByTrimmingCharactersInSet: [NSCharacterSet
+                                                  newlineCharacterSet]]
+              isEqual: ours],
+      @"Divergent Pull fails without merging or rebasing");
+
+  /* A three-way index provides deterministic base/ours/theirs without a modal merge. */
+  NSString *theirs = [@"origin/" stringByAppendingString: mainBranch];
+  workflowGit (root, [NSArray arrayWithObjects: @"read-tree", @"-i", @"-m",
+                                               base, ours, theirs, nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  [git conflicts: nil];
+  testAssert ([[git valueForKey: @"_table"] numberOfSelectedRows] == 1,
+              @"Conflicts navigates to unmerged paths");
+  [git reviewConflict: nil];
+  waitForWorkflowGit (git);
+  captureWorkflowPanel (
+      [NSDictionary dictionaryWithObject: [git valueForKey: @"_conflictPanel"]
+                                  forKey: @"_panel"],
+      @"git-merge.png");
+  NSArray *stages = [git valueForKey: @"_conflictViews"];
+  testAssert ([stages count] == 3 &&
+                  [[[stages objectAtIndex: 0] string] isEqual: @"peer edit\n"] &&
+                  [[[stages objectAtIndex: 1] string] isEqual: @"ours\n"] &&
+                  [[[stages objectAtIndex: 2] string] isEqual: @"theirs\n"],
+              @"Merge View shows the actual three Git index stages");
+  [[git valueForKey: @"_resolution"] setString: @"resolved\n"];
+  [git applyResolution: nil];
+  YCodeEditorDocument *document =
+      [[window editorController] documentForFilePath: file];
+  testAssert ([[document content] isEqual: @"resolved\n"] &&
+                  [document isModified],
+              @"Merge resolution is an unsaved editor edit");
+  [[[document textView] undoManager] undo];
+  testAssert ([[document content] isEqual: @"ours\n"],
+              @"Merge resolution can be undone");
+  [document setModified: NO];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"reset", @"--mixed", @"HEAD", nil]);
+
+  /* Live output and cancellation of TERM-resistant hook descendants. */
+  NSString *hooks = [root stringByAppendingPathComponent: @".git/hooks"];
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               hooks, nil]);
+  NSString *hook = [hooks stringByAppendingPathComponent: @"pre-commit"];
+  [@"#!/bin/sh\ntrap '' TERM\necho live-hook-output\nsleep 30 &\necho $! > .git/ycode-child-pid\nwait\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"pending hook commit\n" writeToFile: file
+                             atomically: YES
+                               encoding: NSUTF8StringEncoding
+                                  error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Cancelled hook commit"];
+  [git commit: nil];
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 10];
+  while ([git isBusy] && [deadline timeIntervalSinceNow] > 0 &&
+         [[[git valueForKey: @"_details"] string]
+             rangeOfString: @"live-hook-output"]
+                 .location
+             == NSNotFound)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert ([git isBusy] &&
+                  [[[git valueForKey: @"_details"] string]
+                      rangeOfString: @"live-hook-output"]
+                          .location
+                      != NSNotFound,
+              @"Git output streams while a hook is still running");
+  [git cancel: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![git isBusy] &&
+          [[[git valueForKey: @"_message"] stringValue]
+              isEqual: @"Cancelled hook commit"],
+      @"Cancellation releases the panel even when descendants ignore TERM");
+#ifdef __linux__
+  int childPID =
+      [[NSString stringWithContentsOfFile: [root stringByAppendingPathComponent:
+                                                    @".git/ycode-child-pid"]
+                                 encoding: NSUTF8StringEncoding
+                                    error: NULL] intValue];
+  NSString *childState = [NSString
+      stringWithContentsOfFile: [NSString
+                                   stringWithFormat: @"/proc/%d/stat", childPID]
+                      encoding: NSUTF8StringEncoding
+                         error: NULL];
+  testAssert (
+      childPID > 0
+          && (!childState ||
+              [childState rangeOfString: @") Z"].location != NSNotFound),
+      @"Cancellation kills the hook's child process, not just the Git parent");
+#endif
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  id savedTimeout = [[defaults objectForKey: @"YCodeGitCommandTimeout"] retain];
+  [defaults setDouble: 1 forKey: @"YCodeGitCommandTimeout"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_timedOut"] boolValue],
+              @"A command deadline stops a stalled hook");
+  if (savedTimeout)
+    [defaults setObject: savedTimeout forKey: @"YCodeGitCommandTimeout"];
+  else
+    [defaults removeObjectForKey: @"YCodeGitCommandTimeout"];
+  [savedTimeout release];
+  [manager removeItemAtPath: hook error: NULL];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_entries"] count] == 0,
+              @"Git remains usable after cancellation and timeout");
+  /* A hook can leave a child holding stdout after Git itself has exited. */
+  [@"#!/bin/sh\necho parent-will-exit\nsleep 30 &\nexit 0\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"inherited pipe\n" writeToFile: file
+                        atomically: YES
+                          encoding: NSUTF8StringEncoding
+                             error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Inherited pipe commit"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![git isBusy] && [[git valueForKey: @"_timedOut"] boolValue],
+      @"A descendant holding stdout after Git exits cannot leave the panel busy");
+  [manager removeItemAtPath: hook error: NULL];
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  /* Branch metadata must distinguish detached HEAD from an unnamed branch. */
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"checkout", @"--detach", @"HEAD", nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_summary"] stringValue] rangeOfString: @"detached"]
+              .location
+          != NSNotFound,
+      @"Detached HEAD is explicit in repository state");
+  [[git valueForKey: @"_branch"] setStringValue: mainBranch];
+  [git switchBranch: nil];
+  waitForWorkflowGit (git);
+  captureWorkflowPanel (git, @"git-collaboration.png");
+  /* Closing the actual panel must release a live process, not merely hide it. */
+  [@"#!/bin/sh\necho close-hook-start\nsleep 30 &\nwait\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: hook
+                   error: NULL];
+  [@"closing panel\n" writeToFile: file
+                       atomically: YES
+                         encoding: NSUTF8StringEncoding
+                            error: NULL];
+  [[git valueForKey: @"_message"] setStringValue: @"Panel close"];
+  [git commit: nil];
+  deadline = [NSDate dateWithTimeIntervalSinceNow: 10];
+  while ([git isBusy] && [deadline timeIntervalSinceNow] > 0 &&
+         [[[git valueForKey: @"_details"] string]
+             rangeOfString: @"close-hook-start"]
+                 .location
+             == NSNotFound)
+    [[NSRunLoop currentRunLoop]
+        runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  testAssert ([git isBusy], @"Close fixture reaches a running Git command");
+  [[git valueForKey: @"_panel"] close];
+  testAssert (![git isBusy] && [[git valueForKey: @"_closed"] boolValue] &&
+                  [git valueForKey: @"_timer"] == nil,
+              @"Panel closure stops Git and releases its deadline timer");
+  [git show];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![[git valueForKey: @"_closed"] boolValue],
+      @"Source Control can reopen after cancelling through panel closure");
+
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+  if (oldHistoryCount)
+    [[NSUserDefaults standardUserDefaults]
+        setObject: oldHistoryCount
+           forKey: @"YCodeGitHistoryCommitCount"];
+  else
+    [[NSUserDefaults standardUserDefaults]
+        removeObjectForKey: @"YCodeGitHistoryCommitCount"];
+  [[NSUserDefaults standardUserDefaults] synchronize];
+  [oldHistoryCount release];
+#endif
+}
+
+static void
+testGitHubSharing (NSString *temporaryDirectory)
+{
+#if defined(GNUSTEP) && !defined(_WIN32)
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root = [temporaryDirectory
+      stringByAppendingPathComponent: @"GitHub Project With Spaces"];
+  NSString *bin =
+      [temporaryDirectory stringByAppendingPathComponent: @"fake-gh"];
+  NSString *log =
+      [temporaryDirectory stringByAppendingPathComponent: @"gh-arguments.txt"];
+  NSString *bare =
+      [temporaryDirectory stringByAppendingPathComponent: @"github-remote.git"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [manager createDirectoryAtPath: bin
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  NSString *script
+      = @"#!/bin/sh\nset -eu\nprintf '%s\\n' \"$@\" >> \"$YCODE_FAKE_GH_LOG\"\ncase \"$1:$2\" in\nauth:status) test \"${YCODE_FAKE_GH_FAIL_AUTH:-0}\" = 0; exit $?;;\nrepo:create) shift 3;;\n*) exit 99;;\nesac\nsource= remote=\nwhile test $# -gt 0; do\ncase \"$1\" in\n--source) source=$2; shift 2;;\n--remote) remote=$2; shift 2;;\n*) shift;;\nesac\ndone\ngit -C \"$source\" remote add \"$remote\" \"$YCODE_FAKE_GH_REMOTE\"\ngit -C \"$source\" push -u \"$remote\" HEAD\n";
+  NSString *tool = [bin stringByAppendingPathComponent: @"gh"];
+  [script writeToFile: tool
+           atomically: YES
+             encoding: NSUTF8StringEncoding
+                error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: tool
+                   error: NULL];
+  NSProcessInfo *info = [NSProcessInfo processInfo];
+  NSDictionary *old = [[info environment] copy];
+  [info setValue: [bin
+                     stringByAppendingFormat: @":%@",
+                                             [old objectForKey: @"PATH"] ?: @""]
+      inEnvironment: @"PATH"];
+  [info setValue: log inEnvironment: @"YCODE_FAKE_GH_LOG"];
+  [info setValue: bare inEnvironment: @"YCODE_FAKE_GH_REMOTE"];
+  [info setValue: @"0" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"--bare", bare, nil]);
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Example.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git runArguments: [NSArray arrayWithObject: @"init"]
+          operation: @"initialize repository"];
+  waitForWorkflowGit (git);
+  testAssert ([[git valueForKey: @"_root"] isEqual: root],
+              @"Sharing can initialize a project repository");
+  [git beginGitHubPublishWithName: @"example" remote: @"origin" private: YES];
+  waitForWorkflowGit (git);
+  testAssert (![manager fileExistsAtPath: log],
+              @"An initial commit is required before contacting GitHub");
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"test@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  NSString *file = [root stringByAppendingPathComponent: @"hello.txt"];
+  [@"hello" writeToFile: file
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"add", @".", nil]);
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"commit", @"-m", @"Initial", nil]);
+  [@"changed" writeToFile: file
+               atomically: YES
+                 encoding: NSUTF8StringEncoding
+                    error: NULL];
+  [git beginGitHubPublishWithName: @"example" remote: @"origin" private: YES];
+  waitForWorkflowGit (git);
+  testAssert (![manager fileExistsAtPath: log],
+              @"Uncommitted files prevent GitHub creation");
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"checkout", @"--", @"hello.txt", nil]);
+  testAssert (![git beginGitHubPublishWithName: @"--public"
+                                        remote: @"origin"
+                                       private: YES],
+              @"GitHub names cannot inject command options");
+  answerCloseAlert (0);
+  [git shareOnGitHub: nil];
+  testAssert (![git isBusy] && ![manager fileExistsAtPath: log],
+              @"Cancelling the GitHub dialog does not contact GitHub");
+  [info setValue: @"1" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  answerCloseAlert (1);
+  [git shareOnGitHub: nil];
+  testAssert (
+      [[git valueForKey: @"_githubArguments"] containsObject: @"--private"],
+      @"The GitHub dialog defaults to private visibility");
+  waitForWorkflowGit (git);
+  NSString *record = [NSString stringWithContentsOfFile: log
+                                               encoding: NSUTF8StringEncoding
+                                                  error: NULL];
+  testAssert (
+      [record rangeOfString: @"create"].location == NSNotFound &&
+          [[[[git valueForKey: @"_details"] string] description]
+              rangeOfString: @"gh auth login"]
+                  .location
+              != NSNotFound,
+      @"Authentication failure stops creation and explains how to log in");
+  [info setValue: @"0" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
+  [git beginGitHubPublishWithName: @"owner/example"
+                           remote: @"origin"
+                          private: YES];
+  waitForWorkflowGit (git);
+  record = [NSString stringWithContentsOfFile: log
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL];
+  testAssert (
+      [record rangeOfString: @"owner/example\n--private\n--source\n"].location
+              != NSNotFound
+          && [record rangeOfString: root].location != NSNotFound &&
+          [workflowGit (bare,
+                        [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+              isEqual: workflowGit (root,
+                                   [NSArray arrayWithObjects: @"rev-parse",
+                                                             @"HEAD", nil])],
+      @"GitHub CLI receives private visibility and a literal source path, and uploads commits");
+  NSUInteger length = [record length];
+  [git beginGitHubPublishWithName: @"other" remote: @"origin" private: NO];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[NSString stringWithContentsOfFile: log
+                                 encoding: NSUTF8StringEncoding
+                                    error: NULL] length]
+          == length,
+      @"An existing remote stops repository creation without overwriting it");
+  [git beginGitHubPublishWithName: @"public-example"
+                           remote: @"github"
+                          private: NO];
+  waitForWorkflowGit (git);
+  record = [NSString stringWithContentsOfFile: log
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL];
+  testAssert (
+      [record rangeOfString: @"public-example\n--public\n"].location
+              != NSNotFound
+          && [[git valueForKey: @"_remotes"] containsObject: @"github"],
+      @"Explicit public sharing adds a new remote and refreshes the panel");
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+  NSArray *keys = [NSArray arrayWithObjects: @"PATH", @"YCODE_FAKE_GH_LOG",
+                                            @"YCODE_FAKE_GH_REMOTE",
+                                            @"YCODE_FAKE_GH_FAIL_AUTH", nil];
+  NSEnumerator *enumerator = [keys objectEnumerator];
+  NSString *key;
+  while ((key = [enumerator nextObject]))
+    [info setValue: [old objectForKey: key] inEnvironment: key];
+  [old release];
+#endif
+}
+
+static void
+testGitCommitAndPush (NSString *temporaryDirectory)
+{
+#ifndef _WIN32
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root =
+      [temporaryDirectory stringByAppendingPathComponent: @"Commit And Push"];
+  [manager createDirectoryAtPath: root
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  workflowGit (root, [NSArray arrayWithObjects: @"init", @"-q", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.name",
+                                               @"Ycode Test", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"user.email",
+                                               @"test@example.invalid", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"commit.gpgSign",
+                                               @"false", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                               @"/dev/null", nil]);
+  NSString *first = [root stringByAppendingPathComponent: @"First File.txt"];
+  NSString *deleted = [root stringByAppendingPathComponent: @"Deleted.txt"];
+  [@"original\n" writeToFile: first
+                  atomically: YES
+                    encoding: NSUTF8StringEncoding
+                       error: NULL];
+  [@"delete me\n" writeToFile: deleted
+                   atomically: YES
+                     encoding: NSUTF8StringEncoding
+                        error: NULL];
+  [@"ignored.txt\n"
+      writeToFile: [root stringByAppendingPathComponent: @".gitignore"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root
+                         stringByAppendingPathComponent: @"Example.xcodeproj"]];
+  YCodeWindowController *window = [YCodeWindowController new];
+  [window setProject: project];
+  [window showWindow: nil];
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: window];
+  [git show];
+  waitForWorkflowGit (git);
+  NSTextField *message = [git valueForKey: @"_message"];
+  [message setStringValue: @"Initial all-files commit"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[git valueForKey: @"_entries"] count] == 0
+          && ![[message stringValue] length],
+      @"Commit includes untracked files without manual staging, including an unborn branch");
+  [@"staged version\n" writeToFile: first
+                        atomically: YES
+                          encoding: NSUTF8StringEncoding
+                             error: NULL];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"add", @"--", @"First File.txt", nil]);
+  [[window editorController] openFile: first];
+  YCodeEditorDocument *editorDocument =
+      [[window editorController] documentForFilePath: first];
+  [editorDocument setContent: @"latest unsaved version\n"];
+  [editorDocument setModified: YES];
+  [manager removeItemAtPath: deleted error: NULL];
+  [@"new\n" writeToFile: [root stringByAppendingPathComponent: @"New.txt"]
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  [@"ignored\n"
+      writeToFile: [root stringByAppendingPathComponent: @"ignored.txt"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [message setStringValue: @"All changes $(literal)"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (
+          root,
+          [NSArray arrayWithObjects: @"show", @"HEAD:First File.txt", nil])
+          isEqual: @"latest unsaved version\n"]
+          && ![editorDocument isModified],
+      @"Commit saves editor contents and replaces an older staged version");
+  NSString *files = workflowGit (
+      root,
+      [NSArray arrayWithObjects: @"ls-tree", @"--name-only", @"HEAD", nil]);
+  testAssert (
+      [files rangeOfString: @"New.txt"].location != NSNotFound &&
+          [files rangeOfString: @"Deleted.txt"].location == NSNotFound &&
+          [files rangeOfString: @"ignored.txt"].location == NSNotFound &&
+          [[git valueForKey: @"_entries"] count] == 0,
+      @"Commit includes additions and deletions but respects ignored files");
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+              .location
+          != NSNotFound,
+      @"Push without a remote reports failure");
+  NSString *remote = [temporaryDirectory
+      stringByAppendingPathComponent: @"Remote With Spaces.git"];
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"init", @"--bare", remote, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"remote", @"add", @"origin",
+                                               remote, nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"config", @"push.default",
+                                               @"current", nil]);
+  [git refresh: nil];
+  waitForWorkflowGit (git);
+  [git push: nil];
+  waitForWorkflowGit (git);
+  NSString *branch = [YCodeGitController branchForDirectory: root];
+  testAssert (
+      [workflowGit (remote,
+                    [NSArray arrayWithObjects: @"rev-parse", branch, nil])
+          isEqual: workflowGit (root, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Push publishes the committed branch to a local bare remote");
+  [message setStringValue: @"Retain failed message"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[message stringValue] isEqual: @"Retain failed message"] &&
+          [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound,
+      @"Failed commit retains its message and reports the Git error");
+  [@"changed\n" writeToFile: [root stringByAppendingPathComponent: @"New.txt"]
+                 atomically: YES
+                   encoding: NSUTF8StringEncoding
+                      error: NULL];
+  NSString *head = workflowGit (
+      root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil]);
+  NSString *lock = [root stringByAppendingPathComponent: @".git/index.lock"];
+  [@"locked" writeToFile: lock
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert ([workflowGit (
+                  root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+                  isEqual: head]
+                  && [[[git valueForKey: @"_status"] stringValue]
+                         rangeOfString: @"stage all for commit failed"]
+                             .location
+                         != NSNotFound,
+              @"Failed staging does not proceed to commit");
+  [manager removeItemAtPath: lock error: NULL];
+  /* Build an unmerged index without invoking an interactive merge driver. */
+  [@"conflicting version\n" writeToFile: first
+                             atomically: YES
+                               encoding: NSUTF8StringEncoding
+                                  error: NULL];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"add", @"--", @"First File.txt", nil]);
+  NSString *tree = [workflowGit (root, [NSArray arrayWithObject: @"write-tree"])
+      stringByTrimmingCharactersInSet: [NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  workflowGit (
+      root, [NSArray arrayWithObjects: @"read-tree", @"--reset", @"HEAD", nil]);
+  workflowGit (root, [NSArray arrayWithObjects: @"read-tree", @"-i", @"-m",
+                                               @"HEAD^", @"HEAD", tree, nil]);
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (root, [NSArray arrayWithObjects: @"ls-files", @"-u", nil])
+          length]
+              > 0
+          && [[[git valueForKey: @"_status"] stringValue]
+                 rangeOfString: @"Resolve conflicts"]
+                     .location
+                 != NSNotFound
+          &&
+          [workflowGit (root, [NSArray arrayWithObjects: @"rev-parse", @"HEAD",
+                                                        nil]) isEqual: head],
+      @"Commit refuses unresolved conflicts without silently staging their resolution");
+  workflowGit (root,
+               [NSArray arrayWithObjects: @"reset", @"--mixed", @"HEAD", nil]);
+  [message setStringValue: @"Commit before rejected push"];
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  NSString *remoteHead = workflowGit (
+      remote, [NSArray arrayWithObjects: @"rev-parse", branch, nil]);
+  NSString *hooks = [remote stringByAppendingPathComponent: @"hooks"];
+  workflowGit (remote, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
+                                                 hooks, nil]);
+  NSString *hook = [hooks stringByAppendingPathComponent: @"pre-receive"];
+  [@"#!/bin/sh\necho rejected-by-test >&2\nexit 1\n"
+      writeToFile: hook
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager
+      setAttributes: [NSDictionary
+                        dictionaryWithObject: [NSNumber
+                                                 numberWithUnsignedLong: 0755]
+                                      forKey: NSFilePosixPermissions]
+       ofItemAtPath: hook
+              error: NULL];
+  [git push: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (remote, [NSArray arrayWithObjects: @"rev-parse", branch,
+                                                      nil]) isEqual: remoteHead]
+          &&
+          [[[git valueForKey: @"_status"] stringValue] rangeOfString: @"failed"]
+                  .location
+              != NSNotFound
+          && [[[git valueForKey: @"_details"] string]
+                 rangeOfString: @"rejected-by-test"]
+                     .location
+                 != NSNotFound,
+      @"Rejected push preserves remote history and displays the server error");
+  [git close];
+  [git release];
+  [window close];
+  [window release];
+  [project release];
+#endif
 }
 
 static void
@@ -13143,6 +15314,107 @@ testPrinting (void)
   [document release];
 }
 
+static void
+testGitOutputEscapes (void)
+{
+  YCodeGitController *git =
+      [[YCodeGitController alloc] initWithWindowController: nil];
+  NSTextView *details = [git valueForKey: @"_details"];
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject:
+                @"\033[31mred\033[0m normal\033]0;hidden title\007\033[2K!"];
+  testAssert (
+      [[details string] isEqual: @"red normal!"],
+      @"Git output decodes ANSI colors and consumes OSC and cursor controls");
+  NSTextStorage *storage = [details textStorage];
+  NSColor *red = [storage attribute: NSForegroundColorAttributeName
+                            atIndex: 0
+                     effectiveRange: NULL];
+  NSColor *normal = [storage attribute: NSForegroundColorAttributeName
+                               atIndex: 3
+                        effectiveRange: NULL];
+  testAssert (![red isEqual: normal] &&
+                  [normal isEqual: [YCodePreferences terminalForegroundColor]],
+              @"ANSI reset restores the Git terminal foreground");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"ready \033[3"];
+  testAssert ([[details string] isEqual: @"ready "],
+              @"Git streaming output hides incomplete escape sequences");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"ready \033[32mdone\033[39m!"];
+  testAssert ([[details string] isEqual: @"ready done!"],
+              @"Git cumulative output completes a split escape sequence");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"new command"];
+  testAssert ([[[details textStorage] attribute: NSForegroundColorAttributeName
+                                        atIndex: 0
+                                 effectiveRange: NULL]
+                  isEqual: [YCodePreferences terminalForegroundColor]],
+              @"Git styles do not leak into the next command");
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"\033[1mheader\033[0m\n+added\n-removed\n"];
+  [git performSelector: @selector (colorDiff)];
+  testAssert (
+      [[details string] isEqual: @"header\n+added\n-removed\n"]
+          && ![[[details textStorage] attribute: NSForegroundColorAttributeName
+                                        atIndex: 7
+                                 effectiveRange: NULL]
+              isEqual: [[details textStorage]
+                               attribute: NSForegroundColorAttributeName
+                                 atIndex: 14
+                          effectiveRange: NULL]],
+      @"Git diff highlighting uses decoded line positions");
+  [git setValue: @"push" forKey: @"_operation"];
+  [git
+      performSelector: @selector (setDetailsOutput:)
+           withObject:
+               @"Enumerating objects: 4, done.\nWriting objects:  25%\rWriting objects: 100%\033[K\nremote: checking\rremote: done\033[K\n"];
+  YCodeTerminalView *progress = [git valueForKey: @"_progress"];
+  NSString *screen = [progress screenText];
+  testAssert (![progress isHidden] && [[details enclosingScrollView] isHidden]
+                  && ![progress isRunning],
+              @"Push uses the terminal renderer without starting a shell");
+  testAssert (
+      [screen rangeOfString: @"25%"].location == NSNotFound &&
+          [screen rangeOfString: @"Writing objects: 100%"].location
+              != NSNotFound
+          && [screen rangeOfString: @"remote: done"].location != NSNotFound &&
+          [screen rangeOfString: @"checking"].location == NSNotFound,
+      @"Push carriage returns and erase-line controls replace progress in place");
+  YCodeTerminalParser *parser = [progress valueForKey: @"_terminal"];
+  YCodeTerminalGlyph glyph;
+  testAssert ([parser getGlyph: &glyph row: 1 column: 0] && glyph.chars[0] == 'W',
+              @"Piped push newlines begin at column zero");
+  [progress resetOutput];
+  [progress consumeData: [@"Writing objects:  25%\r\033["
+                            dataUsingEncoding: NSUTF8StringEncoding]];
+  [progress consumeData: [@"2KWriting objects: 100%\n"
+                            dataUsingEncoding: NSUTF8StringEncoding]];
+  testAssert (
+      [[progress screenText] rangeOfString: @"Writing objects: 100%"].location
+              != NSNotFound
+          &&
+          [[progress screenText] rangeOfString: @"25%"].location == NSNotFound,
+      @"Push terminal preserves parser state across output chunks");
+  [git
+      performSelector: @selector (setDetailsOutput:)
+           withObject:
+               @"Git push complete.\nWriting objects: 25%\rWriting objects: 100%\n"];
+  testAssert (
+      [[progress screenText] rangeOfString: @"Git push complete."].location
+              != NSNotFound
+          &&
+          [[progress screenText] rangeOfString: @"25%"].location == NSNotFound,
+      @"Completed push output retains terminal progress semantics");
+  [git setValue: @"history" forKey: @"_operation"];
+  [git performSelector: @selector (setDetailsOutput:)
+            withObject: @"commit history"];
+  testAssert ([progress isHidden] && ![[details enclosingScrollView] isHidden]
+                  && [[details string] isEqual: @"commit history"],
+              @"History restores the selectable transcript after a push");
+  [git release];
+}
+
 int
 main (void)
 {
@@ -13161,6 +15433,12 @@ main (void)
 
   [NSApplication sharedApplication];
   NSArray *arguments = [[NSProcessInfo processInfo] arguments];
+  if ([arguments containsObject: @"--check-startup"])
+    {
+      testApplicationStartup ();
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-group-removal"])
     {
       testDesktopTrash (temporaryDirectory);
@@ -13196,10 +15474,53 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-git-output"])
+    {
+      testGitOutputEscapes ();
+      NSLog (@"Ycode Git output checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
+  if ([arguments containsObject: @"--check-github-sharing"])
+    {
+      testGitHubSharing (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode GitHub sharing checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
+  if ([arguments containsObject: @"--check-git-graph"])
+    {
+      testGitHistoryGraph (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode Git graph checks: %lu failures", (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
+  if ([arguments containsObject: @"--check-git-commit-push"])
+    {
+      testGitOutputEscapes ();
+      testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode Git commit and push checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-project-workflows"])
     {
       [NSApp finishLaunching];
       testApplicationStartup ();
+      testGitOutputEscapes ();
+      testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode project workflow checks: %lu failures",
@@ -13343,9 +15664,24 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-plugin-sdk"])
+    {
+      NSUInteger option = [arguments indexOfObject: @"--check-plugin-sdk"];
+      if (option + 1 >= [arguments count])
+        testAssert (
+            NO, @"--check-plugin-sdk requires an external examples directory");
+      else
+        testInstalledPluginSDK ([arguments objectAtIndex: option + 1]);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode installed plugin SDK checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-languages"])
     {
       testLanguageBundles (temporaryDirectory);
+      testLanguageEditingHooks (temporaryDirectory);
       testSyntaxHighlighting ();
       [[NSFileManager defaultManager] removeItemAtPath: temporaryDirectory
                                                  error: NULL];
@@ -13428,9 +15764,19 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-project-settings"])
+    {
+      testProjectBuildSettings (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode project settings checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-close-files"])
     {
       testCloseModifiedFiles (temporaryDirectory);
+      testQuitRunningProjects (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode close-file checks: %lu failures",
              (unsigned long)failures);
@@ -13524,6 +15870,11 @@ main (void)
     {
       testResultNavigation (temporaryDirectory);
       testSearchAndTestNavigator (temporaryDirectory);
+      testGitOutputEscapes ();
+      testGitCommitAndPush (temporaryDirectory);
+      testGitHubSharing (temporaryDirectory);
+      testGitCollaboration (temporaryDirectory);
+      testGitHistoryGraph (temporaryDirectory);
       testProjectWorkflows (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode test navigation checks: %lu failures",
@@ -13548,6 +15899,20 @@ main (void)
       BOOL passed = [expected length] ? [sdk isEqual: expected] : sdk == nil;
       [pool drain];
       return passed ? 0 : 1;
+    }
+  if ([arguments containsObject: @"--check-gsweb-projects"] ||
+      [arguments containsObject: @"--check-gsweb-build"])
+    {
+      NSString *directory = [arguments count] == 3
+                                ? [arguments objectAtIndex: 2]
+                                : temporaryDirectory;
+      testGSWebProjectTemplates (directory);
+      if ([arguments count] != 3)
+        [manager removeItemAtPath: directory error: NULL];
+      NSLog (@"Ycode GSWeb template checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
     }
   if ([arguments containsObject: @"--check-uikit-projects"])
     {
@@ -13744,6 +16109,7 @@ main (void)
   testAppKitResourceTypes (temporaryDirectory);
   testFrameworkDiscovery (temporaryDirectory);
   testUIKitProjectTemplates (temporaryDirectory);
+  testGSWebProjectTemplates (temporaryDirectory);
   testApplicationStartup ();
   testHelp ();
   testTerminal (temporaryDirectory);
@@ -13764,11 +16130,14 @@ main (void)
   testDebugSessionGutter (temporaryDirectory);
   testBreakpointFileTypes ();
   testLanguageBundles (temporaryDirectory);
+  testLanguageEditingHooks (temporaryDirectory);
   testSyntaxHighlighting ();
   testDebuggerBundles (temporaryDirectory);
   testDebuggerVariables ();
   testDebuggerInspection ();
+  testProjectBuildSettings (temporaryDirectory);
   testCloseModifiedFiles (temporaryDirectory);
+  testQuitRunningProjects (temporaryDirectory);
   testFindReplace (temporaryDirectory);
   testFileWatchingPreference (temporaryDirectory);
   testFileModificationTracking (temporaryDirectory);
@@ -14158,6 +16527,11 @@ main (void)
   testProjectCenterExport (temporaryDirectory);
   testResultNavigation (temporaryDirectory);
   testSearchAndTestNavigator (temporaryDirectory);
+  testGitOutputEscapes ();
+  testGitCommitAndPush (temporaryDirectory);
+  testGitHubSharing (temporaryDirectory);
+  testGitCollaboration (temporaryDirectory);
+  testGitHistoryGraph (temporaryDirectory);
   testArchitectureSelection (temporaryDirectory);
   testMakefileOpening (temporaryDirectory);
   testMakeDirectory (temporaryDirectory);

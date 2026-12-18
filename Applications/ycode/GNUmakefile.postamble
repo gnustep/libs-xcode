@@ -41,13 +41,32 @@
 
 # Build the hosted XCTest helper before application resources are copied.
 before-all::
+	$(MAKE) -C GitProcess all
 	$(MAKE) -C CompilerCapture all
 	$(MAKE) -C TestHost all
 	$(MAKE) -C DebuggerBundles all
 	$(MAKE) -C EditorBundles all
 
 before-clean::
+	$(MAKE) -C GitProcess clean
 	$(MAKE) -C CompilerCapture clean
 	$(MAKE) -C TestHost clean
 	$(MAKE) -C DebuggerBundles clean
 	$(MAKE) -C EditorBundles clean
+	$(MAKE) -C SDK clean
+
+# Install only the supported public interfaces, not every application header.
+.PHONY: install-sdk uninstall-sdk check-sdk
+install-sdk:
+	$(MAKE) -C SDK install
+uninstall-sdk:
+	$(MAKE) -C SDK uninstall
+check-sdk:
+	$(MAKE) -C Tests all
+	python3 SDK/check-sdk.py
+
+after-install::
+	$(MAKE) -C SDK install
+
+after-uninstall::
+	$(MAKE) -C SDK uninstall

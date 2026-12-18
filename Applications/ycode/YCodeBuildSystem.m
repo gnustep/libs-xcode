@@ -24,12 +24,17 @@
 
 #import "YCodeBuildSystem.h"
 #import "YCodeProject.h"
+#import "YCodePreferences.h"
 #import <XCode/XCode.h>
 #include <signal.h>
 
 @interface YCodeBuildSystem (Private)
 - (BOOL) runCommand: (NSString *)command withArguments: (NSArray *)arguments;
 - (BOOL) launchProduct;
+- (void) openGSWebBrowserFromOutput: (NSString *)output;
+- (BOOL) openGSWebURL: (NSURL *)url;
+- (BOOL) openWorkspaceURL: (NSURL *)url;
+- (BOOL) openSystemURL: (NSURL *)url;
 - (BOOL) launchNextTestBundle;
 - (NSString *) testHostProductForTarget: (PBXTarget *)target;
 - (NSString *) findExecutable;
@@ -522,10 +527,21 @@
 {
   if (!_debugger)
     {
-      NSString *identifier =
-          [[_project settings] objectForKey: @"DebuggerBackend"];
-      if (![identifier isKindOfClass: [NSString class]])
-        identifier = nil;
+      NSString *directory = [_project projectDirectoryPath];
+      NSDictionary *settings =
+          [directory length]
+              ? [NSDictionary
+                    dictionaryWithContentsOfFile:
+                        [directory
+                            stringByAppendingPathComponent: @".ycode.plist"]]
+              : nil;
+      id identifier = [settings objectForKey: @"DebuggerBackend"];
+      if ([identifier isKindOfClass: [NSString class]])
+        identifier =
+            [identifier stringByTrimmingCharactersInSet:
+                            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      if (![identifier isKindOfClass: [NSString class]] || ![identifier length])
+        identifier = @"gdb";
       _debugger = [[YCodeDebugger alloc] initWithBackendIdentifier: identifier];
       [_debugger setDelegate: self];
       [_debugger setSourceDirectory: [_project projectDirectoryPath]];
@@ -557,7 +573,7 @@
     {
       [self
           reportError:
-              @"The selected debugger backend is unavailable. Check DebuggerBackend in the project settings or the YCodeDebuggerBackend user default, and installed debugger bundles.\n"];
+              @"The selected debugger backend is unavailable. Check DebuggerBackend in .ycode.plist and the installed debugger bundles.\n"];
       return NO;
     }
   _debugAfterBuild = YES;
@@ -684,6 +700,15 @@
         [(id)_delegate buildSystemDidFinishRun: self];
       return NO;
     }
+  _gsWebRun = NO;
+  _gsWebBrowserOpened = NO;
+  NSEnumerator *components =
+      [[executablePath pathComponents] objectEnumerator];
+  NSString *component;
+  while ((component = [components nextObject]))
+    if ([[component pathExtension] isEqual: @"gswa"] ||
+        [[component pathExtension] isEqual: @"woa"])
+      _gsWebRun = YES;
   _status = YCodeBuildStatusRunning;
   _debugging = debug;
   if ([_delegate respondsToSelector: @selector (buildSystemDidStartRun:)])
@@ -1348,6 +1373,8 @@
       [_currentTask launch];
       [outputHandle readInBackgroundAndNotify];
       [errorHandle readInBackgroundAndNotify];
+      if (_debugging)
+        [_debugger debuggerDidLaunch];
       return YES;
     }
   @catch (NSException *exception)
@@ -1396,7 +1423,12 @@
             stringByAppendingPathComponent: path];
       BOOL directory = NO;
       NSFileManager *manager = [NSFileManager defaultManager];
-      return [manager fileExistsAtPath: path isDirectory: &directory]
+      if (![manager fileExistsAtPath: path isDirectory: &directory])
+        return nil;
+      if (directory)
+        path = [[NSBundle bundleWithPath: path] executablePath];
+      return [path length] &&
+                     [manager fileExistsAtPath: path isDirectory: &directory]
                      && !directory && [manager isExecutableFileAtPath: path]
                  ? path
                  : nil;
@@ -1623,7 +1655,93 @@
                                               didReceiveOutput:)])
         [(id)_delegate buildSystem: self didReceiveOutput: output];
     }
+  [self openGSWebBrowserFromOutput: isError ? _buildErrors : _buildOutput];
   [handle readInBackgroundAndNotify];
+}
+
+- (void) openGSWebBrowserFromOutput: (NSString *)output
+{
+  if (!_gsWebRun || _gsWebBrowserOpened || _debugging
+      || _status != YCodeBuildStatusRunning || _runStopped)
+    return;
+  output = [output stringByReplacingOccurrencesOfString: @"\r\n"
+                                             withString: @"\n"];
+  NSString *marker = @"Application running. To use direct connect enter\n";
+  NSRange start = [output rangeOfString: marker];
+  if (start.location == NSNotFound)
+    return;
+  NSUInteger offset = NSMaxRange (start);
+  NSRange end =
+      [output rangeOfString: @"\n"
+                    options: 0
+                      range: NSMakeRange (offset, [output length] - offset)];
+  if (end.location == NSNotFound)
+    return; // A pipe read can split the startup message or URL anywhere.
+  NSString *address = [[output
+      substringWithRange: NSMakeRange (offset, end.location - offset)]
+      stringByTrimmingCharactersInSet: [NSCharacterSet
+                                          whitespaceAndNewlineCharacterSet]];
+  NSURL *url = [NSURL URLWithString: address];
+  if (![[url host] length]
+      || (![[url scheme] isEqual: @"http"] && ![[url scheme] isEqual: @"https"]))
+    return;
+  _gsWebBrowserOpened = YES;
+  if (![self openGSWebURL: url])
+    [self
+        reportError:
+            @"Unable to open a browser. Open the server URL shown above manually.\n"];
+}
+
+- (BOOL) openGSWebURL: (NSURL *)url
+{
+  if ([YCodePreferences useSystemBrowser])
+    return [self openSystemURL: url];
+  return [self openWorkspaceURL: url] || [self openSystemURL: url];
+}
+
+- (BOOL) openWorkspaceURL: (NSURL *)url
+{
+  NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+#ifdef GNUSTEP
+  // Avoid NSWorkspace's missing-handler alert before its OS fallback.
+  if ([[workspace getBestAppInRole: nil forScheme: [url scheme]] length] &&
+      [workspace openURL: url])
+    return YES;
+#else
+  if ([workspace openURL: url])
+    return YES;
+#endif
+  return NO;
+}
+
+- (BOOL) openSystemURL: (NSURL *)url
+{
+  NSString *tool;
+#if defined(_WIN32)
+  tool = @"explorer.exe";
+#elif defined(__APPLE__)
+  tool = @"/usr/bin/open";
+#else
+  tool = @"xdg-open";
+#endif
+#ifdef GNUSTEP
+  tool = [NSTask launchPathForTool: tool];
+#endif
+  if (![tool length])
+    return NO;
+  @try
+    {
+      // Pass the URL as one argument; never invoke a shell or wait for the browser.
+      return [NSTask
+                 launchedTaskWithLaunchPath: tool
+                                  arguments: [NSArray arrayWithObject:
+                                                         [url absoluteString]]]
+             != nil;
+    }
+  @catch (NSException *exception)
+    {
+      return NO;
+    }
 }
 
 - (void) outputDataAvailable: (NSNotification *)notification

@@ -1,0 +1,7 @@
+YcodePlugin.h
+YCodeLanguage.h
+YCodeEditorDocument.h
+YCodeTextView.h
+YCodeSyntaxHighlighter.h
+YCodeDebuggerBackend.h
+YCodeDebuggerVariables.h

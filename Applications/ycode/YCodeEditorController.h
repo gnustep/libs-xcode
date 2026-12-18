@@ -30,7 +30,7 @@
 #import "YCodeLanguageServer.h"
 #import "YCodeCodeBrowser.h"
 
-extern NSString *const YCodeCurrentDocumentDidChangeNotification;
+#import "YCodeEditorDocument.h"
 
 @class YCodeProject;
 @class YCodeProjectReplace;
@@ -49,6 +49,10 @@ extern NSString *const YCodeCurrentDocumentDidChangeNotification;
 
 @end
 
+/**
+ * Manages editor tabs, file watching, find and replace, and optional
+ * language-server navigation for one project.
+ */
 @interface YCodeEditorController
     : NSObject <NSTabViewDelegate, YCodeLanguageServerDelegate>
 {
@@ -85,85 +89,272 @@ extern NSString *const YCodeCurrentDocumentDidChangeNotification;
   NSMutableArray *_findButtons;
 }
 
+/* Project association */
 /**
- * Project association
+ * Returns the project associated with this controller.
  */
 - (YCodeProject *) project;
+
+/**
+ * Sets the project associated with this controller.
+ */
 - (void) setProject: (YCodeProject *)project;
 
+/* Tab view association */
 /**
- * Tab view association
+ * Returns the tab view used to display open editor documents.
  */
 - (NSTabView *) tabView;
+
+/**
+ * Starts monitoring project files for changes made outside the editor.
+ */
 - (void) startWatchingFiles;
+
+/**
+ * Stops file monitoring and pending refresh work.
+ */
 - (void) stopWatchingFiles;
+
+/**
+ * Sets the tab view used to display open editor documents.
+ */
 - (void) setTabView: (NSTabView *)tabView;
 
+/* Document management */
 /**
- * Document management
+ * Returns the currently open editor documents.
  */
 - (NSArray *) openDocuments;
+
+/**
+ * Returns the active editor document, or nil when no tab is selected.
+ */
 - (YCodeEditorDocument *) currentDocument;
+
+/**
+ * Sets the active editor document.
+ */
 - (void) setCurrentDocument: (YCodeEditorDocument *)document;
 
+/* File operations */
 /**
- * File operations
+ * Opens the requested file in an editor tab, returning whether it could be
+ * opened.
  */
 - (BOOL) openFile: (NSString *)filePath;
+
+/**
+ * Closes the file's editor tab after resolving unsaved changes; returns NO if
+ * closing is cancelled.
+ */
 - (BOOL) closeFile: (NSString *)filePath;
+
+/**
+ * Prompts for modified editor documents and returns whether all tabs may be
+ * closed.
+ */
 - (BOOL) canCloseFiles;
+
+/**
+ * Saves the active editor document and returns whether saving succeeded.
+ */
 - (BOOL) saveCurrentFile;
+
+/**
+ * Saves modified editor documents, returning NO if a save fails or is
+ * cancelled.
+ */
 - (BOOL) saveAllFiles;
 
+/* Document operations */
 /**
- * Document operations
+ * Returns the open editor document for <var>filePath</var>, or nil if it is
+ * not open.
  */
 - (YCodeEditorDocument *) documentForFilePath: (NSString *)filePath;
+
+/**
+ * Returns the tab displaying <var>document</var>, or nil if it has no tab.
+ */
 - (NSTabViewItem *) tabForDocument: (YCodeEditorDocument *)document;
 
+/* Editor settings */
 /**
- * Editor settings
+ * Returns the font applied to source editors.
  */
 - (NSFont *) editorFont;
-- (void) setEditorFont: (NSFont *)font;
-- (NSColor *) backgroundColor;
-- (void) setBackgroundColor: (NSColor *)color;
-- (NSColor *) textColor;
-- (void) setTextColor: (NSColor *)color;
-- (BOOL) showLineNumbers;
-- (void) setShowLineNumbers: (BOOL)show;
-- (BOOL) syntaxHighlighting;
-- (void) setSyntaxHighlighting: (BOOL)highlighting;
 
 /**
- * Editor actions
+ * Sets the font applied to source editors.
+ */
+- (void) setEditorFont: (NSFont *)font;
+
+/**
+ * Returns the background color of the editor.
+ */
+- (NSColor *) backgroundColor;
+
+/**
+ * Sets the background color of the editor.
+ */
+- (void) setBackgroundColor: (NSColor *)color;
+
+/**
+ * Returns the foreground color used for plain editor text.
+ */
+- (NSColor *) textColor;
+
+/**
+ * Sets the foreground color used for plain editor text.
+ */
+- (void) setTextColor: (NSColor *)color;
+
+/**
+ * Returns whether line-number rulers are enabled.
+ */
+- (BOOL) showLineNumbers;
+
+/**
+ * Sets whether line-number rulers are enabled.
+ */
+- (void) setShowLineNumbers: (BOOL)show;
+
+/**
+ * Returns whether syntax coloring is enabled.
+ */
+- (BOOL) syntaxHighlighting;
+
+/**
+ * Sets whether syntax coloring is enabled.
+ */
+- (void) setSyntaxHighlighting: (BOOL)highlighting;
+
+/* Editor actions */
+/**
+ * Prompts for a source-file location and opens the new file in an editor.
  */
 - (IBAction) newFile: (id)sender;
+
+/**
+ * Saves the active editor document.
+ */
 - (IBAction) saveFile: (id)sender;
+
+/**
+ * Closes the active editor tab after checking for unsaved changes.
+ */
 - (IBAction) closeCurrentFile: (id)sender;
+
+/**
+ * Shows the find controls for the current editor document.
+ */
 - (IBAction) findInFile: (id)sender;
+
+/**
+ * Shows the find-and-replace controls for the current editor document.
+ */
 - (IBAction) replaceInFile: (id)sender;
+
 /** Optional semantic navigation; lexical editor features remain independent. */
 - (void) showCodeInformation: (id)sender;
+
+/**
+ * Requests and displays symbols in the current source document.
+ */
 - (void) showDocumentSymbols: (id)sender;
+
+/**
+ * Requests and displays references to the symbol at the current selection.
+ */
 - (void) findReferences: (id)sender;
+
+/**
+ * Requests semantic completion candidates at the insertion point.
+ */
 - (void) completeCode: (id)sender;
+
+/**
+ * Opens a preview workflow for renaming the selected symbol.
+ */
 - (void) renameSymbol: (id)sender;
+
+/**
+ * Requests a semantic rename to <var>name</var>, retaining document snapshots
+ * for validating the returned edits.
+ */
 - (void) requestSemanticRename: (NSString *)name
                     snapshots: (NSDictionary *)snapshots;
+
+/**
+ * Displays the language-server status for the current document.
+ */
 - (void) showCodeIntelligenceStatus: (id)sender;
+
+/**
+ * Displays language-server diagnostics for the current document.
+ */
 - (void) showCodeDiagnostics: (id)sender;
+
+/**
+ * Shows a searchable list of project files.
+ */
 - (void) quickOpenFile: (id)sender;
+
+/**
+ * Returns whether definition lookup is available for the current editor
+ * selection.
+ */
 - (BOOL) canGoToDefinition;
+
+/**
+ * Returns whether a previous definition-navigation location is available.
+ */
 - (BOOL) canGoBack;
+
+/**
+ * Requests the definition at the selection and opens its source location.
+ */
 - (IBAction) goToDefinition: (id)sender;
+
+/**
+ * Restores the previous definition-navigation location.
+ */
 - (IBAction) goBack: (id)sender;
+
+/**
+ * Restarts the language server and synchronizes open documents.
+ */
 - (IBAction) restartCodeIntelligence: (id)sender;
+
+/**
+ * Selects the next occurrence using the current find-panel options.
+ */
 - (IBAction) findNext: (id)sender;
+
+/**
+ * Selects the previous occurrence using the current find-panel options.
+ */
 - (IBAction) findPrevious: (id)sender;
+
+/**
+ * Replaces the current match using the find panel's replacement text.
+ */
 - (IBAction) replaceMatch: (id)sender;
+
+/**
+ * Replaces the current match and selects the next match.
+ */
 - (IBAction) replaceAndFind: (id)sender;
+
+/**
+ * Replaces all matches in the current document using the find-panel options.
+ */
 - (IBAction) replaceAll: (id)sender;
+
+/**
+ * Closes the find panel.
+ */
 - (void) closeFindPanel;
 
 @end

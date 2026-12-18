@@ -91,7 +91,7 @@
       NSBundle *bundle = [NSBundle bundleWithPath: path];
       Class principal = [bundle principalClass];
       if (![principal isSubclassOfClass: [YCodeEditorDocument class]] ||
-          [principal editorAPIVersion] != 1)
+          [principal editorAPIVersion] != YCodeEditorAPIVersion)
         return NO;
       NSString *identifier = [principal editorIdentifier];
       if (![identifier isKindOfClass: [NSString class]] || ![identifier length])

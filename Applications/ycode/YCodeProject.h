@@ -31,11 +31,17 @@
 @class YCodeProjectNavigatorController;
 @class YCodeEditorController;
 @class YCodeBuildSystem;
+@class YCodeProjectSettings;
 @class PBXProject;
 @class PBXGroup;
 @class PBXContainer;
 @class PBXFileReference;
 
+/**
+ * Document model for Xcode, ProjectCenter, and directory-based projects.
+ * Coordinates project structure, editor and navigator controllers, and build
+ * operations.
+ */
 @interface YCodeProject : NSDocument
 {
   BOOL _directoryProject;
@@ -53,6 +59,7 @@
   YCodeProjectNavigatorController *_navigatorController;
   YCodeEditorController *_editorController;
   YCodeBuildSystem *_buildSystem;
+  YCodeProjectSettings *_buildSettingsEditor;
 
   // Project settings
   NSMutableDictionary *_settings;
@@ -60,9 +67,15 @@
 
 /** Supported target kinds for the new-project accessory view. */
 + (NSArray *) newProjectTypes;
+
+/**
+ * Creates a project at <var>path</var> with <var>name</var> in the requested
+ * format, using the default product type. Returns nil on failure.
+ */
 + (YCodeProject *) createNewProjectAtPath: (NSString *)path
                                     name: (NSString *)name
                                     type: (NSString *)type;
+
 /** Create the selected target kind in Xcode or ProjectCenter format. */
 + (YCodeProject *) createNewProjectAtPath: (NSString *)path
                                     name: (NSString *)name
@@ -71,87 +84,217 @@
 
 /** Whether UIKit development files exist in the active build environment. */
 + (BOOL) supportsUIKitApplications;
+
+/**
+ * Returns whether the requested project format can create a UIKit application
+ * in the active environment.
+ */
 + (BOOL) supportsUIKitApplicationsInFormat: (NSString *)format;
-/** Create an application using AppKit (default) or UIKit in the active build environment. */
+
+/**
+ * Creates an application using AppKit (default), UIKit, GSWeb, or GSWebWO
+ * (GSWeb with WebObjects compatibility). Both GSWeb modes
+ * requires the GNUmakefile format and installed GSWeb development libraries
+ * to build; unsupported framework/format combinations return nil before
+ * creating files.
+ */
 + (YCodeProject *) createNewProjectAtPath: (NSString *)path
                                     name: (NSString *)name
                                     type: (NSString *)type
                              productType: (NSString *)productType
                     applicationFramework: (NSString *)applicationFramework;
 
+/* Project access */
 /**
- * Project access
+ * Returns the underlying PBX project model.
  */
 - (PBXProject *) project;
+
+/**
+ * Retains the supplied PBX project model as this document's project.
+ */
 - (void) setProject: (PBXProject *)project;
+
+/**
+ * Returns the PBX container holding the project model.
+ */
 - (PBXContainer *) container;
+
+/**
+ * Sets the PBX container holding the project model.
+ */
 - (void) setContainer: (PBXContainer *)container;
 
+/* Project path management */
 /**
- * Project path management
+ * Returns the path to the project package or directory.
  */
 - (NSString *) projectPath;
+
+/**
+ * Sets the path to the project package or directory.
+ */
 - (void) setProjectPath: (NSString *)path;
+
+/**
+ * Returns the directory used to resolve project-relative files.
+ */
 - (NSString *) projectDirectoryPath;
+
 /** Open a directory containing GNUmakefile, makefile, or Makefile. */
 + (BOOL) isMakeProjectDirectory: (NSString *)path;
+
+/**
+ * Returns whether the path is an existing directory that is not a file
+ * package.
+ */
 + (BOOL) isProjectDirectory: (NSString *)path;
-/* File references for display; synchronized listings are never serialized. */
+
+/** File references for display; synchronized listings are never serialized. */
 - (NSArray *) navigatorChildrenForGroup: (PBXGroup *)group
                                 atPath: (NSString *)path;
+
+/**
+ * Returns whether this document represents a directory-based make project.
+ */
 - (BOOL) isDirectoryProject;
+
+/**
+ * Returns whether a settings file can be created for this directory project.
+ */
 - (BOOL) canCreateSettingsFile;
+
+/**
+ * Returns the executable path inferred for directory-project settings.
+ */
 - (NSString *) settingsExecutablePath;
+
+/**
+ * Creates settings for the directory project without overwriting existing
+ * settings. Returns NO and supplies an error on failure.
+ */
 - (BOOL) createSettingsFile: (NSError **)error;
+
 /** Create an empty buildtool configuration without replacing an existing file. */
 - (BOOL) createBuildtoolConfiguration: (NSError **)error;
+
+/**
+ * Refreshes the navigator's directory-backed file listings.
+ */
 - (void) refreshDirectoryFiles;
 
+/* Controllers */
 /**
- * Controllers
+ * Returns the controller managing the project navigator.
  */
 - (YCodeProjectNavigatorController *) navigatorController;
-- (YCodeEditorController *) editorController;
-- (YCodeBuildSystem *) buildSystem;
 
 /**
- * Project operations
+ * Returns the controller managing this document's editor tabs.
+ */
+- (YCodeEditorController *) editorController;
+
+/**
+ * Returns the build-system controller for this project.
+ */
+- (YCodeBuildSystem *) buildSystem;
+
+/* Project operations */
+/**
+ * Starts a build through the project's build system and returns whether it
+ * started.
  */
 - (BOOL) buildProject;
+
+/**
+ * Starts cleaning through the project's build system and returns whether it
+ * started.
+ */
 - (BOOL) cleanProject;
+
+/**
+ * Starts the project's build-and-run workflow and returns whether it started.
+ */
 - (BOOL) runProject;
+
+/**
+ * Writes project structure to <var>path</var>, returning whether the save
+ * succeeded.
+ */
 - (BOOL) saveProjectToPath: (NSString *)path;
+
 /** Export the selected target as a ProjectCenter package without changing this document. */
 - (BOOL) exportProjectCenterToPath: (NSString *)path error: (NSError **)error;
 
+/* File management */
 /**
- * File management
+ * Returns the project file-entry dictionaries used for navigation and searching.
  */
 - (NSArray *) projectFileEntries;
+
+/**
+ * Adds file references and applicable build-phase membership for the supplied
+ * paths.
+ */
 - (void) addFilesToProject: (NSArray *)filePaths;
+
+/**
+ * Removes the supplied paths' project references without deleting their disk
+ * contents.
+ */
 - (void) removeFilesFromProject: (NSArray *)filePaths;
+
 /** Remove a reference and its build-phase entries, preserving the file on disk. */
 - (void) removeFileReferenceFromProject: (PBXFileReference *)reference;
+
+/**
+ * Removes the group and its project references while preserving files on
+ * disk.
+ */
 - (void) removeGroupFromProject: (PBXGroup *)group;
+
+/**
+ * Adds a named group to the project, returning whether it was created.
+ */
 - (BOOL) addGroupToProject: (NSString *)groupName;
 
+/** Opens the Form, Advanced, and Source editor for Xcode build settings. */
+- (void) showBuildSettings;
+
+/* Project settings */
 /**
- * Project settings
+ * Returns the current settings dictionary.
  */
 - (NSMutableDictionary *) settings;
+
+/**
+ * Replaces the project's mutable settings dictionary.
+ */
 - (void) setSettings: (NSMutableDictionary *)settings;
 
+/* File watching */
 /**
- * File watching
+ * Starts monitoring project files for changes made outside the editor.
  */
 - (void) startWatchingFiles;
-- (void) stopWatchingFiles;
 
 /**
- * Project conversion
+ * Stops file monitoring and pending refresh work.
+ */
+- (void) stopWatchingFiles;
+
+/* Project conversion */
+/**
+ * Converts a ProjectCenter project dictionary into a PBX container using
+ * <var>path</var> to resolve project files.
  */
 - (PBXContainer *) convertProjectCenterProject: (NSDictionary *)projectDict
                                      fromPath: (NSString *)path;
+
+/**
+ * Loads a ProjectCenter project into a PBX container, preserving supported
+ * project metadata.
+ */
 - (PBXContainer *) loadProjectCenterProject: (NSDictionary *)projectDict
                                   fromPath: (NSString *)path;
 

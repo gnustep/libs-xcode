@@ -42,14 +42,53 @@
   NSRange _matchingDelimiterRange;
 }
 
+/**
+ * Associates the receiver with the supplied filesystem path.
+ */
 - (void) setFilePath: (NSString *)path;
+
+/**
+ * Returns the effective tab width in character columns.
+ */
 - (NSUInteger) editorTabWidth;
+
+/**
+ * Returns the effective control-statement indentation width in columns.
+ */
 - (NSUInteger) editorIndentWidth;
+
+/**
+ * Returns whether indentation uses tab characters instead of spaces.
+ */
 - (BOOL) editorUsesTabs;
+
+/**
+ * Sets the editor tab width and refreshes paragraph tab stops.
+ */
 - (void) setEditorTabWidth: (NSUInteger)width;
+
+/**
+ * Sets whether indentation inserts tab characters.
+ */
 - (void) setEditorUsesTabs: (BOOL)usesTabs;
+
+/**
+ * Updates paragraph tab stops to match the current font and tab width.
+ */
 - (void) updateEditorParagraphStyle;
+
+/**
+ * Adds or removes the language's line-comment prefix on selected lines.
+ */
 - (IBAction) toggleLineComment: (id)sender;
+/** Applies the active provider's formatting edit through normal undo handling. */
+- (IBAction) formatLanguageDocument: (id)sender;
+/** Runs the command metadata stored in the sender's representedObject. */
+- (IBAction) performLanguageCommand: (id)sender;
+
+/**
+ * Replaces tabs with spaces using the effective tab width.
+ */
 - (IBAction) convertTabsToSpaces: (id)sender;
 @end
 

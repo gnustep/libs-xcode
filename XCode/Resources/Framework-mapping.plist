@@ -12,11 +12,14 @@
                 OpenGL = "-lGL -lGLU";
                 Quartz = "-lQuartzCore";
                 libobjc.A = "-lobjc";
+                System = "-lm";
                 libiconv.2 = "";
         };
         
         Ignored = ("IOKit",
-                   "QuickTime", "ApplicationServices",
+                   "QuickTime",
+                   "ApplicationServices",
                    "Security",
-                   "libiconv.2","liby");
+                   "libiconv.2",
+                   "liby");
 }

@@ -52,7 +52,11 @@ and folders containing a GNUmakefile or Makefile.
 
 Ycode also provides **Edit > Replace in Project** with a before/after preview and
 undoable edits, and **Project > Source Control** for local Git status, diffs,
-staging, commits, and history. Gorm remains the interface editor.
+staging, repository-wide commits, remote and branch setup, Fetch, fast-forward-only
+Pull, Push, selectable history, and a three-way conflict view. Commit saves open
+repository files first and accepts a multiline message; Push displays its selected
+remote/branch destination. Operations stream progress and support cancellation and
+timeouts. Gorm remains the interface editor.
 
 ![Ycode development environment](https://github.com/user-attachments/assets/0fa131b6-b02a-4870-bfd1-d2d78d511e27)
 
@@ -102,10 +106,31 @@ Supported xcodebuild-style options:
   supplied.
 * `-configuration <name>` - use the named build configuration.
 * `-alltargets` - build all targets, even when a target or scheme is supplied.
+* `-list` - print the project's targets, build configurations and schemes
+  instead of building; with `-json`, as `xcodebuild -list -json` prints them.
+* `-showBuildSettings` - print each target's build settings instead of
+  building, as `xcodebuild -showBuildSettings` does, with the locations
+  buildtool builds at (`BUILT_PRODUCTS_DIR`, `TARGET_BUILD_DIR`,
+  `FULL_PRODUCT_NAME`, `EXECUTABLE_PATH`, and a test target's `TEST_HOST`).
+  With `test`, the targets are the test action's: `-target`'s, `-scheme`'s
+  testables, or every unit-test target.
 * `-sdk <sdk>`, `-arch <arch>`, `-destination <destination>`,
   `-derivedDataPath <path>`, `-archivePath <path>`, `-jobs <count>`,
-  `-parallelizeTargets`, `-quiet`, `-verbose`, `-list`, and
-  `-showBuildSettings` are accepted for command-line compatibility.
+  `-parallelizeTargets`, `-quiet`, and `-verbose` are accepted for
+  command-line compatibility.
+
+`-list` and `-showBuildSettings` read a project (`-project`, or the one in
+the current directory), not a workspace. Schemes are the project's scheme
+files, shared and per user; buildtool does not create schemes for targets
+that have none.
+
+Objective-C and Objective-C++ sources are compiled with `-fobjc-arc` when
+the target's `CLANG_ENABLE_OBJC_ARC` is `YES` (`-fobjc-weak` when only
+`CLANG_ENABLE_OBJC_WEAK` is), followed by each file's `COMPILER_FLAGS`, so a
+file marked `-fno-objc-arc` keeps manual reference counting. Every product
+links `libm`, and `libdispatch` where GNUstep Base uses it, which macOS
+products get from libSystem; the `System` entry of the framework mapping,
+or `mapped` and `ignored` in `buildtool.plist`, changes that.
 
 `buildtool test` builds the project, like `xcodebuild test`, then runs each
 unit-test target's `.xctest` bundle with `xctest` from
@@ -188,6 +213,8 @@ supported options.
 The [documentation guide](Documentation/README.md) covers `buildtool.plist`
 configuration and the manual. The [Ycode guide](Applications/ycode/README.md)
 covers the graphical IDE and its separate `.ycode.plist` settings.
+The [Ycode documentation directory](Applications/ycode/Documentation/README.md)
+provides its developer overview and buildable autogsdoc API references.
 
 #### 1.3.4 Source conventions and checks
 

@@ -1,0 +1,38 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodeWebObjectsTemplate">
+  <head>
+    <title>Ycode GSWeb WebObjects Compatibility Template</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode GSWeb WebObjects Compatibility Template</heading>
+      <p>
+        This template builds a GSWeb application using GNUstep's gswapp.make and Auxiliary/gsweb_wo.make.
+        Application owns the server, Session provides per-visitor state, Main
+        implements the initial component, and DirectAction supplies its default
+        action. Main.wo contains HTML, bindings, and component metadata.
+      </p>
+      <p>
+        Select Application and GSWeb (WebObjects compatibility) in New Project. Ycode uses
+        GNUmakefile format and writes relative Run/Debug settings for the generated
+        .gswa bundle. Building requires the installed WebObjects and WOExtensions compatibility frameworks.
+        The development server listens on 127.0.0.1:9001; its Info.plist supplies
+        the configurable WOHost and WOPort defaults. This is GSWeb compatibility
+        support, not the Apple WebObjects runtime.
+      </p>
+      <p><uref url="../Ycode/Ycode.html">Ycode developer reference</uref></p>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

@@ -1,5 +1,10 @@
 # Ycode language bundles
 
+External developers can use the [installed plugin SDK](SDK/README.md) for public
+headers, build support, examples, and API documentation. No source checkout is
+needed to build against an installed SDK.
+
+
 Ycode loads `.ycode-language` bundles at startup. Language definitions supply
 highlighting, comment/string recognition, indentation rules, and line comment
 markers. The editor owns text storage, rendering, preferences, undo, and document
@@ -53,7 +58,8 @@ is an XML property list containing integer `APIVersion` **1** and a nonempty
 | `StandaloneControls` | Array of strings | Brace-language headers such as `else`, `try`, or `do`. |
 | `LineComment` | String | Optional marker for Edit > Comment/Uncomment Lines. |
 | `HighlightStringKeys` | Boolean | Color strings followed by `:` or `=` as keys. |
-| `LanguageServer` | Dictionary | Optional clangd configuration: `Command = clangd` and `LanguageID` (`c`, `cpp`, `objective-c`, or `objective-cpp`). Enables optional definition navigation, type information, symbols, references, completion, and diagnostics; executable selection is controlled by Preferences > Editor. Other server commands are not launched. |
+| `LanguageServer` | Dictionary | Optional stdio LSP server configuration; see below. |
+| `Commands` | Array of dictionaries | Optional native-provider commands with unique `Identifier`, `Title`, and optional one-character `KeyEquivalent`. See editing callbacks below. |
 
 `Patterns` uses `NSRegularExpression` syntax with anchors matching individual
 lines. These keys are supported:
@@ -100,15 +106,116 @@ instances. Build the executable bundle for the host platform and Objective-C
 runtime, and include the manifest as a bundle resource. Executable providers run
 inside Ycode and should come from trusted sources.
 
+## Native editing callbacks
+
+API version 1 remains compatible. Providers may implement the optional informal
+`YCodeLanguageEditing` callbacks declared in `YCodeLanguage.h`; existing providers
+and data-only bundles continue to work. Ycode retains the provider with each
+language definition. Callbacks receive that definition, so a single provider
+can distinguish its languages using `identifier`.
+
+- `language:indentationForText:selection:indentWidth:tabWidth:usesTabs:` receives
+  the complete current text and selection before Return. Return only the spaces
+  and tabs to insert after the newline. Returning nil, invalid whitespace, or
+  throwing an exception falls back to the built-in indentation rules. This hook
+  controls Return; Tab and closing-delimiter alignment retain their usual rules.
+- `language:formatText:selection:` implements **Edit > Format Document**.
+  The provider can format the whole document or use a nonempty selection.
+- `language:performCommand:text:selection:` implements commands declared by that
+  language. Commands appear under **Edit > Language Commands**, labeled with
+  the language identifier, and are enabled only for the matching editable
+  document. Optional key equivalents use the normal menu Command modifier
+  (Shift for uppercase letters). Avoid existing application shortcuts.
+
+Formatting and command callbacks return nil for no change, or a dictionary with
+`Text` (replacement NSString) and `Range` (NSValue containing an NSRange).
+Ranges use UTF-16 offsets in the supplied text. For example, a formatting
+callback that replaces the entire document can return:
+
+```objc
+return [NSDictionary dictionaryWithObjectsAndKeys:
+    formattedText, @"Text",
+    [NSValue valueWithRange: NSMakeRange (0, [text length])], @"Range", nil];
+```
+
+Example command metadata in a provider's language definition:
+
+```plist
+Commands = (
+    { Identifier = "normalize"; Title = "Normalize Selection"; }
+);
+```
+
+The provider must implement the command callback when declaring commands.
+Duplicate identifiers within a language, malformed metadata, and unimplemented
+commands reject the entire bundle. Identifiers are local to the language.
+
+Ycode validates the edit range, asks the shared text editor to accept the edit,
+and applies it with normal undo, modification notifications, and saving behavior.
+The inserted text becomes selected. Invalid edits and exceptions leave the text
+unchanged; exceptions are logged. Read-only documents cannot run these actions.
+Callbacks run synchronously on the main thread: keep them fast, return autoreleased
+results under manual reference counting, and do not mutate editor state or run a
+nested event loop while computing an edit. This API does not support asynchronous
+formatters or arbitrary workspace edits.
+
+## Language servers
+
+A language definition can configure any installed stdio LSP executable:
+
+```plist
+LanguageServer = {
+    Command = "example-language-server";
+    Arguments = ("--stdio");
+    LanguageID = "example";
+    InitializationOptions = { dialect = "standard"; };
+};
+```
+
+`Command` is an absolute executable path (a leading tilde is expanded) or a bare
+executable name searched in absolute PATH entries. Relative executable paths are
+not accepted. `Arguments` is an optional array of strings, passed directly to the
+process without shell interpretation; an omitted array is empty for generic
+servers. `LanguageID` is required. `InitializationOptions` is an optional
+JSON-compatible dictionary sent during initialization. Ycode does not download
+or install the executable.
+
+**Preferences > Editor > Code intelligence** controls all servers: Disabled
+prevents startup; Automatic discovers configured commands. The custom clangd
+path overrides only definitions whose `Command` is `clangd`. Those definitions
+retain the existing clangd arguments, compilation-database preparation, and
+fallback compiler flags. An explicit `Arguments` array overrides the default
+clangd arguments. Other servers receive their own options without clangd flags
+or compilation-database requirements.
+
+Each editor controller uses one active server configuration. Selecting a language
+with a different command, arguments, or initialization options stops the old
+server and starts the new one; documents belonging to other configurations are
+not sent to it. Languages sharing a configuration, such as C and Objective-C,
+share the connection while retaining their individual language IDs. The server's
+working directory is the project directory, or the source directory when no
+project is available. Restart Ycode after installing or changing bundles.
+
+The client supports the existing navigation, hover, symbols, references,
+completion, rename, and diagnostic features over stdio, with UTF-16 positions.
+It honors full or incremental text synchronization, open/close notifications,
+and save text requested by the server. Incremental updates replace the complete
+previous document using an explicit range. Servers selecting another position
+encoding are rejected. Unsupported server requests receive an LSP error; dynamic
+registration and server-initiated workspace edits are not implemented. Generic
+servers may publish diagnostics without a document version, as LSP permits;
+these cannot receive the same stale-result protection as versioned diagnostics.
+
 ## Scope
 
 These are lexical editing rules, not compiler parsers. Complex nested Ruby
 percent literals, heredocs, regex literals, and interpolation are not fully
 parsed. Rust block comments are recognized without tracking nested comment depth.
 Ruby indentation is intended for conventional multiline blocks;
-multiline Python headers and parser-based formatting need a future provider API.
-Adding a language bundle does not add a compiler, debugger, completion engine,
-or language-server client.
+multiline Python headers need custom indentation callbacks for parser-based behavior.
+A bundle does not install a compiler, debugger, or language-server executable.
+Native callbacks can provide additional editing behavior, and installed stdio
+language servers can supply the supported semantic features.
 
 Run `make -C Applications/ycode/Tests all`, then run its `ycode_tests` executable
 with `--check-languages` from the Tests directory in a GUI session (or virtual

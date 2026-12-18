@@ -17,6 +17,9 @@
         NATIVE_YCODEEDITORDOCUMENT = { isa = PBXFileReference; path = "YCodeEditorDocument.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
         NATIVE_YCODEEDITORDOCUMENT_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEEDITORDOCUMENT; };
         NATIVE_YCODEEDITORCONTROLLER = { isa = PBXFileReference; path = "YCodeEditorController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        YCODEANSITRANSCRIPT_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeANSITranscript.h; sourceTree = "<group>"; };
+        YCODEANSITRANSCRIPT_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeANSITranscript.m; sourceTree = "<group>"; };
+        YCODEANSITRANSCRIPT_BUILD = { isa = PBXBuildFile; fileRef = YCODEANSITRANSCRIPT_M; };
         YCODEGITCONTROLLER_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeGitController.h; sourceTree = "<group>"; };
         YCODEGITCONTROLLER_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeGitController.m; sourceTree = "<group>"; };
         YCODEGITCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = YCODEGITCONTROLLER_M; };
@@ -58,6 +61,9 @@
             shellScript = "set -e\nsh \"$SRCROOT/DebuggerBundles/build-macos.sh\"\nsh \"$SRCROOT/build-macos-resources.sh\"";
         };
 
+        YCODE_PROJECT_SETTINGS_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeProjectSettings.h; sourceTree = "<group>"; };
+        YCODE_PROJECT_SETTINGS_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeProjectSettings.m; sourceTree = "<group>"; };
+        YCODE_PROJECT_SETTINGS_BUILD = { isa = PBXBuildFile; fileRef = YCODE_PROJECT_SETTINGS_M; };
         YCODE_COMPILER_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeCompilerSettings.h; sourceTree = "<group>"; };
         YCODE_COMPILER_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeCompilerSettings.m; sourceTree = "<group>"; };
         YCODE_COMPILER_BUILD = { isa = PBXBuildFile; fileRef = YCODE_COMPILER_M; };
@@ -67,6 +73,8 @@
         YCODE_LSP_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeLanguageServer.h; sourceTree = "<group>"; };
         YCODE_LSP_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeLanguageServer.m; sourceTree = "<group>"; };
         YCODE_LSP_BUILD = { isa = PBXBuildFile; fileRef = YCODE_LSP_M; };
+        YCODE_PLUGIN_SDK_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YcodePlugin.h; sourceTree = "<group>"; };
+        YCODE_PLUGIN_SDK = { isa = PBXFileReference; lastKnownFileType = folder; path = SDK; sourceTree = "<group>"; };
         YCODE_LANGUAGE_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeLanguage.h; sourceTree = "<group>"; };
         YCODE_LANGUAGE_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeLanguage.m; sourceTree = "<group>"; };
         YCODE_LANGUAGE_BUILD = { isa = PBXBuildFile; fileRef = YCODE_LANGUAGE_M; };
@@ -197,8 +205,8 @@
         YCODE_FILE_INSPECTOR_HEADER,
         YCODE_IMAGE_INSPECTOR_HEADER,
         YCODE_SOUND_INSPECTOR_HEADER,
-        YCODEGITCONTROLLER_H, YCODEGITCONTROLLER_M, YCODEPROJECTREPLACE_H, YCODEPROJECTREPLACE_M,
-        YCODE_PREFERENCES_H, YCODE_PREFERENCES_M, YCODE_WATCHER_H, YCODE_WATCHER_M, YCODE_COMPILER_H, YCODE_COMPILER_M, YCODE_BROWSER_H, YCODE_BROWSER_M, YCODE_LSP_H, YCODE_LSP_M, YCODE_LANGUAGE_H, YCODE_LANGUAGE_M,
+        YCODEGITCONTROLLER_H, YCODEGITCONTROLLER_M, YCODEANSITRANSCRIPT_H, YCODEANSITRANSCRIPT_M, YCODEPROJECTREPLACE_H, YCODEPROJECTREPLACE_M,
+        YCODE_PREFERENCES_H, YCODE_PREFERENCES_M, YCODE_WATCHER_H, YCODE_WATCHER_M, YCODE_COMPILER_H, YCODE_COMPILER_M, YCODE_PROJECT_SETTINGS_H, YCODE_PROJECT_SETTINGS_M, YCODE_BROWSER_H, YCODE_BROWSER_M, YCODE_LSP_H, YCODE_LSP_M, YCODE_PLUGIN_SDK_H, YCODE_PLUGIN_SDK, YCODE_LANGUAGE_H, YCODE_LANGUAGE_M,
         YCODE_FILE_ICONS,
         YCODE_DOCUMENT_ICON_H, YCODE_DOCUMENT_ICON_C, YCODE_DOCUMENT_ICON_M, YCODE_DOCUMENT_ICON_MM, YCODE_DOCUMENT_ICON_JAVA, YCODE_DOCUMENT_ICON_RUBY, YCODE_DOCUMENT_ICON_RUST,
         YCODE_TEMPLATES, YCODE_LANGUAGES, YCODE_HELP, YCODE_LICENSE, TERMINAL_LICENSE,
@@ -234,7 +242,7 @@
 	"3EFFAD06-3C2F-A000-447C-11BA1E695B29" = {
 	    files = (
 		NATIVE_YCODEBUILDSYSTEM_BUILD,
-                YCODEGITCONTROLLER_BUILD, YCODEPROJECTREPLACE_BUILD,
+                YCODEGITCONTROLLER_BUILD, YCODEANSITRANSCRIPT_BUILD, YCODEPROJECTREPLACE_BUILD,
                 NATIVE_YCODEEDITORCONTROLLER_BUILD,
                 NATIVE_YCODEEDITORDOCUMENT_BUILD,
                 NATIVE_YCODEEDITORREGISTRY_BUILD,
@@ -243,7 +251,7 @@
                 NATIVE_YCODEPROJECTNAVIGATORITEM_BUILD,
                 NATIVE_YCODESYNTAXHIGHLIGHTER_BUILD, YCODE_TEXT_BUILD,
                 TERMINAL_YCODETERMINALVIEW_BUILD, TERMINAL_NATIVE_BUILD,
-        YCODE_ICONS_BUILD, YCODE_PREFERENCES_BUILD, YCODE_WATCHER_BUILD, YCODE_COMPILER_BUILD, YCODE_BROWSER_BUILD, YCODE_LSP_BUILD, YCODE_LANGUAGE_BUILD,
+        YCODE_ICONS_BUILD, YCODE_PREFERENCES_BUILD, YCODE_WATCHER_BUILD, YCODE_COMPILER_BUILD, YCODE_PROJECT_SETTINGS_BUILD, YCODE_BROWSER_BUILD, YCODE_LSP_BUILD, YCODE_LANGUAGE_BUILD,
         YCODE_FILE_INSPECTOR_BUILD,
         YCODE_IMAGE_INSPECTOR_BUILD,
         YCODE_SOUND_INSPECTOR_BUILD,

@@ -40,6 +40,11 @@ YCodeStringArray (id value)
 @implementation YCodeLanguage
 - (id) initWithDefinition: (NSDictionary *)definition
 {
+  return [self initWithDefinition: definition provider: nil];
+}
+
+- (id) initWithDefinition: (NSDictionary *)definition provider: (id)provider
+{
   self = [super init];
   if (self)
     {
@@ -87,6 +92,59 @@ YCodeStringArray (id value)
           [self release];
           return nil;
         }
+      if (server)
+        {
+          id command = [server objectForKey: @"Command"];
+          id languageID = [server objectForKey: @"LanguageID"];
+          id arguments = [server objectForKey: @"Arguments"];
+          id options = [server objectForKey: @"InitializationOptions"];
+          if (![command isKindOfClass: [NSString class]] || ![command length]
+              || ![languageID isKindOfClass: [NSString class]]
+              || ![languageID length]
+              || (arguments && !YCodeStringArray (arguments))
+              || (options
+                  && (![options isKindOfClass: [NSDictionary class]]
+                      || ![NSJSONSerialization isValidJSONObject: options])))
+            {
+              [self release];
+              return nil;
+            }
+        }
+      id commands = [definition objectForKey: @"Commands"];
+      if (commands && ![commands isKindOfClass: [NSArray class]])
+        {
+          [self release];
+          return nil;
+        }
+      NSMutableSet *identifiers = [NSMutableSet set];
+      NSEnumerator *commandEnumerator = [commands objectEnumerator];
+      id command;
+      while ((command = [commandEnumerator nextObject]))
+        {
+          if (![command isKindOfClass: [NSDictionary class]])
+            {
+              [self release];
+              return nil;
+            }
+          id identifier = [command objectForKey: @"Identifier"];
+          id title = [command objectForKey: @"Title"];
+          id key = [command objectForKey: @"KeyEquivalent"];
+          if (![identifier isKindOfClass: [NSString class]]
+              || ![identifier length]
+              || ![title isKindOfClass: [NSString class]] || ![title length]
+              || (key
+                  && (![key isKindOfClass: [NSString class]] ||
+                      [key length] > 1))
+              || [identifiers containsObject: identifier]
+              || ![provider respondsToSelector: @selector
+                            (language:performCommand:text:selection:)])
+            {
+              [self release];
+              return nil;
+            }
+          [identifiers addObject: identifier];
+        }
+      _editingProvider = [provider retain];
       NSMutableDictionary *compiled = [NSMutableDictionary dictionary];
       NSEnumerator *e = [patterns keyEnumerator];
       NSString *key;
@@ -121,12 +179,23 @@ YCodeStringArray (id value)
 {
   [_definition release];
   [_patterns release];
+  [_editingProvider release];
   [super dealloc];
 }
 
 - (BOOL) highlightStringKeys
 {
   return [[_definition objectForKey: @"HighlightStringKeys"] boolValue];
+}
+
+- (id) editingProvider
+{
+  return _editingProvider;
+}
+
+- (NSArray *) commands
+{
+  return [_definition objectForKey: @"Commands"] ?: [NSArray array];
 }
 
 - (NSString *) identifier
@@ -315,7 +384,8 @@ YCodeStringArray (id value)
           if (![definition isKindOfClass: [NSDictionary class]])
             return NO;
           YCodeLanguage *language = [[[YCodeLanguage alloc]
-              initWithDefinition: definition] autorelease];
+              initWithDefinition: definition
+                        provider: provider] autorelease];
           if (!language)
             return NO;
           [languages addObject: language];
@@ -344,6 +414,29 @@ YCodeStringArray (id value)
       NSLog (@"Cannot load language bundle %@: %@", path, [exception reason]);
       return NO;
     }
+}
+
+- (NSArray *) languages
+{
+  NSMutableArray *languages = [NSMutableArray array];
+  NSArray *collections =
+      [NSArray arrayWithObjects: [_extensions allValues],
+                                [_fileNames allValues], _namedLanguages, nil];
+  NSEnumerator *collectionsEnumerator = [collections objectEnumerator];
+  NSArray *collection;
+  while ((collection = [collectionsEnumerator nextObject]))
+    {
+      NSEnumerator *e = [collection objectEnumerator];
+      id language;
+      while ((language = [e nextObject]))
+        if (![languages containsObject: language])
+          [languages addObject: language];
+    }
+  return [languages
+      sortedArrayUsingDescriptors:
+          [NSArray arrayWithObject: [[[NSSortDescriptor alloc]
+                                       initWithKey: @"identifier"
+                                         ascending: YES] autorelease]]];
 }
 
 - (YCodeLanguage *) languageForFile: (NSString *)path

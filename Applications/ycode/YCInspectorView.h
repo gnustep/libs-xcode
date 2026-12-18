@@ -37,8 +37,21 @@
 {
 }
 
+/**
+ * Returns the unique identifier used to register this inspector within a
+ * window.
+ */
 - (NSString *) inspectorIdentifier;
+
+/**
+ * Returns the title displayed on the inspector's tab.
+ */
 - (NSString *) inspectorTitle;
+
+/**
+ * Subclass hook to inspect a document; nil requests that the display be
+ * cleared. The base implementation does nothing.
+ */
 - (void) inspectDocument: (YCodeEditorDocument *)document;
 
 @end

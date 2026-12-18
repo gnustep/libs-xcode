@@ -50,6 +50,7 @@
   NSString *_lineEnding;
   NSString *_wrapsLines;
   PBXNativeTarget *_target;
+  NSString *_compilerFlags;
 
   NSUInteger _totalFiles;
   NSUInteger _currentFile;
@@ -169,6 +170,27 @@
  * Sets the target associated with this file reference.
  */
 - (void) setTarget: (PBXNativeTarget *)t;
+
+/**
+ * Sets the per-file compiler flags (a build file's
+ * <code>COMPILER_FLAGS</code> setting) used when this file is compiled.
+ */
+- (void) setCompilerFlags: (NSString *)flags;
+
+/**
+ * Returns the per-file compiler flags, or nil.
+ */
+- (NSString *) compilerFlags;
+
+/**
+ * Returns the language flags for compiling this file as
+ * <var>fileType</var> in the current target: <code>-fobjc-arc</code> for
+ * Objective-C and Objective-C++ when <code>CLANG_ENABLE_OBJC_ARC</code>
+ * is YES, <code>-fobjc-weak</code> when only
+ * <code>CLANG_ENABLE_OBJC_WEAK</code> is, followed by the per-file
+ * compiler flags.
+ */
+- (NSString *) languageFlagsForFileType: (NSString *)fileType;
 
 /**
  * Sets whether lines should wrap.

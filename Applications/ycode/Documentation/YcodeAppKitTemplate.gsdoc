@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<!DOCTYPE gsdoc PUBLIC "-//GNUstep//DTD gsdoc 1.0.3//EN"
+  "http://www.gnustep.org/gsdoc-1_0_3.xml">
+<gsdoc base="YcodeAppKitTemplate">
+  <head>
+    <title>Ycode AppKit Application Template</title>
+  </head>
+  <body>
+    <chapter>
+      <heading>Ycode AppKit Application Template</heading>
+      <p>
+        This reference describes the AppController shipped in the AppKit project
+        template, not the IDE's application delegate. It shows the window loaded
+        from the interface resource and terminates the application after the last
+        window closes. Edit the source template when changing newly generated apps.
+      </p>
+      <p><uref url="../Ycode/Ycode.html">Ycode developer reference</uref></p>
+    </chapter>
+    <back>
+      <index scope="project" type="class" />
+      <index scope="project" type="category" />
+      <index scope="project" type="protocol" />
+      <index scope="project" type="function" />
+      <index scope="project" type="type" />
+      <index scope="project" type="constant" />
+      <index scope="project" type="variable" />
+      <index scope="project" type="macro" />
+    </back>
+  </body>
+</gsdoc>

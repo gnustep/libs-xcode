@@ -28,6 +28,10 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 
+/**
+ * Document controller for project packages, directory projects, workspaces,
+ * and persistent recent-project menus.
+ */
 @interface YCodeDocumentController : NSDocumentController
 #ifndef GNUSTEP
                                      <NSMenuDelegate>
@@ -37,8 +41,21 @@
 
 /** A menu backed by the document controller's persistent recent-project history. */
 - (NSMenu *) recentDocumentsMenu;
+
+/**
+ * Opens the projects referenced by a workspace. Returns NO and supplies an
+ * error if the workspace cannot be opened.
+ */
 - (BOOL) openWorkspaceFile: (NSString *)path error: (NSError **)error;
+
+/**
+ * Opens the recent project represented by the sender's menu item.
+ */
 - (IBAction) openRecentProject: (id)sender;
+
+/**
+ * Clears the persistent recent-project history.
+ */
 - (IBAction) clearRecentProjects: (id)sender;
 
 @end
