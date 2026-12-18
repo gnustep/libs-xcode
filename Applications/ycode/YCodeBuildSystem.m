@@ -85,9 +85,12 @@
 
   // Add common build tools to PATH if needed
   NSString *path = [environment objectForKey: @"PATH"] ?: @"";
-  NSArray *additionalPaths =
+  NSMutableArray *additionalPaths = [NSMutableArray arrayWithArray:
+      NSSearchPathForDirectoriesInDomains (GSToolsDirectory, NSAllDomainsMask,
+                                           YES)];
+  [additionalPaths addObjectsFromArray:
       [NSArray arrayWithObjects: @"/usr/local/bin", @"/opt/local/bin",
-                                @"/usr/bin", @"/bin", nil];
+                                @"/usr/bin", @"/bin", nil]];
 
   {
     NSEnumerator *additionalPathEnumerator =
@@ -95,7 +98,8 @@
     NSString *additionalPath;
     while ((additionalPath = [additionalPathEnumerator nextObject]) != nil)
       {
-        if (![path containsString: additionalPath])
+        if (![[path componentsSeparatedByString: @":"]
+                containsObject: additionalPath])
           {
             path = [path stringByAppendingFormat: @":%@", additionalPath];
           }
@@ -1287,7 +1291,11 @@
     }
   else
     {
+#ifdef __HAIKU__
+      [_currentTask setLaunchPath: @"/bin/env"];
+#else
       [_currentTask setLaunchPath: @"/usr/bin/env"];
+#endif
       NSMutableArray *resolvedArguments =
           [NSMutableArray arrayWithObject: command];
       [resolvedArguments addObjectsFromArray: arguments];
