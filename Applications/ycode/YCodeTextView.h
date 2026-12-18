@@ -81,6 +81,10 @@
  * Adds or removes the language's line-comment prefix on selected lines.
  */
 - (IBAction) toggleLineComment: (id)sender;
+/** Applies the active provider's formatting edit through normal undo handling. */
+- (IBAction) formatLanguageDocument: (id)sender;
+/** Runs the command metadata stored in the sender's representedObject. */
+- (IBAction) performLanguageCommand: (id)sender;
 
 /**
  * Replaces tabs with spaces using the effective tab width.

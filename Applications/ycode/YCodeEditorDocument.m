@@ -30,7 +30,7 @@
 
 + (NSUInteger) editorAPIVersion
 {
-  return 1;
+  return YCodeEditorAPIVersion;
 }
 
 + (NSString *) editorIdentifier

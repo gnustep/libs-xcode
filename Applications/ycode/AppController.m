@@ -10,6 +10,7 @@
 
 #import "YCodePreferences.h"
 #import "YCodeLanguageServer.h"
+#import "YCodeLanguage.h"
 #import "YCodeControlIcons.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "AppController.h"
@@ -168,6 +169,17 @@ YCodeFileURLFromPath (NSString *path)
   [self buildMainMenu];
   [self updateApplicationMenuName];
   [self connectDocumentMenuActions];
+
+#ifdef GNUSTEP
+  /* Windows95 menus need a project window to expose File > Open. */
+  if (NSInterfaceStyleForKey (@"NSMenuInterfaceStyle", nil)
+          == NSWindows95InterfaceStyle
+      &&
+      [[[NSDocumentController sharedDocumentController] documents] count] == 0)
+    {
+      [self openProject: self];
+    }
+#endif
 }
 
 - (BOOL) applicationShouldOpenUntitledFile: (NSApplication *)application
@@ -316,6 +328,36 @@ YCodeFileURLFromPath (NSString *path)
   [editMenu addItem: [NSMenuItem separatorItem]];
   [editMenu
       addItem: YCodeMenuItem (@"Find...", @selector (findInFile:), @"f", self)];
+  [editMenu
+      addItem: YCodeMenuItem (@"Format Document",
+                             @selector (formatLanguageDocument:), @"", nil)];
+  NSMenu *languageMenu = [[NSMenu alloc] initWithTitle: @"Language Commands"];
+  NSEnumerator *languages =
+      [[[YCodeLanguageRegistry sharedRegistry] languages] objectEnumerator];
+  YCodeLanguage *language;
+  while ((language = [languages nextObject]))
+    {
+      NSEnumerator *commands = [[language commands] objectEnumerator];
+      NSDictionary *command;
+      while ((command = [commands nextObject]))
+        {
+          NSMenuItem *item = YCodeMenuItem (
+              [NSString stringWithFormat: @"%@: %@", [language identifier],
+                                         [command objectForKey: @"Title"]],
+              @selector (performLanguageCommand:),
+              [command objectForKey: @"KeyEquivalent"] ?: @"", nil);
+          [item setRepresentedObject: [NSDictionary
+                                         dictionaryWithObjectsAndKeys:
+                                             language, @"Language", command,
+                                             @"Command", nil]];
+          [languageMenu addItem: item];
+        }
+    }
+  NSMenuItem *languageItem
+      = YCodeMenuItem (@"Language Commands", NULL, @"", nil);
+  [languageItem setSubmenu: languageMenu];
+  [editMenu addItem: languageItem];
+  [languageMenu release];
   [editMenu addItem: YCodeMenuItem (@"Complete Word", @selector (completeWord:),
                                    @"", self)];
   [editMenu addItem: YCodeMenuItem (@"Go to Definition",
@@ -2119,10 +2161,9 @@ YCodeFileURLFromPath (NSString *path)
           initWithFrame: NSMakeRect (170, 152, 185, 28)
               pullsDown: NO]);
       [_languageServerMode
-          addItemsWithTitles: [NSArray arrayWithObjects: @"Automatic (clangd)",
-                                                       @"Disabled",
-                                                       @"Custom executable",
-                                                       nil]];
+          addItemsWithTitles: [NSArray
+                                 arrayWithObjects: @"Automatic", @"Disabled",
+                                                  @"Custom executable", nil]];
       [_languageServerMode setTarget: self];
       [_languageServerMode
           setAction: @selector (changeLanguageServerPreferences:)];
@@ -2141,7 +2182,8 @@ YCodeFileURLFromPath (NSString *path)
       [_languageServerPath
           setAction: @selector (changeLanguageServerPreferences:)];
       [_languageServerPath
-          setToolTip: @"Absolute path to clangd. Press Return to apply."];
+          setToolTip:
+              @"Overrides clangd only. Other servers use their language bundle settings. Press Return to apply."];
       [_editorPreferencesView addSubview: _languageServerPath];
       _languageServerStatus = AUTORELEASE (
           [[NSTextField alloc] initWithFrame: NSMakeRect (20, 53, 335, 54)]);

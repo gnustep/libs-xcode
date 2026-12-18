@@ -1246,6 +1246,39 @@ OpeningDelimiterForClosingDelimiter (unichar c)
 
 - (void) insertNewline: (id)sender
 {
+  if (![self isEditable])
+    return;
+  YCodeLanguage *language = [self languageDefinition];
+  id provider = [language editingProvider];
+  if ([provider respondsToSelector: @selector (language:
+                                       indentationForText:selection:indentWidth
+                                                         :tabWidth:usesTabs:)])
+    {
+      @try
+        {
+          NSString *indent = [provider language: language
+                             indentationForText: [self string]
+                                      selection: [self selectedRange]
+                                    indentWidth: [self editorIndentWidth]
+                                       tabWidth: [self editorTabWidth]
+                                       usesTabs: [self editorUsesTabs]];
+          if ([indent isKindOfClass: [NSString class]] &&
+              [indent rangeOfCharacterFromSet:
+                          [[NSCharacterSet
+                              characterSetWithCharactersInString: @" \t"]
+                              invertedSet]]
+                      .location
+                  == NSNotFound)
+            {
+              [self insertText: [@"\n" stringByAppendingString: indent]];
+              return;
+            }
+        }
+      @catch (NSException *exception)
+        {
+          NSLog (@"Language indentation failed: %@", [exception reason]);
+        }
+    }
   [self alignBlockClosingLine];
   NSInteger location = [self selectedRange].location;
   int offset = [self indentAfterNewlineAtIndex: location
@@ -1550,10 +1583,91 @@ OpeningDelimiterForClosingDelimiter (unichar c)
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
+  YCodeLanguage *language = [self languageDefinition];
+  if ([item action] == @selector (formatLanguageDocument:))
+    return [self isEditable] &&
+           [[language editingProvider]
+               respondsToSelector: @selector (language:formatText:selection:)];
+  if ([item action] == @selector (performLanguageCommand:))
+    return [self isEditable] &&
+           [[item representedObject] objectForKey: @"Language"] == language &&
+           [[language commands] containsObject: [[item representedObject]
+                                                   objectForKey: @"Command"]];
   if ([item action] == @selector (toggleLineComment:))
     return [self isEditable] &&
            [[[self languageDefinition] lineComment] length] > 0;
   return [super validateMenuItem: item];
+}
+
+- (void) applyLanguageEdit: (id)edit actionName: (NSString *)name
+{
+  if (![self isEditable] || ![edit isKindOfClass: [NSDictionary class]])
+    return;
+  id value = [edit objectForKey: @"Range"];
+  id text = [edit objectForKey: @"Text"];
+  if (![value isKindOfClass: [NSValue class]]
+      || strcmp ([value objCType], @encode (NSRange)) != 0
+      || ![text isKindOfClass: [NSString class]])
+    return;
+  NSRange range = [value rangeValue];
+  NSUInteger length = [[self string] length];
+  if (range.location > length || range.length > length - range.location)
+    return;
+  if ([[[self string] substringWithRange: range] isEqual: text])
+    return;
+  if ([self shouldChangeTextInRange: range replacementString: text])
+    {
+      [[self textStorage] replaceCharactersInRange: range withString: text];
+      [self didChangeText];
+      [self setSelectedRange: NSMakeRange (range.location, [text length])];
+      [[self undoManager] setActionName: name];
+    }
+}
+
+- (IBAction) formatLanguageDocument: (id)sender
+{
+  YCodeLanguage *language = [self languageDefinition];
+  id provider = [language editingProvider];
+  if (![self isEditable]
+      || ![provider respondsToSelector: @selector (language:
+                                                formatText:selection:)])
+    return;
+  @try
+    {
+      [self applyLanguageEdit: [provider language: language
+                                      formatText: [self string]
+                                       selection: [self selectedRange]]
+                   actionName: @"Format Document"];
+    }
+  @catch (NSException *exception)
+    {
+      NSLog (@"Language formatter failed: %@", [exception reason]);
+    }
+}
+
+- (IBAction) performLanguageCommand: (id)sender
+{
+  YCodeLanguage *language = [self languageDefinition];
+  NSDictionary *metadata = [sender representedObject];
+  NSDictionary *command = [metadata objectForKey: @"Command"];
+  if (![self isEditable] || [metadata objectForKey: @"Language"] != language
+      || ![[language commands] containsObject: command])
+    return;
+  @try
+    {
+      [self
+          applyLanguageEdit: [[language editingProvider]
+                                      language: language
+                                performCommand: [command
+                                                   objectForKey: @"Identifier"]
+                                          text: [self string]
+                                     selection: [self selectedRange]]
+                 actionName: [command objectForKey: @"Title"]];
+    }
+  @catch (NSException *exception)
+    {
+      NSLog (@"Language command failed: %@", [exception reason]);
+    }
 }
 
 - (IBAction) toggleLineComment: (id)sender

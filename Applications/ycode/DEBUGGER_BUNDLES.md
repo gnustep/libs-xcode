@@ -1,5 +1,10 @@
 # Debugger bundles
 
+External developers can use the [installed plugin SDK](SDK/README.md) for public
+headers, build support, examples, and API documentation. No source checkout is
+needed to build against an installed SDK.
+
+
 Ycode's debugger backends are executable Foundation bundles. The application
 owns process transport, toolbar controls, transcripts, source navigation, and
 the variables outline. Backends translate generic actions into debugger commands

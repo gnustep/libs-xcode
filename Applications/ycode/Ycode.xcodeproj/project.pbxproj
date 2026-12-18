@@ -73,6 +73,8 @@
         YCODE_LSP_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeLanguageServer.h; sourceTree = "<group>"; };
         YCODE_LSP_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeLanguageServer.m; sourceTree = "<group>"; };
         YCODE_LSP_BUILD = { isa = PBXBuildFile; fileRef = YCODE_LSP_M; };
+        YCODE_PLUGIN_SDK_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YcodePlugin.h; sourceTree = "<group>"; };
+        YCODE_PLUGIN_SDK = { isa = PBXFileReference; lastKnownFileType = folder; path = SDK; sourceTree = "<group>"; };
         YCODE_LANGUAGE_H = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.h"; path = YCodeLanguage.h; sourceTree = "<group>"; };
         YCODE_LANGUAGE_M = { isa = PBXFileReference; lastKnownFileType = "sourcecode.c.objc"; path = YCodeLanguage.m; sourceTree = "<group>"; };
         YCODE_LANGUAGE_BUILD = { isa = PBXBuildFile; fileRef = YCODE_LANGUAGE_M; };
@@ -204,7 +206,7 @@
         YCODE_IMAGE_INSPECTOR_HEADER,
         YCODE_SOUND_INSPECTOR_HEADER,
         YCODEGITCONTROLLER_H, YCODEGITCONTROLLER_M, YCODEANSITRANSCRIPT_H, YCODEANSITRANSCRIPT_M, YCODEPROJECTREPLACE_H, YCODEPROJECTREPLACE_M,
-        YCODE_PREFERENCES_H, YCODE_PREFERENCES_M, YCODE_WATCHER_H, YCODE_WATCHER_M, YCODE_COMPILER_H, YCODE_COMPILER_M, YCODE_PROJECT_SETTINGS_H, YCODE_PROJECT_SETTINGS_M, YCODE_BROWSER_H, YCODE_BROWSER_M, YCODE_LSP_H, YCODE_LSP_M, YCODE_LANGUAGE_H, YCODE_LANGUAGE_M,
+        YCODE_PREFERENCES_H, YCODE_PREFERENCES_M, YCODE_WATCHER_H, YCODE_WATCHER_M, YCODE_COMPILER_H, YCODE_COMPILER_M, YCODE_PROJECT_SETTINGS_H, YCODE_PROJECT_SETTINGS_M, YCODE_BROWSER_H, YCODE_BROWSER_M, YCODE_LSP_H, YCODE_LSP_M, YCODE_PLUGIN_SDK_H, YCODE_PLUGIN_SDK, YCODE_LANGUAGE_H, YCODE_LANGUAGE_M,
         YCODE_FILE_ICONS,
         YCODE_DOCUMENT_ICON_H, YCODE_DOCUMENT_ICON_C, YCODE_DOCUMENT_ICON_M, YCODE_DOCUMENT_ICON_MM, YCODE_DOCUMENT_ICON_JAVA, YCODE_DOCUMENT_ICON_RUBY, YCODE_DOCUMENT_ICON_RUST,
         YCODE_TEMPLATES, YCODE_LANGUAGES, YCODE_HELP, YCODE_LICENSE, TERMINAL_LICENSE,

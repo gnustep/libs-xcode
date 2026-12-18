@@ -45,6 +45,31 @@
 - (NSArray *) languageDefinitions;
 @end
 
+@class YCodeLanguage;
+
+/** Optional provider callbacks, invoked synchronously on the main thread.
+ * Return nil to decline. Edits contain Text (NSString) and Range (NSValue
+ * containing an NSRange in UTF-16 units). The host validates and applies edits.
+ */
+@interface NSObject (YCodeLanguageEditing)
+/** Returns spaces/tabs to insert after Return, or nil for built-in indentation. */
+- (NSString *) language: (YCodeLanguage *)language
+    indentationForText: (NSString *)text
+             selection: (NSRange)selection
+           indentWidth: (NSUInteger)indentWidth
+              tabWidth: (NSUInteger)tabWidth
+              usesTabs: (BOOL)usesTabs;
+/** Returns a single formatting edit for the document or selected region. */
+- (NSDictionary *) language: (YCodeLanguage *)language
+                formatText: (NSString *)text
+                 selection: (NSRange)selection;
+/** Returns an edit for a command declared in the language's Commands array. */
+- (NSDictionary *) language: (YCodeLanguage *)language
+            performCommand: (NSString *)identifier
+                      text: (NSString *)text
+                 selection: (NSRange)selection;
+@end
+
 /**
  * Immutable language definition with compiled syntax patterns and
  * indentation, completion, and server metadata.
@@ -53,6 +78,7 @@
 {
   NSDictionary *_definition;
   NSDictionary *_patterns;
+  id _editingProvider;
 }
 
 /**
@@ -60,6 +86,12 @@
  * token patterns.
  */
 - (id) initWithDefinition: (NSDictionary *)definition;
+/** Initializes a definition with optional editing callbacks from its provider. */
+- (id) initWithDefinition: (NSDictionary *)definition provider: (id)provider;
+/** Returns the retained native editing provider, or nil for data-only bundles. */
+- (id) editingProvider;
+/** Returns validated command metadata (Identifier, Title, optional KeyEquivalent). */
+- (NSArray *) commands;
 
 /**
  * Returns the stable language identifier.
@@ -154,6 +186,8 @@
  * provider is registered.
  */
 - (BOOL) loadBundleAtPath: (NSString *)path;
+/** Returns installed languages for constructing extension command menus. */
+- (NSArray *) languages;
 
 /**
  * Returns the language matched by exact filename or extension, or nil if no

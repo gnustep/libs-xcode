@@ -57,7 +57,7 @@
                   text: (NSString *)text;
 @end
 
-/** Optional, asynchronous clangd connection. All public methods run on the main thread. */
+/** Optional, asynchronous stdio LSP connection. All public methods run on the main thread. */
 @interface YCodeLanguageServer : NSObject
 {
   NSTask *_task;
@@ -76,6 +76,11 @@
   NSArray *_fallbackFlags;
   NSMutableDictionary *_fileStatus;
   NSMutableDictionary *_progress;
+  NSDictionary *_serverConfiguration;
+  NSInteger _syncKind;
+  BOOL _saveIncludesText;
+  BOOL _sendSave;
+  BOOL _openClose;
   BOOL _ready;
   BOOL _failed;
 }
@@ -85,6 +90,13 @@
  * when unavailable.
  */
 + (NSString *) executablePath;
+/** Resolves the configured stdio server for a source path. Disabled mode applies
+ * to all servers; the custom executable preference overrides clangd only. */
++ (NSString *) executablePathForPath: (NSString *)path;
+/** Selects a server configuration, stopping an incompatible running session. */
+- (void) setServerConfiguration: (NSDictionary *)configuration;
+/** Returns whether a document belongs to this server configuration. */
+- (BOOL) acceptsPath: (NSString *)path;
 
 /** Expand numeric snippet placeholders; unsupported transformations return nil. */
 + (NSString *) textForSnippet: (NSString *)snippet

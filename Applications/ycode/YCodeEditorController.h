@@ -30,11 +30,7 @@
 #import "YCodeLanguageServer.h"
 #import "YCodeCodeBrowser.h"
 
-/**
- * Posted by an editor controller when its current document or displayed
- * document state changes.
- */
-extern NSString *const YCodeCurrentDocumentDidChangeNotification;
+#import "YCodeEditorDocument.h"
 
 @class YCodeProject;
 @class YCodeProjectReplace;

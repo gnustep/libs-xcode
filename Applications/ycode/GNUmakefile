@@ -73,6 +73,7 @@ Resources/ProjectCenterIcons/FileJava.tiff
 # Header files
 #
 Ycode_HEADER_FILES = \
+YcodePlugin.h \
 YCodeGitController.h \
 YCodeANSITranscript.h \
 YCodeProjectReplace.h \

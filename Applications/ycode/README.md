@@ -268,12 +268,16 @@ snippet placeholders and defaults are expanded with the first argument selected;
 unsupported snippet transformations and nested placeholders are omitted. Empty semantic results fall back to word completion.
 Diagnostics underline errors and warnings without changing file contents.
 
-In **Preferences > Editor**, choose **Automatic (clangd)**, **Disabled**, or
-**Custom executable**. Automatic searches PATH; Custom accepts an absolute path
-such as `/usr/bin/clangd-19` (press Return to apply). clangd remains optional.
+In **Preferences > Editor**, choose **Automatic**, **Disabled**, or
+**Custom executable**. Automatic searches PATH; Custom accepts an absolute clangd
+path such as `/usr/bin/clangd-19` (press Return to apply). Language bundles can
+configure other installed stdio servers for the same supported semantic features.
+Custom overrides clangd only; Disabled applies to every language server.
+All language servers remain optional.
 Opening a C-family file in a project starts it in the background when available.
 Unsaved documents are synchronized. Responses from obsolete text or cursor
-positions are discarded; diagnostic versions must match the current document.
+positions are discarded; supplied diagnostic versions must match the current document.
+Generic servers may omit diagnostic versions; clangd diagnostics require them.
 **Edit > Restart Code Intelligence** refreshes the connection. Highlighting,
 word completion, search, builds, and debugging remain available without clangd.
 
@@ -294,7 +298,7 @@ Semantic accuracy depends on those flags and clangd's support for the toolchain.
 Semantic rename is available through **Edit > Rename Symbol…**; other semantic
 refactorings are not implemented.
 
-**Edit > Rename Symbol…** renames the symbol at the current cursor through clangd.
+**Edit > Rename Symbol…** renames the symbol at the current cursor through the active language server.
 Enter a new name and choose **Preview** to review all changed files, then
 **Apply to Editors**. Rename changes stay unsaved, with undo available in each
 file. All returned files are included together; overlapping edits, unsupported
@@ -302,7 +306,7 @@ file operations, unknown files, stale document versions, and changes made after
 preview are rejected. Save the files when ready. clangd must have accurate
 compiler settings and an index for project-wide references.
 
-**Edit > Code Intelligence Status…** reports the clangd executable, current file
+**Edit > Code Intelligence Status…** reports the language-server executable, current file
 state, active indexing progress, outstanding requests, and compilation database.
 Reopen it to refresh the report. This action is available even when clangd is
 missing or disabled.
@@ -395,7 +399,15 @@ configured indentation spaces; Ruby closing keywords align with their opening
 blocks. **Edit > Comment/Uncomment Lines** toggles line comments using the
 current language, supports undo, and marks the file modified when its content
 changes. See [Language bundles](LANGUAGE_BUNDLES.md) for installation paths,
-provider APIs, and the definition format.
+provider APIs, and the definition format. The [plugin SDK](SDK/README.md) installs
+public headers, build support, examples, and an HTML API reference for external
+bundles. Use `make -C Applications/ycode install-sdk` to install it separately,
+or `make -C Applications/ycode check-sdk` to verify a staged installation.
+Native providers can supply Return
+indentation, **Edit > Format Document**, and commands under **Edit > Language
+Commands**, while retaining normal undo and saving. Bundles can also configure
+installed stdio language servers; the custom executable preference continues to
+override clangd only.
 
 **File > Save** and its keyboard shortcut save the active source tab. With no
 source tab open, Save saves the project.

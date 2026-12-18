@@ -351,10 +351,27 @@ colorMatches (NSColor *color, CGFloat red, CGFloat green, CGFloat blue)
          && fabs ([rgb blueComponent] - blue) < 0.001;
 }
 
+@interface YCodeStartupTestController : AppController
+{
+@public
+  BOOL requestedProject;
+}
+
+@end
+
+@implementation YCodeStartupTestController
+- (IBAction) openProject: (id)sender
+{
+  requestedProject = YES;
+}
+
+@end
+
 static void
 testApplicationStartup (void)
 {
-  AppController *delegate = [[AppController alloc] init];
+  YCodeStartupTestController *delegate =
+      [[YCodeStartupTestController alloc] init];
   [NSApp setDelegate: delegate];
   [delegate buildMainMenu];
   [NSApp finishLaunching];
@@ -365,9 +382,15 @@ testApplicationStartup (void)
   testAssert (![delegate applicationShouldOpenUntitledFile: NSApp],
               @"Suppress automatic untitled documents");
 #ifdef GNUSTEP
-  NSMenu *menu = [NSApp mainMenu];
+  BOOL windows95 = NSInterfaceStyleForKey (@"NSMenuInterfaceStyle", nil)
+                   == NSWindows95InterfaceStyle;
+  testAssert (delegate->requestedProject == windows95,
+              @"Only Windows95 menus prompt for a project at startup");
+  NSMenu *mainMenu = [NSApp mainMenu];
+  /* GNUstep groups application commands under the first horizontal menu. */
+  NSMenu *menu = windows95 ? [[mainMenu itemAtIndex: 0] submenu] : mainMenu;
   testAssert ([[[menu itemAtIndex: 0] title] isEqualToString: @"Info"],
-              @"GNUstep main menu starts with Info after launch");
+              @"GNUstep application menu starts with Info after launch");
   testAssert (
       [[[menu itemWithTitle: @"Info"] submenu] itemWithTitle: @"Preferences..."]
           != nil,
@@ -378,14 +401,15 @@ testApplicationStartup (void)
   testAssert ([[menu itemWithTitle: @"Services"] submenu] ==
                   [NSApp servicesMenu],
               @"Services submenu is registered with the application");
-  testAssert ([[menu itemWithTitle: @"Windows"] submenu] == [NSApp windowsMenu]
-                  && [menu itemWithTitle: @"Project"] != nil,
+  testAssert ([[mainMenu itemWithTitle: @"Windows"] submenu] ==
+                      [NSApp windowsMenu]
+                  && [mainMenu itemWithTitle: @"Project"] != nil,
               @"GNUstep Project and Windows menus are available");
   testAssert ([[menu itemAtIndex: [menu numberOfItems] - 1] action] ==
                       @selector (terminate:)
                   && [[menu itemAtIndex: [menu numberOfItems] - 2] action] ==
                          @selector (hide:),
-              @"Hide and Quit are at the end of the main menu");
+              @"Hide and Quit are at the end of the application menu");
 #endif
   NSMenu *editMenu = [[[NSApp mainMenu] itemWithTitle: @"Edit"] submenu];
 #ifdef GNUSTEP
@@ -4057,6 +4081,86 @@ testLanguageServer (NSString *directory)
                                                   error: NULL];
   NSString *fixture = [[[NSFileManager defaultManager] currentDirectoryPath]
       stringByAppendingPathComponent: @"Fixtures/clangd-test-server.py"];
+  [YCodePreferences setLanguageServerMode: @"custom" path: fixture];
+  NSString *genericPath =
+      [directory stringByAppendingPathComponent: @"example.yclsp"];
+  NSDictionary *genericConfiguration = [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          fixture, @"Command", @"fixture-language", @"LanguageID",
+          [NSArray
+              arrayWithObjects: @"--generic", @"argument with spaces", nil],
+          @"Arguments",
+          [NSDictionary dictionaryWithObject: @"configured" forKey: @"fixture"],
+          @"InitializationOptions", nil];
+  YCodeLanguage *genericLanguage = [[YCodeLanguage alloc]
+      initWithDefinition: [NSDictionary dictionaryWithObjectsAndKeys:
+                                           @"generic-fixture", @"Identifier",
+                                           [NSArray arrayWithObject: @"yclsp"],
+                                           @"Extensions",
+                                           [NSDictionary dictionary],
+                                           @"Patterns", genericConfiguration,
+                                           @"LanguageServer", nil]];
+  NSMutableDictionary *extensions =
+      [[YCodeLanguageRegistry sharedRegistry] valueForKey: @"extensions"];
+  id previousLanguage = [[extensions objectForKey: @"yclsp"] retain];
+  [extensions setObject: genericLanguage forKey: @"yclsp"];
+  testAssert (
+      [[YCodeLanguageServer executablePathForPath: genericPath] isEqual: fixture]
+          && [[YCodeLanguageServer languageIDForPath: genericPath]
+              isEqual: @"fixture-language"],
+      @"Non-clangd bundles supply executable paths and language identifiers");
+  [YCodePreferences setLanguageServerMode: @"disabled" path: @""];
+  testAssert (![YCodeLanguageServer executablePathForPath: genericPath],
+              @"Disabled preference applies to every language server");
+  [YCodePreferences setLanguageServerMode: @"custom" path: @"/missing/clangd"];
+  testAssert (
+      [[YCodeLanguageServer executablePathForPath: genericPath]
+          isEqual: fixture],
+      @"Custom clangd preference does not replace other language servers");
+  YCodeLanguageServerProbe *genericProbe = [YCodeLanguageServerProbe new];
+  YCodeLanguageServer *genericServer =
+      [[YCodeLanguageServer alloc] initWithDelegate: genericProbe];
+  [genericServer setServerConfiguration: genericConfiguration];
+  testAssert ([genericServer startInDirectory: directory],
+              @"Configured stdio language server launches");
+  testAssert (![genericServer acceptsPath: @"other.m"],
+              @"Unrelated languages are isolated from the active server");
+  [genericServer synchronizePath: genericPath text: @"first😀\r\nline"];
+  [genericServer definitionForPath: genericPath offset: 0 context: @"generic"];
+  waitForLanguageServer (genericProbe);
+  testAssert (
+      !genericProbe->error &&
+          [[[genericProbe->result lastObject] objectForKey: @"observedText"]
+              isEqual: @"first😀\r\nline"],
+      @"Generic server receives initialization options, arguments, and documents");
+  genericProbe->completed = NO;
+  [genericServer synchronizePath: genericPath text: @"updated"];
+  [genericServer savedPath: genericPath];
+  [genericServer definitionForPath: genericPath
+                            offset: 0
+                           context: @"generic-change"];
+  waitForLanguageServer (genericProbe);
+  testAssert (
+      !genericProbe->error &&
+          [[[genericProbe->result lastObject] objectForKey: @"observedText"]
+              isEqual: @"updated"],
+      @"Incremental sync carries a UTF-16 replacement range and save includes requested text");
+  [genericServer
+      setServerConfiguration: [[[YCodeLanguageRegistry sharedRegistry]
+                                 languageForFile: @"other.m"]
+                                 languageServerConfiguration]];
+  testAssert (
+      ![genericServer isRunning] && [genericServer acceptsPath: @"other.m"]
+          && ![genericServer acceptsPath: genericPath],
+      @"Switching server configuration stops the old process and resets document ownership");
+  [genericServer release];
+  [genericProbe release];
+  if (previousLanguage)
+    [extensions setObject: previousLanguage forKey: @"yclsp"];
+  else
+    [extensions removeObjectForKey: @"yclsp"];
+  [previousLanguage release];
+  [genericLanguage release];
   [YCodePreferences setLanguageServerMode: @"custom" path: fixture];
   AppController *app = [AppController new];
   [app showPrefPanel: nil];
@@ -12039,6 +12143,286 @@ testMatchingDelimiters (void)
   [saved release];
 }
 
+/* Exercise native editing callbacks without replacing the shared text editor. */
+@interface YCodeTestModeProvider : NSObject
+{
+@public
+  BOOL invalidEdit;
+  BOOL raises;
+}
+
+@end
+@implementation YCodeTestModeProvider
+- (NSString *) language: (YCodeLanguage *)language
+    indentationForText: (NSString *)text
+             selection: (NSRange)selection
+           indentWidth: (NSUInteger)width
+              tabWidth: (NSUInteger)tabWidth
+              usesTabs: (BOOL)tabs
+{
+  if (raises)
+    [NSException raise: @"Fixture" format: @"Indentation failure"];
+  return invalidEdit ? @"not whitespace" : @"   ";
+}
+
+- (NSDictionary *) language: (YCodeLanguage *)language
+                formatText: (NSString *)text
+                 selection: (NSRange)selection
+{
+  if (raises)
+    [NSException raise: @"Fixture" format: @"Formatting failure"];
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys:
+          [text uppercaseString], @"Text",
+          [NSValue valueWithRange: invalidEdit
+                                      ? NSMakeRange (NSNotFound, 1)
+                                      : NSMakeRange (0, [text length])],
+          @"Range", nil];
+}
+
+- (NSDictionary *) language: (YCodeLanguage *)language
+            performCommand: (NSString *)identifier
+                      text: (NSString *)text
+                 selection: (NSRange)selection
+{
+  return [NSDictionary
+      dictionaryWithObjectsAndKeys: @"replacement", @"Text",
+                                   [NSValue valueWithRange: selection],
+                                   @"Range", nil];
+}
+
+@end
+
+static void
+testLanguageEditingHooks (NSString *directory)
+{
+  YCodeTestModeProvider *provider = [YCodeTestModeProvider new];
+  NSDictionary *command = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"replace", @"Identifier",
+                                   @"Replace Selection", @"Title", @"",
+                                   @"KeyEquivalent", nil];
+  NSMutableDictionary *definition = [NSMutableDictionary
+      dictionaryWithObjectsAndKeys: @"fixture-mode", @"Identifier",
+                                   [NSArray arrayWithObject: @"ycmode"],
+                                   @"Extensions", [NSDictionary dictionary],
+                                   @"Patterns",
+                                   [NSArray arrayWithObject: command],
+                                   @"Commands", nil];
+  YCodeLanguage *language =
+      [[YCodeLanguage alloc] initWithDefinition: definition provider: provider];
+  testAssert (
+      language != nil,
+      @"Executable provider accepts valid commands and editing callbacks");
+  YCodeLanguage *invalid =
+      [[YCodeLanguage alloc] initWithDefinition: definition];
+  testAssert (!invalid,
+              @"Data-only bundles cannot register unimplemented commands");
+  [invalid release];
+  [definition setObject: [NSArray arrayWithObjects: command, command, nil]
+                 forKey: @"Commands"];
+  invalid = [[YCodeLanguage alloc] initWithDefinition: definition
+                                             provider: provider];
+  testAssert (!invalid,
+              @"Duplicate command identifiers reject the definition");
+  [invalid release];
+  NSMutableDictionary *extensions =
+      [[YCodeLanguageRegistry sharedRegistry] valueForKey: @"extensions"];
+  id previous = [[extensions objectForKey: @"ycmode"] retain];
+  [extensions setObject: language forKey: @"ycmode"];
+  NSMenu *savedMenu = [[NSApp mainMenu] retain];
+  NSMenu *savedWindowsMenu = [[NSApp windowsMenu] retain];
+  NSMenu *savedServicesMenu = [[NSApp servicesMenu] retain];
+  [NSApp setMainMenu: nil];
+  AppController *app = [AppController new];
+  [app awakeFromNib];
+  NSMenu *editMenu = [[[NSApp mainMenu] itemWithTitle: @"Edit"] submenu];
+  NSMenu *commandsMenu =
+      [[editMenu itemWithTitle: @"Language Commands"] submenu];
+  NSMenuItem *registeredItem = (NSMenuItem *)[commandsMenu
+      itemWithTitle: @"fixture-mode: Replace Selection"];
+  testAssert (
+      registeredItem != nil &&
+          [registeredItem action] == @selector (performLanguageCommand:) &&
+          [[editMenu itemWithTitle: @"Format Document"] action] ==
+              @selector (formatLanguageDocument:),
+      @"Application menu exposes provider commands and formatting through the responder chain");
+
+  YCodeEditorDocument *document = [[YCodeEditorDocument alloc]
+      initWithFilePath: [directory
+                           stringByAppendingPathComponent: @"hooks.ycmode"]
+               content: @"hello"];
+  YCodeTextView *view = (YCodeTextView *)[document textView];
+  NSWindow *window =
+      [[NSWindow alloc] initWithContentRect: NSMakeRect (0, 0, 400, 300)
+                                  styleMask: NSTitledWindowMask
+                                    backing: NSBackingStoreBuffered
+                                      defer: NO];
+  [window setReleasedWhenClosed: NO];
+  [window setContentView: [document editorView]];
+  [window makeFirstResponder: view];
+  [view setSelectedRange: NSMakeRange (5, 0)];
+  [view insertNewline: nil];
+  testAssert ([[view string] isEqual: @"hello\n   "],
+              @"Provider indentation runs through the standard text editor");
+  [document setContent: @"hello"];
+  [view setSelectedRange: NSMakeRange (0, 5)];
+  NSUndoManager *undo = [view undoManager];
+  [undo removeAllActions];
+  [undo beginUndoGrouping];
+  [view formatLanguageDocument: nil];
+  [undo endUndoGrouping];
+  testAssert ([[view string] isEqual: @"HELLO"] && [document isModified],
+              @"Formatting marks the shared document modified");
+  [undo undo];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Provider formatting is undoable");
+  NSMenuItem *item =
+      [[NSMenuItem alloc] initWithTitle: @"Replace"
+                                 action: @selector (performLanguageCommand:)
+                          keyEquivalent: @""];
+  [item
+      setRepresentedObject: [NSDictionary
+                               dictionaryWithObjectsAndKeys: language,
+                                                            @"Language",
+                                                            command,
+                                                            @"Command", nil]];
+  testAssert ([view validateMenuItem: item],
+              @"Registered command is enabled for its language");
+  [view setSelectedRange: NSMakeRange (0, 5)];
+  [undo beginUndoGrouping];
+  [view performLanguageCommand: item];
+  [undo endUndoGrouping];
+  testAssert ([[view string] isEqual: @"replacement"],
+              @"Command replaces the selected text");
+  [undo undo];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Language command is undoable");
+  provider->invalidEdit = YES;
+  [view formatLanguageDocument: nil];
+  testAssert ([[view string] isEqual: @"hello"],
+              @"Out-of-range provider edits cannot corrupt the document");
+  [view setSelectedRange: NSMakeRange (5, 0)];
+  [view insertNewline: nil];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Invalid indentation falls back to built-in rules");
+  provider->raises = YES;
+  [view formatLanguageDocument: nil];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Provider exceptions leave text intact");
+  provider->raises = NO;
+  provider->invalidEdit = NO;
+  [view setEditable: NO];
+  testAssert (![view validateMenuItem: item],
+              @"Read-only documents disable provider commands");
+  [view formatLanguageDocument: nil];
+  [view performLanguageCommand: item];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Provider actions leave read-only documents unchanged");
+  [view setEditable: YES];
+  [view setFilePath: @"unrelated.py"];
+  testAssert (![view validateMenuItem: item],
+              @"Language command is disabled for other modes");
+  [view performLanguageCommand: item];
+  testAssert ([[view string] isEqual: @"hello\n"],
+              @"Inactive commands cannot modify another language");
+  [item release];
+  [window close];
+  [window release];
+  [document release];
+  [NSApp setMainMenu: savedMenu];
+  [NSApp setWindowsMenu: savedWindowsMenu];
+  [NSApp setServicesMenu: savedServicesMenu];
+  [savedMenu release];
+  [savedWindowsMenu release];
+  [savedServicesMenu release];
+  [app release];
+  if (previous)
+    [extensions setObject: previous forKey: @"ycmode"];
+  else
+    [extensions removeObjectForKey: @"ycmode"];
+  [previous release];
+  [language release];
+  [provider release];
+}
+
+static void
+testInstalledPluginSDK (NSString *workspace)
+{
+  YCodeLanguageRegistry *languages = [[YCodeLanguageRegistry alloc]
+      initWithSearchPaths:
+          [NSArray arrayWithObject: [workspace stringByAppendingPathComponent:
+                                                  @"Language"]]];
+  YCodeLanguage *language = [languages languageForFile: @"example.sdk-source"];
+  testAssert ([[language identifier] isEqual: @"sdk-example"],
+              @"Installed SDK language bundle loads its executable provider");
+  id provider = [language editingProvider];
+  NSDictionary *edit = [provider language: language
+                               formatText: @"  note  "
+                                selection: NSMakeRange (0, 0)];
+  testAssert ([[edit objectForKey: @"Text"] isEqual: @"note\n"],
+              @"External provider formatting callback is callable");
+  edit = [provider language: language
+             performCommand: @"uppercase"
+                       text: @"note"
+                  selection: NSMakeRange (0, 4)];
+  testAssert ([[edit objectForKey: @"Text"] isEqual: @"NOTE"],
+              @"External provider command callback is callable");
+  testAssert (
+      [[provider language: language
+          indentationForText: @"note"
+                   selection: NSMakeRange (4, 0)
+                 indentWidth: 3
+                    tabWidth: 8
+                    usesTabs: NO] isEqual: @"   "],
+      @"External provider indentation uses the installed callback contract");
+  [languages release];
+
+  YCodeEditorRegistry *editors = [[YCodeEditorRegistry alloc]
+      initWithSearchPaths:
+          [NSArray
+              arrayWithObject: [workspace
+                                  stringByAppendingPathComponent: @"Editor"]]];
+  NSString *path =
+      [workspace stringByAppendingPathComponent: @"example.sdk-note"];
+  [@"original" writeToFile: path
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  Class editor = [editors editorClassForFilePath: path];
+  testAssert (editor != Nil &&
+                  [editor isSubclassOfClass: [YCodeEditorDocument class]],
+              @"External editor resolves its superclass from the Ycode host");
+  YCodeEditorDocument *document = [[editor alloc] initWithFilePath: path];
+  testAssert ([document loadFromFile] &&
+                  [[document content] isEqual: @"original"] &&
+                  [document editorView] != nil && [document isEditable],
+              @"External editor loads a document and supplies its view");
+  [document setContent: @"saved from external bundle"];
+  testAssert ([document isModified] && [document saveToFile]
+                  && ![document isModified] &&
+                  [[NSString stringWithContentsOfFile: path
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL]
+                      isEqual: @"saved from external bundle"],
+              @"External editor uses host modification and save handling");
+  [document release];
+  [editors release];
+
+  YCodeDebuggerRegistry *debuggers = [[YCodeDebuggerRegistry alloc]
+      initWithSearchPaths:
+          [NSArray arrayWithObject: [workspace stringByAppendingPathComponent:
+                                                  @"Debugger"]]];
+  id<YCodeDebuggerBackend> backend =
+      [debuggers newBackendWithIdentifier: @"org.gnustep.ycode.sdk.debugger"];
+  testAssert (
+      backend != nil && ![backend isReady]
+          && ![backend canPerformAction: YCodeDebuggerRun] &&
+          [backend launchCommandForExecutable: @"unused"] == nil,
+      @"External debugger skeleton registers without pretending to implement a debugger");
+  [backend release];
+  [debuggers release];
+}
+
 static void
 testLanguageBundles (NSString *directory)
 {
@@ -14903,6 +15287,12 @@ main (void)
 
   [NSApplication sharedApplication];
   NSArray *arguments = [[NSProcessInfo processInfo] arguments];
+  if ([arguments containsObject: @"--check-startup"])
+    {
+      testApplicationStartup ();
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-group-removal"])
     {
       testDesktopTrash (temporaryDirectory);
@@ -15128,9 +15518,24 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-plugin-sdk"])
+    {
+      NSUInteger option = [arguments indexOfObject: @"--check-plugin-sdk"];
+      if (option + 1 >= [arguments count])
+        testAssert (
+            NO, @"--check-plugin-sdk requires an external examples directory");
+      else
+        testInstalledPluginSDK ([arguments objectAtIndex: option + 1]);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode installed plugin SDK checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-languages"])
     {
       testLanguageBundles (temporaryDirectory);
+      testLanguageEditingHooks (temporaryDirectory);
       testSyntaxHighlighting ();
       [[NSFileManager defaultManager] removeItemAtPath: temporaryDirectory
                                                  error: NULL];
@@ -15579,6 +15984,7 @@ main (void)
   testDebugSessionGutter (temporaryDirectory);
   testBreakpointFileTypes ();
   testLanguageBundles (temporaryDirectory);
+  testLanguageEditingHooks (temporaryDirectory);
   testSyntaxHighlighting ();
   testDebuggerBundles (temporaryDirectory);
   testDebuggerVariables ();

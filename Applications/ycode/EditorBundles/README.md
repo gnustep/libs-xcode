@@ -1,5 +1,10 @@
 # Ycode editor bundles
 
+External developers can use the [installed plugin SDK](../SDK/README.md) for public
+headers, build support, examples, and API documentation. No source checkout is
+needed to build against an installed SDK.
+
+
 Ycode loads the Text, Image, Sound, Model, and Buildtool bundles from its `Editors` resources.
 It also searches `Library/Ycode/Editors` in the system, local, and user domains,
 using Foundation's platform-specific library paths. Restart Ycode after adding

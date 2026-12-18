@@ -28,6 +28,14 @@
 #import <Foundation/Foundation.h>
 #import <AppKit/AppKit.h>
 
+/** Current editor document or its displayed state changed. Post with the
+ * document's editorController as object when a plugin changes inspector data.
+ */
+extern NSString *const YCodeCurrentDocumentDidChangeNotification;
+
+/** Version of the editor-document plugin protocol. */
+#define YCodeEditorAPIVersion 1
+
 @class YCodeEditorController;
 @class YCodeSyntaxHighlighter;
 

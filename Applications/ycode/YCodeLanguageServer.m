@@ -140,21 +140,48 @@ YCodeIsExecutableFile (NSString *path)
 @implementation YCodeLanguageServer
 + (NSString *) executablePath
 {
+  return
+      [self executableForConfiguration: [NSDictionary
+                                           dictionaryWithObject: @"clangd"
+                                                         forKey: @"Command"]];
+}
+
++ (NSString *) executablePathForPath: (NSString *)path
+{
+  return
+      [self executableForConfiguration: [[[YCodeLanguageRegistry sharedRegistry]
+                                           languageForFile: path]
+                                           languageServerConfiguration]];
+}
+
++ (NSString *) executableForConfiguration: (NSDictionary *)configuration
+{
+  NSString *command = [configuration objectForKey: @"Command"];
+  if (![command length])
+    return nil;
   NSString *mode = [YCodePreferences languageServerMode];
   if ([mode isEqual: @"disabled"])
     return nil;
-  if ([mode isEqual: @"custom"])
+  if ([mode isEqual: @"custom"] && [command isEqual: @"clangd"])
     {
       NSString *path =
           [[YCodePreferences languageServerPath] stringByExpandingTildeInPath];
       return YCodeIsExecutableFile (path) ? path : nil;
     }
+  command = [command stringByExpandingTildeInPath];
+  if ([command isAbsolutePath])
+    return YCodeIsExecutableFile (command) ? command : nil;
+  if (![[command lastPathComponent] isEqual: command])
+    return nil;
   NSString *environmentPath =
       [[[NSProcessInfo processInfo] environment] objectForKey: @"PATH"];
 #ifdef _WIN32
-  NSString *separator = @";", *executableName = @"clangd.exe";
+  NSString *separator = @";",
+           *executableName = [[command pathExtension] length]
+                                 ? command
+                                 : [command stringByAppendingString: @".exe"];
 #else
-  NSString *separator = @":", *executableName = @"clangd";
+  NSString *separator = @":", *executableName = command;
 #endif
   NSEnumerator *directories = [[environmentPath
       componentsSeparatedByString: separator] objectEnumerator];
@@ -175,7 +202,7 @@ YCodeIsExecutableFile (NSString *path)
 {
   NSDictionary *configuration = [[[YCodeLanguageRegistry sharedRegistry]
       languageForFile: path] languageServerConfiguration];
-  if (![[configuration objectForKey: @"Command"] isEqual: @"clangd"])
+  if (![[configuration objectForKey: @"Command"] length])
     return nil;
   id identifier = [configuration objectForKey: @"LanguageID"];
   return [identifier isKindOfClass: [NSString class]] ? identifier : nil;
@@ -261,6 +288,7 @@ YCodeIsExecutableFile (NSString *path)
   [_progress release];
   RELEASE (_compilationDatabaseDirectory);
   RELEASE (_fallbackFlags);
+  RELEASE (_serverConfiguration);
   RELEASE (_buffer);
   RELEASE (_documents);
   RELEASE (_requests);
@@ -283,20 +311,58 @@ YCodeIsExecutableFile (NSString *path)
   ASSIGN (_compilationDatabaseDirectory, directory);
 }
 
+- (void) setServerConfiguration: (NSDictionary *)configuration
+{
+  NSMutableDictionary *settings = [[configuration mutableCopy] autorelease];
+  [settings removeObjectForKey: @"LanguageID"];
+  if (![_serverConfiguration isEqual: settings])
+    {
+      [self stop];
+      ASSIGNCOPY (_serverConfiguration, settings);
+    }
+}
+
+- (BOOL) acceptsPath: (NSString *)path
+{
+  NSDictionary *configuration = [[[YCodeLanguageRegistry sharedRegistry]
+      languageForFile: path] languageServerConfiguration];
+  if (!configuration)
+    return NO;
+  if (!_serverConfiguration)
+    return [[configuration objectForKey: @"Command"] isEqual: @"clangd"];
+  NSMutableDictionary *settings = [[configuration mutableCopy] autorelease];
+  [settings removeObjectForKey: @"LanguageID"];
+  return [_serverConfiguration isEqual: settings];
+}
+
 - (BOOL) startInDirectory: (NSString *)directory
 {
   if ([self isRunning])
     return YES;
   [self stop];
-  NSString *executable = [[self class] executablePath];
+  NSString *executable
+      = _serverConfiguration
+            ? [[self class] executableForConfiguration: _serverConfiguration]
+            : [[self class] executablePath];
   if (!executable)
     return NO;
   _failed = NO;
   _task = [NSTask new];
   [_task setLaunchPath: executable];
-  [_task setArguments: [NSArray arrayWithObjects: @"--background-index",
-                                                @"--use-dirty-headers",
-                                                @"--log=error", nil]];
+  BOOL clangd
+      = !_serverConfiguration ||
+        [[_serverConfiguration objectForKey: @"Command"] isEqual: @"clangd"];
+  NSArray *arguments = [_serverConfiguration objectForKey: @"Arguments"];
+  if (!arguments)
+    arguments = clangd ? [NSArray arrayWithObjects: @"--background-index",
+                                                   @"--use-dirty-headers",
+                                                   @"--log=error", nil]
+                       : [NSArray array];
+  [_task setArguments: arguments];
+  _syncKind = 1;
+  _openClose = YES;
+  _sendSave = YES;
+  _saveIncludesText = NO;
   if (![directory isAbsolutePath])
     directory = [[[NSFileManager defaultManager] currentDirectoryPath]
         stringByAppendingPathComponent: directory ?: @""];
@@ -368,12 +434,20 @@ YCodeIsExecutableFile (NSString *path)
                         @"window", nil]
          forKey: @"capabilities"];
   NSMutableDictionary *options = [NSMutableDictionary dictionary];
-  [options setObject: [NSNumber numberWithBool: YES] forKey: @"clangdFileStatus"];
-  if ([_compilationDatabaseDirectory length])
-    [options setObject: _compilationDatabaseDirectory
-                forKey: @"compilationDatabasePath"];
-  if ([_fallbackFlags count])
-    [options setObject: _fallbackFlags forKey: @"fallbackFlags"];
+  if (clangd)
+    {
+      [options setObject: [NSNumber numberWithBool: YES]
+                  forKey: @"clangdFileStatus"];
+      if ([_compilationDatabaseDirectory length])
+        [options setObject: _compilationDatabaseDirectory
+                    forKey: @"compilationDatabasePath"];
+      if ([_fallbackFlags count])
+        [options setObject: _fallbackFlags forKey: @"fallbackFlags"];
+    }
+  if ([_serverConfiguration objectForKey: @"InitializationOptions"])
+    [options
+        addEntriesFromDictionary: [_serverConfiguration
+                                     objectForKey: @"InitializationOptions"]];
   [initialization setObject: options forKey: @"initializationOptions"];
   parameters = initialization;
   [self sendMethod: @"initialize"
@@ -453,7 +527,7 @@ YCodeIsExecutableFile (NSString *path)
 {
   [self
       fail:
-          @"clangd stopped. Use Edit > Restart Code Intelligence to try again."];
+          @"Language server stopped. Use Edit > Restart Code Intelligence to try again."];
 }
 
 - (void) fail: (NSString *)message
@@ -479,7 +553,7 @@ YCodeIsExecutableFile (NSString *path)
     {
       [self
           fail:
-              @"clangd initialization timed out. Check the executable in Preferences > Editor."];
+              @"Language server initialization timed out. Check the executable in Preferences > Editor."];
       return;
     }
   id context = [[_requests objectForKey: identifier] retain];
@@ -495,7 +569,7 @@ YCodeIsExecutableFile (NSString *path)
           receivedDefinition: nil
                      context: context
                        error:
-                           @"Code intelligence request timed out. clangd may still be indexing this project."];
+                           @"Code intelligence request timed out. The language server may still be indexing this project."];
     }
   [context release];
 }
@@ -508,7 +582,7 @@ YCodeIsExecutableFile (NSString *path)
     {
       [self
           fail:
-              @"clangd disconnected. Use Edit > Restart Code Intelligence to try again."];
+              @"Language server disconnected. Use Edit > Restart Code Intelligence to try again."];
       return;
     }
   [_buffer appendData: data];
@@ -522,7 +596,7 @@ YCodeIsExecutableFile (NSString *path)
       if (boundary.location == NSNotFound)
         {
           if ([_buffer length] > 8192)
-            [self fail: @"Invalid clangd message header."];
+            [self fail: @"Invalid language server message header."];
           break;
         }
       NSString *header = AUTORELEASE ([[NSString alloc]
@@ -543,7 +617,7 @@ YCodeIsExecutableFile (NSString *path)
           }
       if (length < 0 || length > 32 * 1024 * 1024)
         {
-          [self fail: @"Invalid clangd message length."];
+          [self fail: @"Invalid language server message length."];
           return;
         }
       NSUInteger start = NSMaxRange (boundary);
@@ -558,7 +632,7 @@ YCodeIsExecutableFile (NSString *path)
                                                      error: NULL];
       if (![message isKindOfClass: [NSDictionary class]])
         {
-          [self fail: @"Invalid JSON received from clangd."];
+          [self fail: @"Invalid JSON received from the language server."];
           return;
         }
       [self receiveMessage: message];
@@ -631,8 +705,11 @@ YCodeIsExecutableFile (NSString *path)
           id version = [params objectForKey: @"version"];
           id diagnostics = [params objectForKey: @"diagnostics"];
           if (document && [diagnostics isKindOfClass: [NSArray class]]
-              && ([version isKindOfClass: [NSNumber class]] &&
-                  [version isEqual: [document objectForKey: @"version"]])
+              && (([version isKindOfClass: [NSNumber class]] &&
+                   [version isEqual: [document objectForKey: @"version"]])
+                  || (!version && _serverConfiguration
+                      && ![[_serverConfiguration objectForKey: @"Command"]
+                          isEqual: @"clangd"]))
               && [_delegate respondsToSelector: @selector
                             (languageServer:diagnostics:forPath:text:)])
             [(id)_delegate languageServer: self
@@ -666,7 +743,7 @@ YCodeIsExecutableFile (NSString *path)
       if (![result isKindOfClass: [NSDictionary class]] ||
           [message objectForKey: @"error"])
         {
-          [self fail: @"clangd initialization failed."];
+          [self fail: @"Language server initialization failed."];
           return;
         }
       id capabilities = [result objectForKey: @"capabilities"];
@@ -676,8 +753,26 @@ YCodeIsExecutableFile (NSString *path)
               : nil;
       if (encoding && ![encoding isEqual: @"utf-16"])
         {
-          [self fail: @"clangd selected an unsupported position encoding."];
+          [self
+              fail:
+                  @"Language server selected an unsupported position encoding."];
           return;
+        }
+      id sync = [capabilities isKindOfClass: [NSDictionary class]]
+                    ? [capabilities objectForKey: @"textDocumentSync"]
+                    : nil;
+      if ([sync isKindOfClass: [NSNumber class]])
+        _syncKind = [sync integerValue];
+      else if ([sync isKindOfClass: [NSDictionary class]])
+        {
+          _syncKind = [[sync objectForKey: @"change"] integerValue];
+          _openClose = [[sync objectForKey: @"openClose"] boolValue];
+          id save = [sync objectForKey: @"save"];
+          _sendSave = [save isKindOfClass: [NSDictionary class]]
+                      || ([save respondsToSelector: @selector (boolValue)] &&
+                          [save boolValue]);
+          _saveIncludesText = [save isKindOfClass: [NSDictionary class]] &&
+                              [[save objectForKey: @"includeText"] boolValue];
         }
       _ready = YES;
       [self sendMethod: @"initialized"
@@ -685,7 +780,7 @@ YCodeIsExecutableFile (NSString *path)
             identifier: nil];
       NSEnumerator *documents = [_documents objectEnumerator];
       NSDictionary *document;
-      while ((document = [documents nextObject]))
+      while (_openClose && (document = [documents nextObject]))
         [self sendMethod: @"textDocument/didOpen"
               parameters: [NSDictionary dictionaryWithObject: document
                                                      forKey: @"textDocument"]
@@ -706,7 +801,7 @@ YCodeIsExecutableFile (NSString *path)
                                : nil;
   if (![errorMessage isKindOfClass: [NSString class]])
     errorMessage
-        = @"clangd could not complete this request. Check the project's compiler settings.";
+        = @"Language server could not complete this request. Check the project's compiler settings.";
   if (context)
     [_delegate languageServer: self
            receivedDefinition: [message objectForKey: @"result"]
@@ -718,7 +813,7 @@ YCodeIsExecutableFile (NSString *path)
 - (void) synchronizePath: (NSString *)path text: (NSString *)text
 {
   NSString *language = [[self class] languageIDForPath: path];
-  if (!language || ![self isRunning])
+  if (!language || ![self acceptsPath: path] || ![self isRunning])
     return;
   NSString *uri = [[NSURL fileURLWithPath: path] absoluteString];
   NSDictionary *old = [_documents objectForKey: uri];
@@ -731,27 +826,44 @@ YCodeIsExecutableFile (NSString *path)
                                    [[text copy] autorelease], @"text", nil];
   if (_ready)
     {
-      if (!old)
+      if (!old && _openClose)
         [self sendMethod: @"textDocument/didOpen"
               parameters: [NSDictionary dictionaryWithObject: document
                                                      forKey: @"textDocument"]
               identifier: nil];
-      else
-        [self
-            sendMethod: @"textDocument/didChange"
-            parameters:
-                [NSDictionary
-                    dictionaryWithObjectsAndKeys:
-                        [NSDictionary
-                            dictionaryWithObjectsAndKeys: uri, @"uri", version,
-                                                         @"version", nil],
-                        @"textDocument",
-                        [NSArray
-                            arrayWithObject: [NSDictionary
-                                                dictionaryWithObject: text
-                                                              forKey: @"text"]],
-                        @"contentChanges", nil]
-            identifier: nil];
+      else if (old && _syncKind)
+        {
+          NSMutableDictionary *change =
+              [NSMutableDictionary dictionaryWithObject: text forKey: @"text"];
+          if (_syncKind == 2)
+            {
+              NSString *previous = [old objectForKey: @"text"];
+              [change
+                  setObject: [NSDictionary
+                                dictionaryWithObjectsAndKeys:
+                                    [[self class] positionForOffset: 0
+                                                             inText: previous],
+                                    @"start",
+                                    [[self class]
+                                        positionForOffset: [previous length]
+                                                   inText: previous],
+                                    @"end", nil]
+                     forKey: @"range"];
+            }
+          [self
+              sendMethod: @"textDocument/didChange"
+              parameters: [NSDictionary
+                             dictionaryWithObjectsAndKeys:
+                                 [NSDictionary
+                                     dictionaryWithObjectsAndKeys: uri, @"uri",
+                                                                  version,
+                                                                  @"version",
+                                                                  nil],
+                                 @"textDocument",
+                                 [NSArray arrayWithObject: change],
+                                 @"contentChanges", nil]
+              identifier: nil];
+        }
     }
   [_documents setObject: document forKey: uri];
 }
@@ -759,7 +871,7 @@ YCodeIsExecutableFile (NSString *path)
 - (void) closePath: (NSString *)path
 {
   NSString *uri = [[NSURL fileURLWithPath: path] absoluteString];
-  if (_ready && [_documents objectForKey: uri])
+  if (_ready && _openClose && [_documents objectForKey: uri])
     [self sendMethod: @"textDocument/didClose"
           parameters: [NSDictionary
                          dictionaryWithObject: [NSDictionary
@@ -773,14 +885,19 @@ YCodeIsExecutableFile (NSString *path)
 - (void) savedPath: (NSString *)path
 {
   NSString *uri = [[NSURL fileURLWithPath: path] absoluteString];
-  if (_ready && [_documents objectForKey: uri])
-    [self sendMethod: @"textDocument/didSave"
-          parameters: [NSDictionary
-                         dictionaryWithObject: [NSDictionary
-                                                  dictionaryWithObject: uri
-                                                                forKey: @"uri"]
-                                       forKey: @"textDocument"]
-          identifier: nil];
+  NSDictionary *document = [_documents objectForKey: uri];
+  if (_ready && _sendSave && document)
+    {
+      NSMutableDictionary *parameters = [NSMutableDictionary
+          dictionaryWithObject: [NSDictionary dictionaryWithObject: uri
+                                                           forKey: @"uri"]
+                        forKey: @"textDocument"];
+      if (_saveIncludesText)
+        [parameters setObject: [document objectForKey: @"text"] forKey: @"text"];
+      [self sendMethod: @"textDocument/didSave"
+            parameters: parameters
+            identifier: nil];
+    }
 }
 
 - (void) definitionForPath: (NSString *)path
@@ -945,10 +1062,10 @@ YCodeIsExecutableFile (NSString *path)
   if (![self isRunning])
     return @"Code intelligence is not running.";
   if (!_ready)
-    return @"Starting clangd…";
+    return @"Starting language server…";
   NSString *uri = path ? [[NSURL fileURLWithPath: path] absoluteString] : @"";
   return [NSString
-      stringWithFormat: @"clangd: %@ — %lu pending requests\n%@",
+      stringWithFormat: @"Language server: %@ — %lu pending requests\n%@",
                        [_fileStatus objectForKey: uri] ?: @"Ready",
                        (unsigned long)[_requests count],
                        [[_progress allValues] componentsJoinedByString: @", "]];
