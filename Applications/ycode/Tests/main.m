@@ -6844,9 +6844,154 @@ writeExecutable (NSString *path, NSString *contents)
 
 @end
 
+static NSData *
+dapMessage (NSString *json)
+{
+  NSData *body = [json dataUsingEncoding: NSUTF8StringEncoding];
+  NSString *header = [NSString stringWithFormat: @"Content-Length: %lu\r\n\r\n",
+                                                (unsigned long)[body length]];
+  NSMutableData *message = [NSMutableData
+      dataWithData: [header dataUsingEncoding: NSASCIIStringEncoding]];
+  [message appendData: body];
+  return message;
+}
+
+static void
+testLLDB (void)
+{
+  YCodeDebugger *debugger =
+      [[YCodeDebugger alloc] initWithBackendIdentifier: @"lldb"];
+  YCodeDebuggerProbe *probe = [YCodeDebuggerProbe new];
+  [debugger setDelegate: probe];
+  [debugger setSourceDirectory: @"/tmp/source tree"];
+  [debugger launchArgumentsForExecutable: @"/tmp/Product With Spaces"];
+  [debugger toggleBreakpointAtFile: @"Main.m" line: 7];
+  [debugger toggleBreakpointAtFile: @"Main.m" line: 9];
+  [debugger toggleBreakpointEnabledAtFile: @"Main.m" line: 9];
+  [debugger setCondition: @"i > 2" forBreakpoint: @"/tmp/source tree/Main.m:7"];
+  [debugger debuggerDidLaunch];
+  testAssert ([[debugger displayName] isEqual: @"LLDB"] &&
+                  [debugger supportsInspection] &&
+                  [probe->commands hasPrefix: @"Content-Length: "] &&
+                  [probe->commands containsString: @"initialize"]
+                  && ![debugger isReady],
+              @"LLDB initiates the DAP handshake before enabling Go");
+  NSData *reply = dapMessage (
+      @"{\"type\":\"response\",\"request_seq\":1,\"success\":true,\"body\":{\"supportsRestartRequest\":true}}");
+  [debugger receiveData: [reply subdataWithRange: NSMakeRange (0, 10)]];
+  testAssert (![debugger isReady], @"LLDB waits for a complete header");
+  [debugger receiveData: [reply subdataWithRange: NSMakeRange (10, [reply length]
+                                                                     - 10)]];
+  testAssert ([debugger canPerformAction: YCodeDebuggerRun],
+              @"LLDB waits for Go after initialize");
+  [debugger performAction: YCodeDebuggerRun];
+  testAssert ([probe->commands containsString: @"Product With Spaces"],
+              @"LLDB launches the executable as a single JSON value");
+  [probe->commands setString: @""];
+  [debugger receiveData: dapMessage (@"{\"event\":\"initialized\"}")];
+  NSRange separator = [probe->commands rangeOfString: @"\r\n\r\n"];
+  NSRange second = [probe->commands rangeOfString: @"Content-Length:"
+                                          options: NSBackwardsSearch];
+  NSDictionary *request = nil;
+  if (separator.location != NSNotFound && second.location != NSNotFound
+      && second.location > NSMaxRange (separator))
+    {
+      NSString *json = [probe->commands
+          substringWithRange: NSMakeRange (NSMaxRange (separator),
+                                          second.location
+                                              - NSMaxRange (separator))];
+      request = [NSJSONSerialization
+          JSONObjectWithData: [json dataUsingEncoding: NSUTF8StringEncoding]
+                     options: 0
+                       error: NULL];
+    }
+  NSArray *points =
+      [[request objectForKey: @"arguments"] objectForKey: @"breakpoints"];
+  testAssert (
+      [[request objectForKey: @"command"] isEqual: @"setBreakpoints"] &&
+          [points count] == 1 &&
+          [[[points lastObject] objectForKey: @"condition"] isEqual: @"i > 2"] &&
+          [probe->commands containsString: @"configurationDone"] &&
+          [debugger canPerformAction: YCodeDebuggerPause],
+      @"LLDB configures only enabled breakpoints with conditions before running");
+  NSMutableData *events = [NSMutableData
+      dataWithData:
+          dapMessage (
+              @"{\"event\":\"output\",\"body\":{\"output\":\"héllo\"}}")];
+  [events
+      appendData:
+          dapMessage (
+              @"{\"event\":\"stopped\",\"body\":{\"threadId\":42,\"reason\":\"breakpoint\"}}")];
+  [debugger receiveData: events];
+  testAssert (
+      [probe->output containsString: @"héllo"] &&
+          [probe->commands containsString: @"stackTrace"]
+          && ![debugger isRunning],
+      @"LLDB consumes multiple UTF-8 messages and requests the stopped stack");
+  [[debugger variables] setEnabled: YES];
+  [debugger
+      receiveData:
+          dapMessage (
+              @"{\"request_seq\":6,\"success\":true,\"body\":{\"stackFrames\":[{\"id\":12,\"name\":\"main\",\"line\":7,\"source\":{\"path\":\"Main.m\"}}]}}")];
+  testAssert ([probe->file isEqual: @"/tmp/source tree/Main.m"]
+                  && probe->line == 7 &&
+                  [probe->commands containsString: @"scopes"],
+              @"LLDB navigates to the selected frame and requests variables");
+  [debugger performAction: YCodeDebuggerNext];
+  [debugger
+      receiveData:
+          dapMessage (
+              @"{\"request_seq\":7,\"success\":true,\"body\":{\"scopes\":[{\"name\":\"Locals\",\"variablesReference\":1}]}}")];
+  testAssert ([debugger isRunning] && ![debugger executionLine]
+                  && ![[[debugger variables] groups] count],
+              @"Resuming discards late LLDB inspection responses");
+  [debugger reset];
+  testAssert (![debugger isReady] &&
+                  [debugger breakpointStateAtFile: @"Main.m" line: 9]
+                      == YCodeBreakpointInactive,
+              @"LLDB reset retains disabled breakpoints");
+  [debugger setDelegate: nil];
+  [debugger release];
+  [probe release];
+}
+
+static void
+testProjectDebuggerSelection (NSString *directory)
+{
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"DebuggerSelection"];
+  [[NSFileManager defaultManager] createDirectoryAtPath: root
+                            withIntermediateDirectories: YES
+                                             attributes: nil
+                                                  error: NULL];
+  NSString *path = [root stringByAppendingPathComponent: @".ycode.plist"];
+  YCodeProject *project = [YCodeProject new];
+  [project
+      setProjectPath: [root stringByAppendingPathComponent: @"Test.xcodeproj"]];
+  YCodeBuildSystem *build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"gdb"],
+              @"Missing .ycode.plist selects GDB despite a user default");
+  [build release];
+  [[NSDictionary dictionary] writeToFile: path atomically: YES];
+  build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"gdb"],
+              @"Missing DebuggerBackend selects GDB");
+  [build release];
+  [[NSDictionary dictionaryWithObject: @"lldb"
+                               forKey: @"DebuggerBackend"] writeToFile: path
+                                                           atomically: YES];
+  build = [[YCodeBuildSystem alloc] initWithProject: project];
+  testAssert ([[[build debugger] backendIdentifier] isEqual: @"lldb"],
+              @"Project can opt into LLDB");
+  [build release];
+  [project release];
+  [[NSFileManager defaultManager] removeItemAtPath: root error: NULL];
+}
+
 static void
 testDebuggerBundles (NSString *directory)
 {
+  testLLDB ();
   NSString *resources = [[NSBundle mainBundle] pathForResource: @"Debuggers"
                                                         ofType: nil];
   testAssert ([resources length] > 0,
@@ -6941,6 +7086,7 @@ testDebuggerBundles (NSString *directory)
       objectForKey: @"YCodeDebuggerBackend"] retain];
   [[NSUserDefaults standardUserDefaults] setObject: @"missing-backend"
                                             forKey: @"YCodeDebuggerBackend"];
+  testProjectDebuggerSelection (directory);
   YCodeDebugger *missing = [YCodeDebugger new];
   testAssert (missing == nil,
               @"Unavailable default backend fails session creation safely");

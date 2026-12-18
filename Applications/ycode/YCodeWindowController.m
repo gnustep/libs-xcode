@@ -1717,7 +1717,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       _debuggerCommandField = AUTORELEASE ([[NSTextField alloc]
           initWithFrame: NSMakeRect (4, 2, MAX (0, NSWidth (bounds) - 8), 24)]);
       [_debuggerCommandField setAutoresizingMask: NSViewWidthSizable];
-      [[_debuggerCommandField cell] setPlaceholderString: @"GDB command"];
+      [[_debuggerCommandField cell] setPlaceholderString: @"Debugger command"];
       [_debuggerCommandField
           setToolTip: @"Command for the selected debugger backend"];
       [_debuggerCommandField setTarget: self];

@@ -245,6 +245,12 @@ typedef enum
 /** Return nil if this backend does not expose variables. */
 - (id<YCodeDebuggerVariableSource>) variables;
 @end
+/** Optional startup callback for protocols where the client speaks first. */
+@interface NSObject (YCodeDebuggerStartup)
+/** Called once the debugger transport can send and receive data. */
+- (void) debuggerDidLaunch;
+@end
+
 /** Optional inspection features. Existing version-1 backends remain compatible. */
 @interface NSObject (YCodeDebuggerInspection)
 /**

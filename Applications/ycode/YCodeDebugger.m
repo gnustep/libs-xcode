@@ -93,6 +93,12 @@ NSString *const YCodeDebuggerDidChangeNotification
   return [_backend launchArgumentsForExecutable: executable];
 }
 
+- (void) debuggerDidLaunch
+{
+  if ([(id)_backend respondsToSelector: @selector (debuggerDidLaunch)])
+    [(id)_backend debuggerDidLaunch];
+}
+
 - (BOOL) canPerformAction: (YCodeDebuggerAction)action
 {
   return [_backend canPerformAction: action];

@@ -523,10 +523,21 @@
 {
   if (!_debugger)
     {
-      NSString *identifier =
-          [[_project settings] objectForKey: @"DebuggerBackend"];
-      if (![identifier isKindOfClass: [NSString class]])
-        identifier = nil;
+      NSString *directory = [_project projectDirectoryPath];
+      NSDictionary *settings =
+          [directory length]
+              ? [NSDictionary
+                    dictionaryWithContentsOfFile:
+                        [directory
+                            stringByAppendingPathComponent: @".ycode.plist"]]
+              : nil;
+      id identifier = [settings objectForKey: @"DebuggerBackend"];
+      if ([identifier isKindOfClass: [NSString class]])
+        identifier =
+            [identifier stringByTrimmingCharactersInSet:
+                            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+      if (![identifier isKindOfClass: [NSString class]] || ![identifier length])
+        identifier = @"gdb";
       _debugger = [[YCodeDebugger alloc] initWithBackendIdentifier: identifier];
       [_debugger setDelegate: self];
       [_debugger setSourceDirectory: [_project projectDirectoryPath]];
@@ -558,7 +569,7 @@
     {
       [self
           reportError:
-              @"The selected debugger backend is unavailable. Check DebuggerBackend in the project settings or the YCodeDebuggerBackend user default, and installed debugger bundles.\n"];
+              @"The selected debugger backend is unavailable. Check DebuggerBackend in .ycode.plist and the installed debugger bundles.\n"];
       return NO;
     }
   _debugAfterBuild = YES;
@@ -1354,6 +1365,8 @@
       [_currentTask launch];
       [outputHandle readInBackgroundAndNotify];
       [errorHandle readInBackgroundAndNotify];
+      if (_debugging)
+        [_debugger debuggerDidLaunch];
       return YES;
     }
   @catch (NSException *exception)

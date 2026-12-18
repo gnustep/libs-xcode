@@ -567,18 +567,22 @@ under GNU GPL v3 or later; attribution and license texts are included in
 
 ## Debugging
 
-Choose **Project > Debug** to build the selected target and open a GDB session.
-Debugger support is supplied by executable backend bundles. The included GDB
-bundle provides the existing debugging workflow; additional backends can supply
-their own launch commands, stepping, breakpoints, and variables without changing
-the editor or debugger pane. Select a backend with the `YCodeDebuggerBackend`
-user default or the project's `DebuggerBackend` setting. See
-[Debugger bundles](DEBUGGER_BUNDLES.md) for installation and the provider API.
+Choose **Project > Debug** to build the selected target and start a debugger.
+Ycode uses **GDB** when the project directory has no `.ycode.plist` or the
+file omits `DebuggerBackend`. To select **LLDB**, add this entry inside the
+file's top-level dictionary and reopen the project.
 
-GDB must be installed and available on `PATH`; set the `DebuggerPath` user
-preference to use a specific GDB executable (for example,
-`defaults write Ycode DebuggerPath /usr/bin/gdb`). This uses GDB's MI2 interface,
-not LLDB. Build with debug symbols for source stepping.
+```xml
+<key>DebuggerBackend</key>
+<string>lldb</string>
+```
+
+Install the executable for your chosen backend on `PATH`. GDB uses `gdb`
+with MI2. LLDB uses LLVM's `lldb-dap` adapter. To specify an executable path,
+use the `DebuggerPath` preference for GDB or `LLDBDAPPath` for LLDB, for
+example `defaults write Ycode LLDBDAPPath /usr/bin/lldb-dap-22`.
+Build with debug symbols for source stepping. See
+[Debugger bundles](DEBUGGER_BUNDLES.md) for installation and the provider API.
 
 **Project > Debugger** provides Go, Pause, Continue, Restart, Next, Step Into,
 Step Out, and Up/Down stack-frame navigation. Debug initially waits for Go,
@@ -586,7 +590,7 @@ so you can set breakpoints before the program starts. Select a source line and
 choose **Toggle Breakpoint at Selection** to add or remove a breakpoint;
 Ycode remembers source breakpoints per project in its user preferences.
 The bottom pane has separate **Console**, **Issues**, **Debugger**, and **Terminal** tabs.
-The Debugger tab contains the GDB transcript, icon buttons for execution
+The Debugger tab contains the debugger transcript, icon buttons for execution
 controls, and a command field. Hover over a button to see its action name. Build and program output remain in Console. Starting a debugger session
 or stopping at a source location selects the Debugger tab.
 
@@ -632,22 +636,24 @@ In **Variables**, enter an expression and choose **Add Watch**. Select a watched
 expression and choose **Remove** to remove it. Watches use the selected stopped
 frame and support the same child expansion as locals. Names are retained while
 running; values are unavailable until the next stop. Expressions are evaluated
-by GDB and may have the usual debugger-expression side effects.
+by the debugger and may have the usual debugger-expression side effects.
 
 In **Breakpoints**, select a row, enter a condition, and choose **Set Condition**.
 An empty condition clears it; double-click a row to copy its current condition
-into the field. Conditions are saved only after GDB accepts them, or immediately
+into the field. With GDB, conditions are saved only after GDB accepts them, or immediately
 when configuring a breakpoint before launch. The status column distinguishes
 Saved, Pending, Resolved, and Disabled. Watch expressions and conditions are
 remembered per project. Additional inspection controls require a backend that
-implements the optional inspection API; the bundled GDB backend does.
+implements the optional inspection API; both bundled backends implement it. LLDB shows enabled and disabled breakpoints and reports unresolved locations in the transcript.
 
 The toolbar status distinguishes **Building for Debug**, **Starting debugger**,
 **Debugger ready**, **Running under debugger**, **Stopped**, and **Program exited**.
-The debug area opens when a session starts, and the gutter appears before GDB
+The debug area opens when a session starts, and the gutter appears before the debugger
 becomes ready. **Run** remains a separate, non-debugger operation.
 
-The field in the Debugger tab accepts GDB commands such as `print variable`,
+With LLDB, enter commands such as `bt` and `frame variable` in the Debugger tab.
+When the program exits, choose **Project > Debug** to start another LLDB session.
+With GDB, the field accepts commands such as `print variable`,
 `backtrace`, `break main`, `disable 1`, and `enable 1`. Press Return to send a
 command. **Project > Stop** ends the debugger session; an inferior's normal exit
 leaves GDB available for another Go. A failed build never launches the debugger.

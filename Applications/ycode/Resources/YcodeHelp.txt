@@ -72,13 +72,13 @@ Executable can be an absolute path or a path relative to the project folder. For
 
 5. DEBUGGING
 
-The included debugger backend uses GDB, which must be installed and available on PATH. Build with debug symbols for source stepping and variables. Choose Project > Debug to build and start the debugger. It initially waits for Go so you can set breakpoints before execution.
+Ycode defaults to GDB. To use LLDB, set DebuggerBackend to lldb in .ycode.plist and reopen the project. Install gdb or lldb-dap on PATH. Build with debug symbols for source stepping and variables. Choose Project > Debug to build and start the debugger. It initially waits for Go so you can set breakpoints before execution.
 
 Select a line in a source implementation file and choose Project > Debugger > Toggle Breakpoint at Selection. During debugging you can also click the breakpoint gutter; Shift-click enables or disables a breakpoint. Headers and resource files do not support source breakpoints. Red dots mark enabled breakpoints, grey dots mark disabled ones, and a yellow arrow marks the stopped line.
 
 Use Go, Pause, Continue, Restart, Next, Step Into, and Step Out from the Debugger submenu or the bottom Debugger toolbar. Up and Down move between stack frames. The variables outline shows values for the selected frame while paused; expand entries to inspect children.
 
-The Debugger command field accepts GDB commands such as backtrace and print variable. Press Return to send a command. Console and debugger output are selectable and can be copied. Project > Stop ends the debugger session.
+The Debugger command field accepts GDB commands such as backtrace and print variable, or LLDB commands such as bt and frame variable when using LLDB. Press Return to send a command. Console and debugger output are selectable and can be copied. Project > Stop ends the debugger session.
 
 6. PREFERENCES AND SHORTCUTS
 
@@ -122,7 +122,7 @@ Run or Debug unavailable: select a runnable target. For a folder project, build 
 
 Tests fail immediately: confirm the configured test target exists. GNUstep XCTest execution requires xctest on PATH. Read Console for build and runner errors before investigating individual test results.
 
-Debugger cannot start: check that GDB is installed. A custom GDB path can be set with the DebuggerPath user preference. Pending breakpoints may resolve when a shared library loads; if they remain pending, check debug symbols and source paths.
+Debugger cannot start: check that the selected debugger is installed. Set DebuggerPath for gdb or LLDBDAPPath for lldb-dap. Pending breakpoints may resolve when a shared library loads; if they remain pending, check debug symbols and source paths.
 
 Files missing from a folder navigator: use Refresh Folder. Hidden files, obj, and build are intentionally omitted, and directory symlinks are not traversed.
 
@@ -200,9 +200,9 @@ choose Add Watch; select a watch and choose Remove to remove it. Values refresh 
 each stop. In Breakpoints, select a row, enter a condition and choose Set Condition;
 an empty condition clears it. Double-click the row to copy its current condition.
 Saved, Pending, Resolved and Disabled distinguish breakpoint states. Watches and
-conditions are remembered per project. GDB evaluates watch expressions in the
+conditions are remembered per project. The debugger evaluates watch expressions in the
 selected frame; expressions can have side effects. These controls require the
-optional inspection backend API, provided by the bundled GDB backend.
+optional inspection backend API, provided by both bundled backends.
 
 The project status distinguishes Building for Debug, Starting debugger, Debugger
 ready, Running under debugger, Stopped and Program exited. Run starts an ordinary
