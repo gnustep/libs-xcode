@@ -192,7 +192,7 @@ and `GNUmakefile.postamble`. Generated lists require simple paths without
 spaces or make metacharacters. Ycode stops the save if it detects edits
 inside the list. Remove both marker lines to take over the list manually.
 For existing projects without markers, update the GNUmakefile yourself when
-changing membership. Ycode leaves those makefiles untouched.
+changing membership or use **Adopt and Save** for matching ProjectCenter files.
 
 - For **Aggregate**, use Add File or drag existing `Name.subproj` directories
   into the navigator, then save. GNUstep make builds the children in the
@@ -226,6 +226,44 @@ Directories appear before files in the navigator. Compiled `.app` bundles
 show their application icon when available, including resolved Products
 references. Icons refresh after a successful build or clean; unbuilt products
 use the generic icon.
+
+### GNUstep project inspector
+
+![GNUstep project settings for a tool](Documentation/GNUstepSettings.png)
+
+Open a ProjectCenter project and choose **Project > Project Settings** or
+**Product > Project Settings** on macOS. Save pending membership and graph
+edits first. The inspector edits preprocessor, Objective-C, C and linker flags,
+ordered include and library paths, public headers and the GNUstep installation
+domain. Hover over Public headers to see available headers. Enter simple
+space-separated paths in search order. Library and framework installations
+use the selected public headers. Flags with make expressions, shell operators
+or embedded newlines require manual rules.
+
+For a ProjectCenter-generated GNUmakefile, **Adopt and Save** checks the
+package name, literal file lists, standard includes and generated preamble
+against the project metadata. Review the changes in version control. Ycode
+backs up affected files with the suffix `.before-ycode`, moves the matching
+generated flags into the main makefile and keeps custom rules and comments
+outside the generated sections. Keep the backups until you verify the build.
+To undo adoption, close the project and restore the backed-up files together.
+Computed lists, mismatches and custom preambles can prevent adoption. Continue
+managing those files manually. Saving an ordinary project never opts it in.
+
+### Installing project types
+
+Copy the [example bundle](Tests/ProjectTypes/Message.ycprojecttype) into
+`Ycode/ProjectTypes` under the user or local Application Support directory,
+or point `YCODE_PROJECT_TYPES` at a folder of bundles before launching Ycode.
+Choose **File > New Project** and select **Message Tool**.
+
+A `.ycprojecttype` directory contains `ProjectType.plist` with a unique
+`Name` and a `Base` of Application, Tool, Library, StaticLibrary, Framework
+or Bundle. Supply UTF-8 files directly under `Files/`. Matching names replace
+starter templates. Additional `.m` and `.h` files join the source and header
+lists. The other supported extensions are xib, txt, strings and plist.
+`__PRODUCT_NAME__` expands to the sanitized product name. Bundles are
+declarative. Ycode imports their templates without loading executable plugins.
 
 ## Editing and search
 
@@ -480,6 +518,34 @@ When quitting with an active project program, debugger, build, or test, Ycode
 offers **Terminate and Quit** or **Cancel**. It checks all open projects and
 reviews unsaved files before asking to terminate their processes.
 
+## UML class diagram
+
+Choose **Project > UML Diagram** on GNUstep or **Product > UML Diagram**
+on macOS. Ycode reads Objective-C declarations from project files and
+open editor buffers, including workspace members and aggregate subprojects.
+The diagram is read-only. Use **Refresh** to pick up edits.
+
+![UML diagram of Shape, Circle, Square and the Drawable protocol](Documentation/UMLDiagram.png)
+
+- Solid arrows point to superclasses and inherited protocols. Dashed arrows
+  point to adopted protocols. External parents and protocols appear inside
+  class boxes when their declarations are outside the project.
+- Choose a class or protocol to see its immediate relationships. Select
+  **All classes and protocols** to restore the whole diagram.
+- Toggle **Members** to hide or show fields, properties and method selectors.
+  Use **-**, **100%** and **+** to zoom. Double-click a box to open its source.
+- **Export SVG** saves the complete current diagram, including portions
+  outside the visible scroll area.
+
+The source scanner merges categories and implementations by class name.
+It skips comments and string literals. It does not expand macros, evaluate
+conditional compilation, or infer ownership from field types. Multiple
+definitions of the same class across targets share a box.
+
+Run the focused checks with
+`make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-uml`
+on a GUI display.
+
 ## Dependency editor
 
 Choose **Project > Dependencies…** on GNUstep or **Product > Dependencies…**
@@ -509,8 +575,11 @@ An existing link, a self-link, or a link that would create a cycle is rejected.
 
 For ProjectCenter, Ycode stores explicit links in the `YCodeDependencies`
 dictionary and writes the ordered `SUBPROJECTS` list to the project and the
-managed section of its GNUmakefile. Linked aggregates use serial GNUstep make.
-The columns show potential concurrency. Projects with handwritten, unmarked
+managed section of its GNUmakefile. Linked aggregates use GNUstep make's
+parallel subdirectory rules for all and check. A project starts when its
+prerequisites finish. Installation remains serial. Older serial aggregates
+pick up the new rules when saving a changed graph or GNUstep settings.
+Projects with handwritten, unmarked
 makefiles open read-only. Add or remove subprojects in the navigator, save,
 then reload the graph.
 
@@ -518,6 +587,22 @@ Xcode saves use local `PBXTargetDependency` and `PBXContainerItemProxy` objects.
 External project references stay in the file and are excluded from the graph.
 As with Project Settings, saving can normalize formatting and comments.
 Buildtool follows transitive prerequisites even when only one target is selected.
+
+### Workspace dependencies
+
+Choose **File > New Workspace**, select project packages or makefiles and
+save a new `.xcworkspace`. You can also open an existing workspace through
+**File > Open Project**. The navigator lists the member projects. Double-click
+a member to open it. Use **Project > Dependencies** to add prerequisites
+between whole projects. Save Graph writes `YCodeDependencies.plist` inside
+the workspace. The original XML and individual projects stay untouched.
+
+**Build** runs independent projects in parallel using a temporary makefile.
+GNUstep members use their GNUmakefile and other make members use the selected
+makefile. Xcode members use buildtool on GNUstep and xcodebuild on macOS.
+**Clean** reverses the dependencies. Failed prerequisites block their consumers.
+Save member edits before building. Links are specific to Ycode and do not
+modify Xcode schemes. Open each project to edit its internal target graph.
 
 ## Project build settings
 

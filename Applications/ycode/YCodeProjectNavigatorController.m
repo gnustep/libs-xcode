@@ -25,6 +25,7 @@
 #import "YCodeProjectNavigatorController.h"
 #import "YCodeProjectNavigatorItem.h"
 #import "YCodeProject.h"
+#import "YCodeWorkspace.h"
 #import "YCodeBuildSystem.h"
 #import <XCode/PBXProject.h>
 #import <XCode/PBXGroup.h>
@@ -681,8 +682,10 @@
 - (void) openNavigatorFile: (NSString *)filePath
 {
   NSString *extension = [filePath pathExtension];
-  if ([_project isProjectCenterProject]
-      && ([extension isEqual: @"subproj"] || [extension isEqual: @"pcproj"]))
+  if ([_project isWorkspace]
+      || ([_project isProjectCenterProject]
+          && ([extension isEqual: @"subproj"] ||
+              [extension isEqual: @"pcproj"])))
     {
       NSError *error = nil;
       if (![[NSDocumentController sharedDocumentController]
@@ -722,6 +725,8 @@
               NSArray *interfaceTypes =
                   [NSArray arrayWithObjects: @"nix", @"storyboard", @"gmodel",
                                             @"cib", nil];
+              if ([_project isWorkspace])
+                return;
               if ([_project isProjectCenterProject]
                   && ([[filePath pathExtension] isEqual: @"subproj"] ||
                       [[filePath pathExtension] isEqual: @"pcproj"]))

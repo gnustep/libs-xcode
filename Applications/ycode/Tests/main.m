@@ -55,6 +55,8 @@
 #import "YCodeCompilerSettings.h"
 #import "YCodeProjectSettings.h"
 #import "YCodeDependencyEditor.h"
+#import "YCodeGNUstep.h"
+#import "YCodeWorkspace.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "YCEditorView.h"
 #import "YCInspectorView.h"
@@ -418,6 +420,9 @@ testApplicationStartup (void)
 #else
   NSMenu *productMenu = [[[NSApp mainMenu] itemWithTitle: @"Product"] submenu];
 #endif
+  testAssert ([[productMenu itemWithTitle: @"UML Diagram"] action] ==
+                  @selector (showUMLDiagram:),
+              @"The project menu offers UML Diagram");
   testAssert (
       [[editMenu itemWithTitle: @"Replace in Project..."] action] ==
               @selector (replaceInProject:)
@@ -1132,7 +1137,8 @@ testTerminal (NSString *temporaryDirectory)
       [[terminal valueForKey: @"_columns"] intValue] == expectedColumns &&
           [[terminal valueForKey: @"_child"] intValue] == terminalChild,
       @"Returning to Terminal updates its width without restarting the shell");
-  [terminal sendData: [@"stty size\r" dataUsingEncoding: NSUTF8StringEncoding]];
+  [terminal sendData: [@"printf '\\033[2J\\033[H'; stty size\r"
+                         dataUsingEncoding: NSUTF8StringEncoding]];
   testAssert (
       terminalWait (
           terminal,
@@ -2076,8 +2082,10 @@ testEditorColorPreferences (void)
   NSView *colorsGroup = [app valueForKey: @"_colorPreferencesView"];
   NSView *editorGroup = [app valueForKey: @"_editorPreferencesView"];
   NSButton *rulers = [app valueForKey: @"_showEditorRulers"];
-  testAssert ([groups numberOfItems] == 7 && ![colorsGroup isHidden] &&
-                  [editorGroup isHidden],
+  testAssert ([groups numberOfItems] == 8 &&
+                  [[groups itemTitleAtIndex: 7] isEqual: @"Run"] &&
+                  [groups indexOfSelectedItem] == 0 && ![colorsGroup isHidden]
+                  && [editorGroup isHidden],
               @"Preferences starts with the color group selected");
   [groups selectItemAtIndex: 1];
   [groups sendAction: [groups action] to: [groups target]];
@@ -9752,7 +9760,7 @@ testBuildAndRun (NSString *temporaryDirectory)
   NSString *fakeGDB = [root stringByAppendingPathComponent: @"fake gdb"];
   writeExecutable (
       fakeGDB,
-      @"#!/bin/sh\nprintf '%s\\n' \"$@\" > debugger-arguments\n"
+      @"#!/bin/sh\ntrap '' INT\nprintf '%s\\n' \"$@\" > debugger-arguments\n"
       @"printf '(gdb) \\n'\nwhile IFS= read -r command; do\n"
       @"printf '%s\\n' \"$command\" >> debugger-commands\n"
       @"token=${command%%-*}\noperation=-${command#*-}\n"
@@ -9853,6 +9861,12 @@ testBuildAndRun (NSString *temporaryDirectory)
       testAssert (![build debug] && ![build run],
                   @"Debug session excludes competing builds and runs");
       [[build debugger] performAction: YCodeDebuggerRun];
+      NSDate *exitDeadline = [NSDate dateWithTimeIntervalSinceNow: 4];
+      while ([exitDeadline timeIntervalSinceNow] > 0 && [build isDebugging] &&
+             [[build buildOutput] rangeOfString: @"exited-normally"].location
+                 == NSNotFound)
+        [[NSRunLoop currentRunLoop]
+            runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
       [[build debugger] performAction: YCodeDebuggerStop];
       waitForBuild (build, NO);
       testAssert (![build isBusy] && ![build isDebugging]
@@ -10398,6 +10412,438 @@ testBuildIssuesPane (NSString *temporaryDirectory)
                     object: nil];
 }
 
+@interface YCodeInspectorProbe : NSObject
+@end
+@implementation YCodeInspectorProbe
+- (void) inspect: (id)sender
+{
+  NSView *content = [[NSApp modalWindow] contentView];
+  NSPopUpButton *domain = (NSPopUpButton *)[content viewWithTag: 107];
+  testAssert (
+      [[domain titleOfSelectedItem] isEqual: @"USER"] &&
+          [[[content viewWithTag: 101] stringValue] isEqual: @"-DDEMO=1"],
+      @"Project Settings shows the saved GNUstep flags and installation domain");
+  [NSApp stopModalWithCode: 0];
+  [NSApp
+      postEvent: [NSEvent otherEventWithType: NSApplicationDefined
+                                   location: NSZeroPoint
+                              modifierFlags: 0
+                                  timestamp: 0
+                               windowNumber: [[NSApp modalWindow] windowNumber]
+                                    context: nil
+                                    subtype: 0
+                                      data1: 0
+                                      data2: 0]
+        atStart: NO];
+}
+
+@end
+
+static void
+testGNUstepSettings (NSString *directory)
+{
+  NSString *root = [directory stringByAppendingPathComponent: @"BundleTool"];
+  testAssert ([[YCodeProject newProjectTypes] containsObject: @"Message Tool"],
+              @"Discover the example project-type bundle");
+  YCodeProject *project =
+      [YCodeProject createNewProjectAtPath: root
+                                      name: @"Demo"
+                                      type: @"ProjectCenter"
+                               productType: @"Message Tool"];
+  NSString *main = [NSString
+      stringWithContentsOfFile: [root stringByAppendingPathComponent: @"main.m"]
+                      encoding: NSUTF8StringEncoding
+                         error: NULL];
+  testAssert (project && main &&
+                  [main rangeOfString: @"Hello from Demo"].location
+                      != NSNotFound,
+              @"Bundles specialize the base product template");
+  if (!project)
+    return;
+  NSString *make = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  NSString *pre = [make stringByAppendingPathExtension: @"preamble"];
+  NSString *legacy
+      = @"# GNUmakefile - Generated by ProjectCenter\ninclude $(GNUSTEP_MAKEFILES)/common.make\nPACKAGE_NAME = Demo\nTOOL_NAME = Demo\nDemo_HEADER_FILES_DIR = .\nDemo_OBJC_FILES = \\\nmain.m\n-include GNUmakefile.preamble\ninclude $(GNUSTEP_MAKEFILES)/tool.make\ncustom:\n\t@echo preserve\n";
+  NSString *preamble
+      = @"# GNUmakefile.preamble - Generated by ProjectCenter\nADDITIONAL_CPPFLAGS += \nADDITIONAL_CFLAGS += \nADDITIONAL_OBJCFLAGS += \nADDITIONAL_LDFLAGS += \nADDITIONAL_INCLUDE_DIRS += \nADDITIONAL_LIB_DIRS += \n# preserve this line\n";
+  [preamble writeToFile: pre
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  NSString *dynamic =
+      [legacy stringByReplacingOccurrencesOfString: @"main.m"
+                                        withString: @"$(wildcard *.m)"];
+  [dynamic writeToFile: make
+            atomically: YES
+              encoding: NSUTF8StringEncoding
+                 error: NULL];
+  NSDictionary *settings = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"-DDEMO=1", @"OBJC_COMPILEROPTIONS",
+                                   @"USER", @"INSTALLDOMAIN",
+                                   [NSArray arrayWithObjects: @"Include",
+                                                             @"More", nil],
+                                   @"SEARCH_HEADER_DIRS", @"-lm",
+                                   @"LINKEROPTIONS", nil];
+  NSError *error = nil;
+  testAssert (![project applyGNUstepSettings: settings adopt: YES error: &error]
+                  &&
+                  [[NSString stringWithContentsOfFile: make
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL] isEqual: dynamic],
+              @"Refuse to replace computed membership");
+  [legacy writeToFile: make
+           atomically: YES
+             encoding: NSUTF8StringEncoding
+                error: NULL];
+  testAssert (![project applyGNUstepSettings: settings adopt: NO error: &error],
+              @"Do not silently adopt external makefiles");
+  error = nil;
+  testAssert ([project applyGNUstepSettings: settings adopt: YES error: &error],
+              @"Adopt matching ProjectCenter makefiles");
+  if (error)
+    NSLog (@"Adoption error %@", error);
+  NSString *updated = [NSString stringWithContentsOfFile: make
+                                                encoding: NSUTF8StringEncoding
+                                                   error: NULL];
+  testAssert (
+      [updated rangeOfString: @"Demo_HEADER_FILES_DIR = ."].location
+              != NSNotFound
+          && [updated rangeOfString: @"custom:\n\t@echo preserve"].location
+                 != NSNotFound
+          && [updated
+                 rangeOfString: @"ADDITIONAL_INCLUDE_DIRS += -IInclude -IMore"]
+                     .location
+                 != NSNotFound
+          && [updated
+                 rangeOfString: @"GNUSTEP_INSTALLATION_DOMAIN = USER\ninclude"]
+                     .location
+                 != NSNotFound
+          &&
+          [updated rangeOfString: @"ADDITIONAL_OBJCFLAGS += -DDEMO=1"].location
+              != NSNotFound
+          &&
+          [[NSString stringWithContentsOfFile:
+                         [make stringByAppendingPathExtension: @"before-ycode"]
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: legacy]
+          && [[NSString stringWithContentsOfFile: pre
+                                        encoding: NSUTF8StringEncoding
+                                           error: NULL]
+              hasSuffix: @"# preserve this line\n"],
+      @"Adoption keeps custom rules and backups and applies settings");
+  testAssert ([project applyGNUstepSettings: settings adopt: NO error: NULL] &&
+                  [[NSString stringWithContentsOfFile: make
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL] isEqual: updated],
+              @"Repeated settings saves are idempotent");
+  YCodeInspectorProbe *probe = AUTORELEASE ([YCodeInspectorProbe new]);
+  [probe performSelector: @selector (inspect:)
+              withObject: nil
+              afterDelay: 0.05
+                 inModes: [NSArray arrayWithObject: NSModalPanelRunLoopMode]];
+  [project showBuildSettings];
+  [project close];
+  root = [directory stringByAppendingPathComponent: @"MyLibrary"];
+  project = [YCodeProject createNewProjectAtPath: root
+                                            name: @"MyLibrary"
+                                            type: @"ProjectCenter"
+                                     productType: @"Library"];
+  make = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  testAssert (
+      [project applyGNUstepSettings: [NSDictionary
+                                        dictionaryWithObject: [NSArray array]
+                                                      forKey: @"PUBLIC_HEADERS"]
+                              adopt: NO
+                              error: NULL]
+          && [[NSString stringWithContentsOfFile: make
+                                        encoding: NSUTF8StringEncoding
+                                           error: NULL]
+                 rangeOfString: @"_HEADER_FILES ="]
+                     .location
+                 == NSNotFound,
+      @"Private headers stay in the project but are excluded from installation");
+  testAssert (
+      [project
+          applyGNUstepSettings:
+              [NSDictionary
+                  dictionaryWithObject: [NSArray
+                                           arrayWithObject: @"ProjectObject.h"]
+                                forKey: @"PUBLIC_HEADERS"]
+                         adopt: NO
+                         error: NULL]
+          && [[NSString stringWithContentsOfFile: make
+                                        encoding: NSUTF8StringEncoding
+                                           error: NULL]
+                 rangeOfString: @"_HEADER_FILES = ProjectObject.h"]
+                     .location
+                 != NSNotFound,
+      @"Restore public header installation");
+  [project close];
+}
+
+static void
+testWorkspaceGraph (NSString *directory)
+{
+  NSString *path =
+      [directory stringByAppendingPathComponent: @"Collection.xcworkspace"];
+  NSString *a = @"One & More/GNUmakefile";
+  NSString *b = @"Two/Makefile";
+  NSString *first = [directory stringByAppendingPathComponent: a];
+  NSString *second = [directory stringByAppendingPathComponent: b];
+  NSArray *files = [NSArray arrayWithObjects: first, second, nil];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSEnumerator *items = [files objectEnumerator];
+  NSString *file;
+  while ((file = [items nextObject]))
+    [manager createDirectoryAtPath: [file stringByDeletingLastPathComponent]
+        withIntermediateDirectories: YES
+                         attributes: nil
+                              error: NULL];
+  [@"all:\n\t@sleep 0.1; touch ../done\nclean:\n\t@test ! -f ../second && rm -f ../done\n"
+      writeToFile: first
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [@"all:\n\t@test -f ../done && touch ../second\nclean:\n\t@rm -f ../second\n"
+      writeToFile: second
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  testAssert ([YCodeProject createWorkspace: path projects: files error: NULL],
+              @"Create a workspace with relative member paths");
+  YCodeProject *project = AUTORELEASE ([YCodeProject new]);
+  testAssert ([project readFromURL: [NSURL fileURLWithPath: path]
+                            ofType: @"YCodeWorkspaceType"
+                             error: NULL],
+              @"Open workspace document");
+  [project showDependencies];
+  YCodeDependencyEditor *graph = [project dependencyEditor];
+  testAssert ([[[[project project] mainGroup] children] count] == 2,
+              @"Workspace navigator lists member projects");
+  testAssert ([[graph nodes] count] == 2 &&
+                  [graph setPrerequisite: a forNode: b enabled: YES]
+                  && ![graph setPrerequisite: b forNode: a enabled: YES] &&
+                  [graph save] && [graph reload] &&
+                  [[graph prerequisites: b] containsObject: a],
+              @"Workspace links persist and reject cycles");
+  testAssert ([project buildProject], @"Start workspace build");
+  waitForBuild ([project buildSystem], NO);
+  testAssert (
+      [[project buildSystem] status] == YCodeBuildStatusSuccess &&
+          [manager
+              fileExistsAtPath: [directory
+                                   stringByAppendingPathComponent: @"second"]]
+          &&
+          [[[graph valueForKey: @"_states"] objectForKey: b] isEqual: @"Built"],
+      @"Build workspace members and show completion");
+  testAssert ([project cleanProject], @"Start workspace clean");
+  waitForBuild ([project buildSystem], NO);
+  testAssert (
+      ![manager
+          fileExistsAtPath: [directory stringByAppendingPathComponent: @"done"]],
+      @"Workspace clean reverses dependencies");
+  [project close];
+
+#ifdef GNUSTEP
+  NSString *mixed =
+      [directory stringByAppendingPathComponent: @"Mixed.xcworkspace"];
+  NSString *package =
+      [directory stringByAppendingPathComponent: @"Graph.xcodeproj"];
+  NSString *pc =
+      [directory stringByAppendingPathComponent: @"Two/Child.pcproj"];
+  [manager createDirectoryAtPath: pc
+      withIntermediateDirectories: NO
+                       attributes: nil
+                            error: NULL];
+  [@"all:\n\t@touch ../pc-ready\n"
+      writeToFile: [directory stringByAppendingPathComponent: @"Two/GNUmakefile"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  writeExecutable (
+      [directory stringByAppendingPathComponent: @"buildtool"],
+      @"#!/bin/sh\ntest -f pc-ready && test \"$1\" = -project && test -d \"$2\" && test \"$5\" = build && touch xcode-built\n");
+  project = AUTORELEASE ([YCodeProject new]);
+  testAssert ([YCodeProject
+                  createWorkspace: mixed
+                         projects: [NSArray arrayWithObjects: package, pc, nil]
+                            error: NULL]
+                  && [project readFromURL: [NSURL fileURLWithPath: mixed]
+                                   ofType: @"YCodeWorkspaceType"
+                                    error: NULL],
+              @"Open a mixed Xcode and ProjectCenter workspace");
+  [project showDependencies];
+  graph = [project dependencyEditor];
+  YCodeBuildSystem *build = [project buildSystem];
+  [build setEnvironmentVariable: [NSString
+                                    stringWithFormat: @"%@:%@", directory,
+                                                     [[build buildEnvironment]
+                                                         objectForKey: @"PATH"]]
+                         forKey: @"PATH"];
+  testAssert ([graph setPrerequisite: @"Two/Child.pcproj"
+                             forNode: @"Graph.xcodeproj"
+                             enabled: YES]
+                  && [graph save] && [project buildProject],
+              @"Add a cross-format workspace link");
+  waitForBuild (build, NO);
+  testAssert (
+      [build status] == YCodeBuildStatusSuccess &&
+          [manager fileExistsAtPath: [directory stringByAppendingPathComponent:
+                                                   @"xcode-built"]],
+      @"Mixed workspace invokes buildtool after the GNUstep project");
+  [manager removeItemAtPath: [directory
+                                stringByAppendingPathComponent: @"xcode-built"]
+                      error: NULL];
+  [@"all:\n\t@exit 1\n"
+      writeToFile: [directory stringByAppendingPathComponent: @"Two/GNUmakefile"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [project buildProject];
+  waitForBuild (build, NO);
+  testAssert (
+      [build status] == YCodeBuildStatusFailed
+          && ![manager
+              fileExistsAtPath:
+                  [directory stringByAppendingPathComponent: @"xcode-built"]],
+      @"Failed prerequisites block their consumers");
+  [project close];
+#endif
+}
+
+static void
+testUMLDiagram (NSString *directory)
+{
+  NSString *root = [directory stringByAppendingPathComponent: @"Class Diagram"];
+  YCodeProject *project = [YCodeProject createNewProjectAtPath: root
+                                                          name: @"Drawing"
+                                                          type: @"ProjectCenter"
+                                                   productType: @"Library"];
+  NSString *header = [root stringByAppendingPathComponent: @"ProjectObject.h"];
+  NSString *source = [root stringByAppendingPathComponent: @"ProjectObject.m"];
+  NSString *declarations
+      = @"// @interface IgnoreMe : NSObject\n@protocol Later;\n"
+        @"@protocol Drawable\n- (void) draw;\n@end\n"
+        @"@interface Shape : NSObject\n{\n  NSColor *_color;\n}\n- (NSRect) bounds;\n@end\n"
+        @"@interface Circle : Shape <Drawable>\n{\n  CGFloat _radius;\n}\n+ (id) circleWithRadius: (CGFloat)radius;\n@end\n"
+        @"@interface Circle (Geometry)\n- (void) moveTo: (NSPoint)point\n animated: (BOOL)flag;\n@end\n"
+        @"@interface Square : Shape\n{\n  CGFloat _side;\n}\n- (CGFloat) area;\n@end\n";
+  [declarations writeToFile: header
+                 atomically: YES
+                   encoding: NSUTF8StringEncoding
+                      error: NULL];
+  [@"/* @protocol Bogus */\n@implementation Circle\n- (void) draw { NSLog(@\"@interface Fake\"); }\n@end\n"
+      writeToFile: source
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [project showUMLDiagram];
+  id diagram = [project valueForKey: @"_umlDiagram"];
+  NSPanel *panel = [diagram valueForKey: @"_panel"];
+  [panel display];
+  NSView *canvas = [diagram valueForKey: @"_canvas"];
+  NSDictionary *types = [diagram valueForKey: @"_types"];
+  NSDictionary *circle = [types objectForKey: @"Circle"];
+  testAssert (
+      [panel isVisible] && [types count] == 4 &&
+          [[circle objectForKey: @"parent"] isEqual: @"Shape"] &&
+          [[circle objectForKey: @"protocols"] containsObject: @"Drawable"] &&
+          [[circle objectForKey: @"fields"] containsObject: @"CGFloat _radius"],
+      @"UML resolves inheritance, protocols and ivars and ignores comments, strings and forward declarations");
+  testAssert (
+      [[circle objectForKey: @"methods"]
+          containsObject: @"- (void) moveTo:animated:"]
+          && [[circle objectForKey: @"methods"]
+              containsObject: @"+ (id) circleWithRadius:"]
+          && [[circle objectForKey: @"methods"] containsObject: @"- (void) draw"]
+          && [[circle objectForKey: @"path"] isEqual: header],
+      @"Categories and implementations merge with the primary interface");
+  NSDictionary *frames = [canvas valueForKey: @"_frames"];
+  NSRect rect = [[frames objectForKey: @"Circle"] rectValue];
+  testAssert (NSMaxY ([[frames objectForKey: @"Shape"] rectValue])
+                      < NSMinY (rect)
+                  && NSMaxY ([[frames objectForKey: @"<Drawable>"] rectValue])
+                         < NSMinY (rect),
+              @"Parent and protocol appear above the class");
+  NSString *svg = [canvas valueForKey: @"svg"];
+  NSXMLParser *parser = AUTORELEASE ([[NSXMLParser alloc]
+      initWithData: [svg dataUsingEncoding: NSUTF8StringEncoding]]);
+  testAssert (
+      [parser parse] &&
+          [svg rangeOfString: @"&lt;Drawable&gt;"].location != NSNotFound &&
+          [svg rangeOfString: @"stroke-dasharray"].location != NSNotFound &&
+          [svg rangeOfString: @"moveTo:animated:"].location != NSNotFound,
+      @"SVG export includes escaped labels, methods and protocol arrows");
+  NSPoint point =
+      [canvas convertPoint: NSMakePoint (NSMidX (rect), NSMidY (rect))
+                    toView: nil];
+  [canvas mouseDown: [NSEvent mouseEventWithType: NSLeftMouseDown
+                                       location: point
+                                  modifierFlags: 0
+                                      timestamp: 0
+                                   windowNumber: [panel windowNumber]
+                                        context: nil
+                                    eventNumber: 1
+                                     clickCount: 2
+                                       pressure: 1]];
+  YCodeEditorDocument *doc = [[project editorController] currentDocument];
+  testAssert ([[doc filePath] isEqual: header]
+                  && NSEqualRanges ([doc selectedRange],
+                                    [declarations rangeOfString: @"Circle"]),
+              @"Double-click opens the original class declaration");
+  NSPopUpButton *focus = [diagram valueForKey: @"_focus"];
+  [focus selectItemWithTitle: @"Circle"];
+  [focus sendAction: [focus action] to: [focus target]];
+  testAssert ([frames count] == 3 && ![frames objectForKey: @"Square"],
+              @"Focus keeps direct class relationships");
+  NSButton *members = [diagram valueForKey: @"_members"];
+  [members performClick: nil];
+  testAssert (NSHeight ([[frames objectForKey: @"Circle"] rectValue])
+                  < NSHeight (rect),
+              @"Compact view hides members without dropping relationships");
+  [doc setContent: [declarations stringByAppendingString:
+                                    @"@interface Oval : Circle\n@end\n"]];
+  [project showUMLDiagram];
+  testAssert (
+      [types objectForKey: @"Oval"] &&
+          [[NSString stringWithContentsOfFile: header
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: declarations],
+      @"Diagram refresh uses unsaved source and leaves files intact");
+  [doc setModified: NO];
+  [project close];
+  testAssert (![panel isVisible],
+              @"Closing a project dismisses the UML panel");
+
+  NSString *workspace =
+      [directory stringByAppendingPathComponent: @"Classes.xcworkspace"];
+  NSString *xcode = [[[[NSFileManager defaultManager] currentDirectoryPath]
+      stringByAppendingPathComponent: @"../Ycode.xcodeproj"]
+      stringByStandardizingPath];
+  YCodeProject *collection = AUTORELEASE ([YCodeProject new]);
+  testAssert (
+      [YCodeProject
+          createWorkspace: workspace
+                 projects: [NSArray arrayWithObjects: [project projectPath],
+                                                    xcode, nil]
+                    error: NULL]
+          && [collection readFromURL: [NSURL fileURLWithPath: workspace]
+                              ofType: @"YCodeWorkspaceType"
+                               error: NULL],
+      @"Create a mixed project workspace for UML");
+  [collection showUMLDiagram];
+  NSDictionary *workspaceTypes =
+      [[collection valueForKey: @"_umlDiagram"] valueForKey: @"_types"];
+  testAssert (
+      [workspaceTypes objectForKey: @"Circle"] &&
+          [workspaceTypes objectForKey: @"YCodeUMLDiagram"] &&
+          [workspaceTypes objectForKey: @"AppController"]
+          && ![workspaceTypes objectForKey: @"Oval"],
+      @"Collect saved ProjectCenter and Xcode members without copying unsaved changes");
+
+  [collection close];
+}
+
 static void
 testDependencyEditor (NSString *directory)
 {
@@ -10421,8 +10867,15 @@ testDependencyEditor (NSString *directory)
           withIntermediateDirectories: YES
                            attributes: nil
                                 error: NULL];
-      NSString *rule = [child isEqual: core] ? @"all::\n\t@touch ../ready\n"
-                                            : @"all::\n\t@test -f ../ready\n";
+      NSString *rule = [child isEqual: core]
+                           ? @"all::\n\t@sleep 0.1 && touch ../ready\n"
+                           : @"all::\n\t@test -f ../ready\n";
+      if (![child isEqual: core] &&
+          [[NSProcessInfo processInfo] activeProcessorCount] > 1)
+        rule = [rule
+            stringByAppendingFormat:
+                @"\t@touch ../%@.started; i=0; until test -f ../%@.started; do i=$$((i+1)); test $$i -lt 100 || exit 1; sleep 0.03; done\n",
+                child, [child isEqual: app] ? test : app];
       [rule writeToFile: [folder stringByAppendingPathComponent: @"GNUmakefile"]
              atomically: YES
                encoding: NSUTF8StringEncoding
@@ -10502,10 +10955,12 @@ testDependencyEditor (NSString *directory)
                   .location
               != NSNotFound
           &&
-          [make rangeOfString: @"override GNUSTEP_USE_PARALLEL_AGGREGATE = no"]
+          [make
+              rangeOfString:
+                  @"App.subproj.all.subdirectories: Core.subproj.all.subdirectories"]
                   .location
               != NSNotFound,
-      @"The managed makefile honors the saved serial order");
+      @"The managed makefile schedules the saved prerequisites");
   [reopened removeFilesFromProject: [NSArray arrayWithObject: core]];
   testAssert ([reopened saveProjectToPath: [reopened projectPath]] &&
                   [graph reload] && ![[graph prerequisites: app] count],
@@ -11870,8 +12325,10 @@ testNewProjectTemplates (NSString *temporaryDirectory)
   NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
   NSPopUpButton *formats = (NSPopUpButton *)[accessory viewWithTag: 101];
   testAssert (
-      [types numberOfItems] == 8 && [formats numberOfItems] == 3,
-      @"New-project accessory offers eight target kinds and all three project formats");
+      [types numberOfItems] == [[YCodeProject newProjectTypes] count] &&
+          [types itemWithTitle: @"Message Tool"] != nil &&
+          [formats numberOfItems] == 3,
+      @"New-project accessory offers built-in and installed target kinds and all three project formats");
   testAssert (
       [[[types selectedItem] representedObject] isEqual: @"Application"],
       @"New projects default to the application template");
@@ -11924,7 +12381,7 @@ testNewProjectTemplates (NSString *temporaryDirectory)
   while ((createdDocument = [createdDocuments nextObject]) != nil)
     if ([[createdDocument projectPath] isEqual: createdPackage])
       [createdDocument close];
-  NSArray *kinds = [YCodeProject newProjectTypes];
+  NSArray *kinds = [YCodeProject standardProjectTypes];
   NSArray *products = [NSArray
       arrayWithObjects: @"application", @"tool", @"bundle", @"framework",
                        @"library.dynamic", @"library.static", nil];
@@ -15885,9 +16342,19 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-uml"])
+    {
+      testUMLDiagram (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode UML checks: %lu failures", (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-dependencies"])
     {
       testDependencyEditor (temporaryDirectory);
+      testWorkspaceGraph (temporaryDirectory);
+      testGNUstepSettings (temporaryDirectory);
       [manager removeItemAtPath: temporaryDirectory error: NULL];
       NSLog (@"Ycode dependency checks: %lu failures",
              (unsigned long)failures);
@@ -16996,7 +17463,10 @@ main (void)
   testEditorTabOverflow ();
   testEditorFiles (temporaryDirectory);
   testPrinting ();
+  testUMLDiagram (temporaryDirectory);
   testDependencyEditor (temporaryDirectory);
+  testWorkspaceGraph (temporaryDirectory);
+  testGNUstepSettings (temporaryDirectory);
   testProjectCenterManagement (temporaryDirectory);
   testProjectCenterImport (temporaryDirectory);
   testProjectCenterExport (temporaryDirectory);

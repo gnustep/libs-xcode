@@ -171,6 +171,7 @@
 - (IBAction) createProjectSettings: (id)sender;
 
 /** Opens the active Xcode project build-settings editor. */
+- (IBAction) showUMLDiagram: (id)sender;
 - (IBAction) showProjectBuildSettings: (id)sender;
 
 /**

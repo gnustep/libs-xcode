@@ -24,6 +24,14 @@
         },
         {
             NSDocumentClass = YCodeProject;
+            NSHumanReadableName = "Project workspace";
+            NSIcon = "Ycode.tiff";
+            NSName = YCodeWorkspaceType;
+            NSRole = Editor;
+            NSUnixExtensions = ( xcworkspace );
+        },
+        {
+            NSDocumentClass = YCodeProject;
             NSHumanReadableName = "ProjectCenter project";
             NSIcon = "Ycode.tiff";
             NSName = YCodeProjectCenterProjectType;

@@ -1,0 +1,4 @@
+{
+  Name = "Message Tool";
+  Base = Tool;
+}

@@ -82,6 +82,9 @@ YCodeTerminalTypes.h \
 YCodeTerminalParser.h \
 YCodeCompilerSettings.h \
 YCodeProjectSettings.h \
+YCodeGNUstep.h \
+YCodeWorkspace.h \
+YCodeUMLDiagram.h \
 YCodeDependencyEditor.h \
 YCodeCodeBrowser.h \
 YCodeLanguageServer.h \
@@ -124,6 +127,9 @@ YCodeTerminalView.m \
 YCodeTerminalParser.m \
 YCodeCompilerSettings.m \
 YCodeProjectSettings.m \
+YCodeGNUstep.m \
+YCodeWorkspace.m \
+YCodeUMLDiagram.m \
 YCodeDependencyEditor.m \
 YCodeCodeBrowser.m \
 YCodeLanguageServer.m \

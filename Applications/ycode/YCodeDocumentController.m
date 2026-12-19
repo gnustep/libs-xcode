@@ -24,6 +24,7 @@
 
 #import "YCodeDocumentController.h"
 #import "YCodeProject.h"
+#import "YCodeWorkspace.h"
 #import "YCodeEditorController.h"
 
 @implementation YCodeDocumentController
@@ -287,6 +288,8 @@
       && ([extension isEqual: @"pcproj"] ||
           [[[url path] lastPathComponent] isEqual: @"PC.project"]))
     return @"YCodeProjectCenterProjectType";
+  if ([extension isEqual: @"xcworkspace"])
+    return @"YCodeWorkspaceType";
   if ([YCodeProject isProjectDirectory: [url path]])
     return @"YCodeMakeProjectType";
   return [super typeForContentsOfURL: url error: error];
@@ -294,6 +297,8 @@
 
 - (NSString *) typeFromFileExtension: (NSString *)fileExtension
 {
+  if ([fileExtension isEqual: @"xcworkspace"])
+    return @"YCodeWorkspaceType";
   if ([fileExtension isEqualToString: @"xcodeproj"])
     {
       return @"YCodeXcodeProjectType";
@@ -309,7 +314,8 @@
 
 - (Class) documentClassForType: (NSString *)type
 {
-  if ([type isEqualToString: @"YCodeMakeProjectType"])
+  if ([type isEqual: @"YCodeWorkspaceType"] ||
+      [type isEqualToString: @"YCodeMakeProjectType"])
     return [YCodeProject class];
   if ([type isEqualToString: @"YCodeXcodeProjectType"] ||
       [type isEqualToString: @"YCodeProjectCenterProjectType"] ||
@@ -323,6 +329,8 @@
 
 - (NSArray *) fileExtensionsFromType: (NSString *)type
 {
+  if ([type isEqual: @"YCodeWorkspaceType"])
+    return [NSArray arrayWithObject: @"xcworkspace"];
   if ([type isEqualToString: @"YCodeXcodeProjectType"] ||
       [type isEqualToString: @"xcodeproj"])
     {
@@ -340,6 +348,8 @@
 
 - (NSString *) displayNameForType: (NSString *)type
 {
+  if ([type isEqual: @"YCodeWorkspaceType"])
+    return @"Workspace";
   if ([type isEqual: @"YCodeMakeProjectType"])
     return @"Project folder";
   if ([type isEqualToString: @"YCodeXcodeProjectType"] ||

@@ -146,6 +146,7 @@ typedef enum
   YCodeBuildStatus _status;
 
   NSTask *_currentTask;
+  NSString *_workspaceRules;
   NSPipe *_outputPipe;
   NSPipe *_errorPipe;
   BOOL _runAfterBuild;

@@ -18,6 +18,7 @@
 #import "YCodeWindowController.h"
 #import "YCodeDocumentController.h"
 #import "YCodeProject.h"
+#import "YCodeWorkspace.h"
 #import "YCodeBuildSystem.h"
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
@@ -269,6 +270,8 @@ YCodeFileURLFromPath (NSString *path)
   fileMenu = [[NSMenu alloc] initWithTitle: @"File"];
   [fileMenu addItem: YCodeMenuItem (@"New Project...", @selector (newProject:),
                                    @"n", self)];
+  [fileMenu addItem: YCodeMenuItem (@"New Workspace...",
+                                   @selector (newWorkspace:), @"", self)];
   [fileMenu addItem: YCodeMenuItem (@"Open Project...",
                                    @selector (openProject:), @"o", self)];
   menuItem = [[NSMenuItem alloc] initWithTitle: @"Recent Documents"
@@ -456,6 +459,8 @@ YCodeFileURLFromPath (NSString *path)
   [productMenu
       addItem: YCodeMenuItem (@"Dependencies…", @selector (showDependencies:),
                              @"", self)];
+  [productMenu addItem: YCodeMenuItem (@"UML Diagram",
+                                      @selector (showUMLDiagram:), @"", self)];
   [productMenu addItem: YCodeMenuItem (@"Project Settings…",
                                       @selector (showProjectBuildSettings:),
                                       @"", self)];
@@ -1265,6 +1270,11 @@ YCodeFileURLFromPath (NSString *path)
   [[self currentProjectWindowController] replaceInProject: sender];
 }
 
+- (IBAction) showUMLDiagram: (id)sender
+{
+  [[self currentProject] showUMLDiagram];
+}
+
 - (IBAction) showDependencies: (id)sender
 {
   [[self currentProject] showDependencies];
@@ -1328,13 +1338,17 @@ YCodeFileURLFromPath (NSString *path)
     return [[[self currentProject] projectPath] length] > 0;
   if (action == @selector (createProjectSettings:))
     return [[self currentProject] canCreateSettingsFile];
+  if (action == @selector (showUMLDiagram:))
+    return [self currentProject] != nil;
   if (action == @selector (showDependencies:))
-    return [[self currentProject] isProjectCenterProject] ||
+    return [[self currentProject] isWorkspace] ||
+           [[self currentProject] isProjectCenterProject] ||
            [[[[self currentProject] projectPath] pathExtension]
                isEqual: @"xcodeproj"];
   if (action == @selector (showProjectBuildSettings:))
-    return [[[[self currentProject] projectPath] pathExtension]
-        isEqual: @"xcodeproj"];
+    return [[self currentProject] isProjectCenterProject] ||
+           [[[[self currentProject] projectPath] pathExtension]
+               isEqual: @"xcodeproj"];
   if (action == @selector (showProjectCompilerSettings:))
     return [[self currentProject] projectPath] != nil;
   if (action == @selector (showCodeIntelligenceStatus:))
@@ -2448,6 +2462,48 @@ YCodeFileURLFromPath (NSString *path)
       [_helpWindow center];
     }
   [_helpWindow makeKeyAndOrderFront: sender];
+}
+
+- (IBAction) newWorkspace: (id)sender
+{
+  NSOpenPanel *choose = [NSOpenPanel openPanel];
+  [choose setCanChooseFiles: YES];
+  [choose setCanChooseDirectories: YES];
+  [choose setTreatsFilePackagesAsDirectories: NO];
+  [choose setAllowsMultipleSelection: YES];
+  [choose setAllowedFileTypes: nil];
+  [choose
+      setMessage:
+          @"Select the .pcproj, .xcodeproj, PC.project or makefiles to build together."];
+  if ([choose runModal] != NSModalResponseOK)
+    return;
+  NSArray *paths = [[choose URLs] valueForKey: @"path"];
+  NSSavePanel *save = [NSSavePanel savePanel];
+  [save setAllowedFileTypes: [NSArray arrayWithObject: @"xcworkspace"]];
+  [save setNameFieldStringValue: @"Workspace.xcworkspace"];
+  [save setTitle: @"New Workspace"];
+  if ([save runModal] != NSModalResponseOK)
+    return;
+  NSError *error = nil;
+  if ([YCodeProject createWorkspace: [[save URL] path]
+                           projects: paths
+                              error: &error])
+    {
+      YCodeProject *workspace =
+          [[NSDocumentController sharedDocumentController]
+              openDocumentWithContentsOfURL: [save URL]
+                                    display: YES
+                                      error: &error];
+      if (workspace)
+        {
+          [workspace showDependencies];
+          return;
+        }
+    }
+  NSRunAlertPanel (
+      @"Cannot create workspace", @"%@", @"OK", nil, nil,
+      [error localizedDescription]
+          ?: @"Select project packages or makefiles and choose a new workspace name.");
 }
 
 - (IBAction) openProject: (id)sender

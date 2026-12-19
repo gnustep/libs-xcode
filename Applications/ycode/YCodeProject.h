@@ -33,6 +33,7 @@
 @class YCodeBuildSystem;
 @class YCodeProjectSettings;
 @class YCodeDependencyEditor;
+@class YCodeUMLDiagram;
 @class PBXProject;
 @class PBXGroup;
 @class PBXContainer;
@@ -62,6 +63,7 @@
   YCodeBuildSystem *_buildSystem;
   YCodeProjectSettings *_buildSettingsEditor;
   YCodeDependencyEditor *_dependencyEditor;
+  YCodeUMLDiagram *_umlDiagram;
 
   // Project settings
   NSMutableDictionary *_settings;
@@ -69,6 +71,7 @@
 
 /** Supported target kinds for the new-project accessory view. */
 + (NSArray *) newProjectTypes;
++ (NSArray *) standardProjectTypes;
 
 /**
  * Creates a project at <var>path</var> with <var>name</var> in the requested
@@ -276,6 +279,10 @@
 - (void) showSettingsForTarget: (NSString *)identifier;
 /** Show this project's dependency graph. */
 - (void) showDependencies;
+/** Show a read-only class diagram for the project's Objective-C sources. */
+- (void) showUMLDiagram;
+/** Resolve source files including synchronized folders without changing membership. */
+- (NSArray *) diagramSourcePaths;
 /** Return the open dependency editor, if any. */
 - (YCodeDependencyEditor *) dependencyEditor;
 /** Resolve ProjectCenter subproject names to directories. */

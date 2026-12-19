@@ -20,6 +20,7 @@
 
 #import "YCodeDependencyEditor.h"
 #import "YCodeProject.h"
+#import "YCodeWorkspace.h"
 #import "YCodeProjectSettings.h"
 #import "YCodeBuildSystem.h"
 #import "YCodeEditorController.h"
@@ -51,7 +52,7 @@
 
 /* Resolve one wave at a time. An empty frontier with work remaining
  * identifies a cycle. Keep sibling order stable within each wave. */
-static NSArray *
+NSArray *
 YCWaves (NSArray *nodes, NSDictionary *links)
 {
   NSMutableArray *remaining = [NSMutableArray arrayWithArray: nodes];
@@ -370,11 +371,14 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
 {
   if ([_project isDocumentEdited])
     return [self fail: @"Save project changes before loading dependencies."];
+  BOOL workspace = [_project isWorkspace];
   BOOL aggregate = [_project isProjectCenterProject];
   NSDictionary *metadata =
       [[_project settings] objectForKey: @"ProjectCenterMetadata"];
   NSString *path = [_project projectPath];
-  if (!aggregate)
+  if (workspace)
+    path = [_project workspaceGraphPath];
+  else if (!aggregate)
     path = [path stringByAppendingPathComponent: @"project.pbxproj"];
   else if ([[path pathExtension] isEqual: @"pcproj"] &&
            [[NSFileManager defaultManager]
@@ -382,7 +386,10 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
                    [path stringByAppendingPathComponent: @"PC.project"]])
     path = [path stringByAppendingPathComponent: @"PC.project"];
   NSData *data = [NSData dataWithContentsOfFile: path];
-  NSDictionary *raw = YCReadProject (data);
+  NSDictionary *raw
+      = workspace ? [_project workspaceLinks] : YCReadProject (data);
+  if (workspace && !data)
+    data = [NSData data];
   if (!raw || (aggregate && ![raw isEqual: metadata]))
     return [self
         fail:
@@ -390,7 +397,9 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
   NSDictionary *objects = [raw objectForKey: @"objects"];
   NSArray *nodes;
   BOOL editable = YES;
-  if (aggregate)
+  if (workspace)
+    nodes = [_project workspaceProjects];
+  else if (aggregate)
     {
       if ([raw objectForKey: @"YCodeDependencies"]
           && ![[raw objectForKey: @"YCodeDependencies"]
@@ -425,14 +434,16 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
   while ((node = [items nextObject]))
     {
       NSDictionary *record = [objects objectForKey: node];
-      NSString *name = aggregate ? [node stringByDeletingPathExtension]
-                                 : [record objectForKey: @"name"];
+      NSString *name = workspace   ? node
+                       : aggregate ? [node stringByDeletingPathExtension]
+                                   : [record objectForKey: @"name"];
       if (![name isKindOfClass: [NSString class]] || ![name length])
         return [self fail: @"A target has no name."];
       [names setObject: name forKey: node];
-      NSArray *edges = aggregate ? [[raw objectForKey: @"YCodeDependencies"]
-                                       objectForKey: node]
-                                 : [record objectForKey: @"dependencies"];
+      NSArray *edges = workspace   ? [raw objectForKey: node]
+                       : aggregate ? [[raw objectForKey: @"YCodeDependencies"]
+                                         objectForKey: node]
+                                   : [record objectForKey: @"dependencies"];
       if (edges && ![edges isKindOfClass: [NSArray class]])
         return [self fail: @"Invalid dependency list."];
       NSMutableArray *inputs = [NSMutableArray array];
@@ -440,9 +451,10 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
       NSString *edge;
       while ((edge = [ids nextObject]))
         {
-          NSString *input = aggregate ? edge
-                                      : [[objects objectForKey: edge]
-                                            objectForKey: @"target"];
+          NSString *input
+              = (workspace || aggregate)
+                    ? edge
+                    : [[objects objectForKey: edge] objectForKey: @"target"];
           if (input && [nodes containsObject: input]
               && ![inputs containsObject: input])
             [inputs addObject: input];
@@ -474,7 +486,9 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
             @"Circular dependencies detected. Remove a link before saving or building."];
   [_message
       setStringValue:
-          !_editable
+          workspace
+              ? @"Links control workspace builds. Double-click a project to open it."
+          : !_editable
               ? @"Read only. This project uses a manually maintained GNUmakefile."
           : _aggregate
               ? @"Numbers show the GNUstep subproject build order."
@@ -501,7 +515,9 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
               stringWithFormat: @"%@    ·    %lu %@    ·    %lu build stages%@",
                                [[_project projectPath] lastPathComponent],
                                (unsigned long)[_nodes count],
-                               _aggregate ? @"subprojects" : @"targets",
+                               [_project isWorkspace] ? @"projects"
+                               : _aggregate           ? @"subprojects"
+                                                      : @"targets",
                                (unsigned long)[_waves count],
                                _waves ? @"" : @"    ·    Cycle detected"]];
   [_consumer removeAllItems];
@@ -557,7 +573,9 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
 
 - (void) openNode: (NSString *)node
 {
-  if (!_aggregate)
+  if ([_project isWorkspace])
+    node = [_project workspaceMember: node];
+  else if (!_aggregate)
     {
       [_project showSettingsForTarget: node];
       return;
@@ -693,12 +711,23 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
       return [self
           fail:
               @"Save or discard the open project or GNUmakefile text edits first."];
-  if (![[NSData dataWithContentsOfFile: _path] isEqual: _original])
+  NSData *current = [NSData dataWithContentsOfFile: _path];
+  if ([_project isWorkspace] && !current
+      && ![[NSFileManager defaultManager] fileExistsAtPath: _path])
+    current = [NSData data];
+  if (![current isEqual: _original]
+      || ([_project isWorkspace]
+          && ![[_project workspaceProjects] isEqual: _nodes]))
     return [self
         fail:
             @"The project changed on disk. Reload before saving. Your draft is still open."];
   NSError *error = nil;
-  if (_aggregate)
+  if ([_project isWorkspace])
+    {
+      if (![_links writeToFile: _path atomically: YES])
+        return [self fail: @"Cannot write workspace dependencies."];
+    }
+  else if (_aggregate)
     {
       if (![_project saveSubprojects: _nodes dependencies: _links error: &error])
         return [self fail: [error localizedDescription]
@@ -818,6 +847,29 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
       NSString *node;
       while ((node = [items nextObject]))
         {
+          if (_aggregate &&
+              [line isEqual: [@"Ycode built " stringByAppendingString: node]])
+            {
+              [_states setObject: @"Built" forKey: node];
+              [_canvas setNeedsDisplay: YES];
+              break;
+            }
+          if ([_project isWorkspace])
+            {
+              if ([line isEqual: [@"Ycode building "
+                                    stringByAppendingString: node]])
+                [_states setObject: @"Building" forKey: node];
+              else if ([line isEqual: [@"Ycode built "
+                                         stringByAppendingString: node]])
+                [_states setObject: @"Built" forKey: node];
+              else if ([line isEqual: [@"Ycode failed "
+                                         stringByAppendingString: node]])
+                [_states setObject: @"Failed" forKey: node];
+              else
+                continue;
+              [_canvas setNeedsDisplay: YES];
+              break;
+            }
           NSString *name = [self nameForNode: node];
           if (![line isEqual: [@"=== Building Target "
                                  stringByAppendingString: name]]
@@ -829,7 +881,15 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
                    [line hasSuffix: [NSString
                                        stringWithFormat: @" in %@ ...", node]]))
             continue;
-          if (_active && ![_active isEqual: node])
+          if (_aggregate)
+            {
+              NSEnumerator *deps =
+                  [[self prerequisites: node] objectEnumerator];
+              NSString *dep;
+              while ((dep = [deps nextObject]))
+                [_states setObject: @"Built" forKey: dep];
+            }
+          if (!_aggregate && _active && ![_active isEqual: node])
             [_states setObject: @"Built" forKey: _active];
           ASSIGN (_active, node);
           [_states setObject: @"Building" forKey: node];
@@ -845,8 +905,11 @@ YCControl (NSView *view, Class type, NSRect frame, id owner, SEL action,
     return;
   [self buildOutput: @"\n"];
   DESTROY (_decoder);
-  if (_active)
-    [_states setObject: state forKey: _active];
+  NSEnumerator *running = [_nodes objectEnumerator];
+  NSString *node;
+  while ((node = [running nextObject]))
+    if ([[_states objectForKey: node] isEqual: @"Building"])
+      [_states setObject: state forKey: node];
   [_message
       setStringValue: [NSString stringWithFormat: @"Build result • %@", state]];
   [_canvas setNeedsDisplay: YES];

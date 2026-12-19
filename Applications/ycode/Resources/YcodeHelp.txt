@@ -20,9 +20,17 @@ For ProjectCenter, Save Project updates the open .pcproj in place. Save As conve
 
 Choose Aggregate to build several GNUstep projects. Add existing .subproj folders in build order and save. Double-click a subproject to open it in Ycode. Choose Resource Set to package assets from Resources. Both templates select ProjectCenter automatically.
 
+Choose Project > UML Diagram (Product on macOS) to see Objective-C classes and protocols. Solid arrows indicate inheritance and dashed arrows show protocol conformance. Select a type to focus on its neighbors, toggle Members to simplify the view, or double-click a box to open its source. Refresh includes unsaved edits. Export SVG saves the entire current diagram.
+
 Choose Project > Dependencies (Product > Dependencies on macOS) after saving project changes. Drag a prerequisite onto the target that needs it, or use the two menus and Add Link or Remove Link. Targets in a column can build independently. Double-click to open a subproject or an Xcode target’s settings. Use Earlier and Later to reorder subprojects. Save Graph applies the changes. Keep the graph open during a build to see progress when the build tool reports target names.
 
-The editor handles local Xcode targets and ProjectCenter subprojects. Linked GNUstep aggregates build in serial order. Projects with manually maintained GNUmakefiles open read-only in the dependency editor.
+Linked GNUstep aggregates can build independent subprojects in parallel. Projects with manually maintained GNUmakefiles open read-only in the dependency editor.
+
+Open a ProjectCenter project and choose Project > Project Settings to edit compiler and linker flags, search paths, public headers and the installation domain. Adopt and Save checks a generated ProjectCenter makefile and preamble against the project and creates .before-ycode backups. Keep custom rules outside generated sections.
+
+File > New Workspace groups Xcode projects, ProjectCenter projects and makefiles. Open an existing .xcworkspace with Open Project. Use Dependencies to connect whole projects and Save Graph to store the links in YCodeDependencies.plist inside the workspace. Build runs ready projects in parallel and Clean reverses the order.
+
+Install .ycprojecttype bundles in Ycode/ProjectTypes under Application Support. File > New Project lists their templates alongside the built-in types.
 
 The ProjectCenter target menu uses MakeTargets from .ycode.plist or BUILDER_TARGETS from the project. Reopen the project after editing .ycode.plist.
 

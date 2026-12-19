@@ -24,6 +24,7 @@
 
 #import "YCodeBuildSystem.h"
 #import "YCodeProject.h"
+#import "YCodeWorkspace.h"
 #import "YCodeDependencyEditor.h"
 #import "YCodePreferences.h"
 #import <XCode/XCode.h>
@@ -41,6 +42,7 @@
 - (NSString *) findExecutable;
 - (PBXNativeTarget *) runnableTarget;
 - (void) releaseTask;
+- (BOOL) buildWorkspace: (BOOL)clean;
 - (void) finishTaskIfReady;
 - (void) reportError: (NSString *)message;
 @end
@@ -478,7 +480,9 @@
       [(id)_delegate buildSystemDidStartBuild: self];
     }
 
-  if ([buildSystem isEqualToString: @"xcode"])
+  if ([_project isWorkspace])
+    success = [self buildWorkspace: NO];
+  else if ([buildSystem isEqualToString: @"xcode"])
     {
       success = [self buildWithXcode];
     }
@@ -527,7 +531,9 @@
       [(id)_delegate buildSystemDidStartClean: self];
     }
 
-  if ([buildSystem isEqualToString: @"xcode"])
+  if ([_project isWorkspace])
+    success = [self buildWorkspace: YES];
+  else if ([buildSystem isEqualToString: @"xcode"])
     {
       success = [self cleanWithXcode];
     }
@@ -984,6 +990,50 @@
 }
 
 #pragma mark - Build System Specific Methods
+
+- (BOOL) buildWorkspace: (BOOL)clean
+{
+  NSString *rules =
+      [_project workspaceRulesForConfiguration: _buildConfiguration ?: @"Debug"
+                                         clean: clean];
+  NSString *file = [NSTemporaryDirectory ()
+      stringByAppendingPathComponent: [[NSProcessInfo processInfo]
+                                         globallyUniqueString]];
+  if (!rules
+      || ![rules writeToFile: file
+                  atomically: YES
+                    encoding: NSUTF8StringEncoding
+                       error: NULL])
+    {
+      _status = YCodeBuildStatusFailed;
+      [self
+          reportError:
+              @"Cannot plan workspace. Check member paths, makefiles and dependencies for missing projects or cycles.\n"];
+      if (!clean)
+        [[_project dependencyEditor] buildFinished: @"Failed"];
+      if (clean &&
+          [_delegate
+              respondsToSelector: @selector (buildSystemDidFinishClean:)])
+        [(id)_delegate buildSystemDidFinishClean: self];
+      else if (!clean &&
+               [_delegate respondsToSelector: @selector
+                          (buildSystemDidFinishBuild:success:)])
+        [(id)_delegate buildSystemDidFinishBuild: self success: NO];
+      return NO;
+    }
+  ASSIGN (_workspaceRules, file);
+  NSString *jobs = [NSString
+      stringWithFormat: @"-j%lu",
+                       (unsigned long)MAX (1, [[NSProcessInfo processInfo]
+                                                  activeProcessorCount])];
+  BOOL launched =
+      [self runCommand: @"make"
+          withArguments: [NSArray arrayWithObjects: @"-f", file, jobs,
+                                                  @"workspace", nil]];
+  if (!launched)
+    [self releaseTask];
+  return launched;
+}
 
 - (BOOL) buildWithXcode
 {
@@ -1531,6 +1581,12 @@
 
 - (void) releaseTask
 {
+  if (_workspaceRules)
+    {
+      [[NSFileManager defaultManager] removeItemAtPath: _workspaceRules
+                                                 error: NULL];
+      DESTROY (_workspaceRules);
+    }
   NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
   if (_currentTask)
     [center removeObserver: self name: nil object: _currentTask];
