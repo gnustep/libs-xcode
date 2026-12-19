@@ -31,6 +31,9 @@ and folders containing a GNUmakefile or Makefile.
   resource sets. Edit ProjectCenter membership in place and build subprojects
   with GNUstep make. See the [ProjectCenter guide](Applications/ycode/README.md#projectcenter-projects)
   for GNUmakefile handling and Xcode conversion.
+- Use the [dependency editor](Applications/ycode/README.md#dependency-editor)
+  to connect local Xcode targets, order GNUstep subprojects, catch cycles,
+  and follow build progress.
 - Browse groups and files with directories first, image previews, and the icons
   of compiled applications. Double-click a file to open its default application,
   including Gorm for associated interface files.

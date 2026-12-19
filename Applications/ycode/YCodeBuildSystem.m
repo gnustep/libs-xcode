@@ -24,6 +24,7 @@
 
 #import "YCodeBuildSystem.h"
 #import "YCodeProject.h"
+#import "YCodeDependencyEditor.h"
 #import "YCodePreferences.h"
 #import <XCode/XCode.h>
 #include <signal.h>
@@ -90,12 +91,14 @@
 
   // Add common build tools to PATH if needed
   NSString *path = [environment objectForKey: @"PATH"] ?: @"";
-  NSMutableArray *additionalPaths = [NSMutableArray arrayWithArray:
-      NSSearchPathForDirectoriesInDomains (GSToolsDirectory, NSAllDomainsMask,
-                                           YES)];
-  [additionalPaths addObjectsFromArray:
-      [NSArray arrayWithObjects: @"/usr/local/bin", @"/opt/local/bin",
-                                @"/usr/bin", @"/bin", nil]];
+  NSMutableArray *additionalPaths = [NSMutableArray
+      arrayWithArray: NSSearchPathForDirectoriesInDomains (
+                         GSToolsDirectory, NSAllDomainsMask, YES)];
+  [additionalPaths
+      addObjectsFromArray: [NSArray arrayWithObjects: @"/usr/local/bin",
+                                                    @"/opt/local/bin",
+                                                    @"/usr/bin", @"/bin",
+                                                    nil]];
 
   {
     NSEnumerator *additionalPathEnumerator =
@@ -442,8 +445,33 @@
   NSString *buildSystem = [self detectedBuildSystem];
   BOOL success = NO;
 
+  if ([_project isProjectCenterProject])
+    {
+      NSDictionary *links =
+          [[[_project settings] objectForKey: @"ProjectCenterMetadata"]
+              objectForKey: @"YCodeDependencies"];
+      NSArray *order = [_project subprojectPaths];
+      NSEnumerator *nodes = [links keyEnumerator];
+      NSString *node;
+      while ((node = [nodes nextObject]))
+        {
+          NSEnumerator *inputs = [[links objectForKey: node] objectEnumerator];
+          NSString *input;
+          while ((input = [inputs nextObject]))
+            if (![order containsObject: node] ||
+                [order indexOfObject: input] >= [order indexOfObject: node])
+              {
+                _status = YCodeBuildStatusFailed;
+                [self
+                    reportError:
+                        @"Invalid or circular subproject order. Review the dependency graph before building.\n"];
+                return NO;
+              }
+        }
+    }
   _status = YCodeBuildStatusBuilding;
   [self clearOutput];
+  [[_project dependencyEditor] buildStarted];
 
   if ([_delegate respondsToSelector: @selector (buildSystemDidStartBuild:)])
     {
@@ -1567,6 +1595,7 @@
     _debugAfterBuild = NO;
   if (operation == YCodeBuildStatusCancelled)
     {
+      [[_project dependencyEditor] buildFinished: @"Cancelled"];
       if ([_delegate respondsToSelector: @selector (buildSystemDidCancel:)])
         [(id)_delegate buildSystemDidCancel: self];
       return;
@@ -1592,6 +1621,8 @@
     }
   else if (operation == YCodeBuildStatusBuilding)
     {
+      [[_project dependencyEditor]
+          buildFinished: success ? @"Built" : @"Failed"];
       if ([_delegate respondsToSelector: @selector
                      (buildSystemDidFinishBuild:success:)])
         [(id)_delegate buildSystemDidFinishBuild: self success: success];
@@ -1662,6 +1693,8 @@
                                               didReceiveOutput:)])
         [(id)_delegate buildSystem: self didReceiveOutput: output];
     }
+  if (_status == YCodeBuildStatusBuilding && !isError)
+    [[_project dependencyEditor] buildOutput: output];
   [self openGSWebBrowserFromOutput: isError ? _buildErrors : _buildOutput];
   [handle readInBackgroundAndNotify];
 }

@@ -453,6 +453,9 @@ YCodeFileURLFromPath (NSString *path)
       addItem: YCodeMenuItem (@"Run", @selector (runProject:), @"r", self)];
   [productMenu
       addItem: YCodeMenuItem (@"Stop", @selector (stopProject:), @".", self)];
+  [productMenu
+      addItem: YCodeMenuItem (@"Dependencies…", @selector (showDependencies:),
+                             @"", self)];
   [productMenu addItem: YCodeMenuItem (@"Project Settings…",
                                       @selector (showProjectBuildSettings:),
                                       @"", self)];
@@ -1262,6 +1265,11 @@ YCodeFileURLFromPath (NSString *path)
   [[self currentProjectWindowController] replaceInProject: sender];
 }
 
+- (IBAction) showDependencies: (id)sender
+{
+  [[self currentProject] showDependencies];
+}
+
 - (IBAction) showProjectBuildSettings: (id)sender
 {
   [[self currentProject] showBuildSettings];
@@ -1320,6 +1328,10 @@ YCodeFileURLFromPath (NSString *path)
     return [[[self currentProject] projectPath] length] > 0;
   if (action == @selector (createProjectSettings:))
     return [[self currentProject] canCreateSettingsFile];
+  if (action == @selector (showDependencies:))
+    return [[self currentProject] isProjectCenterProject] ||
+           [[[[self currentProject] projectPath] pathExtension]
+               isEqual: @"xcodeproj"];
   if (action == @selector (showProjectBuildSettings:))
     return [[[[self currentProject] projectPath] pathExtension]
         isEqual: @"xcodeproj"];

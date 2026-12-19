@@ -32,6 +32,7 @@
 @class YCodeEditorController;
 @class YCodeBuildSystem;
 @class YCodeProjectSettings;
+@class YCodeDependencyEditor;
 @class PBXProject;
 @class PBXGroup;
 @class PBXContainer;
@@ -60,6 +61,7 @@
   YCodeEditorController *_editorController;
   YCodeBuildSystem *_buildSystem;
   YCodeProjectSettings *_buildSettingsEditor;
+  YCodeDependencyEditor *_dependencyEditor;
 
   // Project settings
   NSMutableDictionary *_settings;
@@ -269,6 +271,19 @@
 
 /** Opens the Form, Advanced, and Source editor for Xcode build settings. */
 - (void) showBuildSettings;
+
+/** Open build settings at an Xcode target. */
+- (void) showSettingsForTarget: (NSString *)identifier;
+/** Show this project's dependency graph. */
+- (void) showDependencies;
+/** Return the open dependency editor, if any. */
+- (YCodeDependencyEditor *) dependencyEditor;
+/** Resolve ProjectCenter subproject names to directories. */
+- (NSArray *) subprojectPaths;
+/** Save a validated ProjectCenter order and its prerequisite links. */
+- (BOOL) saveSubprojects: (NSArray *)paths
+           dependencies: (NSDictionary *)links
+                  error: (NSError **)error;
 
 /* Project settings */
 /**

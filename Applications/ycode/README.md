@@ -480,6 +480,45 @@ When quitting with an active project program, debugger, build, or test, Ycode
 offers **Terminate and Quit** or **Cancel**. It checks all open projects and
 reviews unsaved files before asking to terminate their processes.
 
+## Dependency editor
+
+Choose **Project > Dependencies…** on GNUstep or **Product > Dependencies…**
+on macOS. Save project membership changes first. The editor works with local
+Xcode targets and with ProjectCenter subprojects.
+
+![The Core subproject builds before App and Tests](Documentation/Dependencies.png)
+
+Drag **from the prerequisite onto the target that needs it**. For example,
+drag Core onto App, then Core onto Tests. Arrows point in build order. App
+and Tests share a column because they can start independently after Core.
+An existing link, a self-link, or a link that would create a cycle is rejected.
+
+- Click a card to select it. The two menus below the graph read from left
+  to right as “App requires Core”. Choose a pair and click **Add Link** or
+  **Remove Link**. A check mark identifies an existing prerequisite.
+- Double-click an Xcode target to open its build settings. Double-click a
+  subproject to open it in Ycode.
+- **Earlier** and **Later** change the numbered subproject order while
+  keeping prerequisites ahead of consumers.
+- **Save Graph** applies changes. **Reload** reads the project again. The
+  editor checks for unsaved project edits and conflicting changes on disk.
+  Closing a modified graph offers Save, Discard, and Cancel.
+- Leave the graph open during a build to follow target activity. Cards use
+  target announcements in build output. Quiet builds and tools that omit
+  those announcements can show only an overall result.
+
+For ProjectCenter, Ycode stores explicit links in the `YCodeDependencies`
+dictionary and writes the ordered `SUBPROJECTS` list to the project and the
+managed section of its GNUmakefile. Linked aggregates use serial GNUstep make.
+The columns show potential concurrency. Projects with handwritten, unmarked
+makefiles open read-only. Add or remove subprojects in the navigator, save,
+then reload the graph.
+
+Xcode saves use local `PBXTargetDependency` and `PBXContainerItemProxy` objects.
+External project references stay in the file and are excluded from the graph.
+As with Project Settings, saving can normalize formatting and comments.
+Buildtool follows transitive prerequisites even when only one target is selected.
+
 ## Project build settings
 
 For an open `.xcodeproj`, choose **Project > Project Settings…** (**Product** on
@@ -527,6 +566,8 @@ the Test tab as well as Console. Native macOS uses
 `xcodebuild test`. GNUmakefile projects use `make check`, and other make projects
 use `make test`. Full output and build/runner errors appear in Console.
 **Project > Stop** cancels the operation. Each run replaces the previous results.
+
+Run the dependency editor checks with `make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-dependencies`.
 
 Run the ProjectCenter checks with `make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-projectcenter` on a GUI display.
 

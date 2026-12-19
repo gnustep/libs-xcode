@@ -64,11 +64,14 @@
 
 - (void) setTarget: (PBXNativeTarget *)object
 {
-  _target = object;
+  ASSIGN (_target, object);
 }
 
 - (BOOL) build
 {
+  /* Local targets have already been scheduled by PBXProject. */
+  if ([_target isKindOfClass: [PBXTarget class]])
+    return YES;
   return [_targetProxy build];
 }
 

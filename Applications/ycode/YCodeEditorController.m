@@ -466,6 +466,9 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
   [self closeFindPanel];
   RELEASE (_findPanel);
   RELEASE (_findButtons);
+  /* Pending notifications and timers can outlive the project window. */
+  [_openDocuments makeObjectsPerformSelector: @selector (setEditorController:)
+                                  withObject: nil];
   RELEASE (_project);
   RELEASE (_tabView);
   RELEASE (_openDocuments);
@@ -1763,6 +1766,7 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
     }
   else
     {
+      [document setEditorController: nil];
       RELEASE (document);
       return NO;
     }
@@ -1840,6 +1844,7 @@ NSString *const YCodeCurrentDocumentDidChangeNotification
   [_documentTabs removeObjectForKey: filePath];
 
   // Remove document
+  [document setEditorController: nil];
   [_openDocuments removeObject: document];
   [self updateFileWatchers];
 

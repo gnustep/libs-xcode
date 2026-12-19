@@ -20,6 +20,10 @@ For ProjectCenter, Save Project updates the open .pcproj in place. Save As conve
 
 Choose Aggregate to build several GNUstep projects. Add existing .subproj folders in build order and save. Double-click a subproject to open it in Ycode. Choose Resource Set to package assets from Resources. Both templates select ProjectCenter automatically.
 
+Choose Project > Dependencies (Product > Dependencies on macOS) after saving project changes. Drag a prerequisite onto the target that needs it, or use the two menus and Add Link or Remove Link. Targets in a column can build independently. Double-click to open a subproject or an Xcode target’s settings. Use Earlier and Later to reorder subprojects. Save Graph applies the changes. Keep the graph open during a build to see progress when the build tool reports target names.
+
+The editor handles local Xcode targets and ProjectCenter subprojects. Linked GNUstep aggregates build in serial order. Projects with manually maintained GNUmakefiles open read-only in the dependency editor.
+
 The ProjectCenter target menu uses MakeTargets from .ycode.plist or BUILDER_TARGETS from the project. Reopen the project after editing .ycode.plist.
 
 To start a new project, choose File > New Project. Choose a location, enter a name, select a project type and Xcode, ProjectCenter, or GNUmakefile format, then choose Create. Ycode creates a new folder; existing nonempty folders are not overwritten. GNUmakefile format creates starter files and a GNUmakefile directly in the folder without a project package, and opens it as a directory project.

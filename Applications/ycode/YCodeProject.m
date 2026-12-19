@@ -24,6 +24,7 @@
 
 #import "YCodeProject.h"
 #import "YCodeProjectSettings.h"
+#import "YCodeDependencyEditor.h"
 #import "YCodePreferences.h"
 #import "YCodeFileWatcher.h"
 #import "YCodeWindowController.h"
@@ -582,6 +583,8 @@ YCodeMakeMembership (NSDictionary *normalized)
                           [[lists objectForKey: key]
                               componentsJoinedByString: @" "]];
     }
+  if ([[normalized objectForKey: @"YCodeDependencies"] count])
+    [block appendString: @"override GNUSTEP_USE_PARALLEL_AGGREGATE = no\n"];
   [block appendString: @"# End Ycode project files\n"];
   return block;
 }
@@ -1375,6 +1378,26 @@ YCodeMakeMembership (NSDictionary *normalized)
                  forKey: key];
       }
   }
+  id graph = [normalized objectForKey: @"YCodeDependencies"];
+  if (graph)
+    {
+      if (![graph isKindOfClass: [NSDictionary class]])
+        return nil;
+      NSEnumerator *nodes = [graph keyEnumerator];
+      id node;
+      while ((node = [nodes nextObject]))
+        {
+          id inputs = [graph objectForKey: node];
+          if (![node isKindOfClass: [NSString class]]
+              || ![inputs isKindOfClass: [NSArray class]])
+            return nil;
+          NSEnumerator *items = [inputs objectEnumerator];
+          id input;
+          while ((input = [items nextObject]))
+            if (![input isKindOfClass: [NSString class]])
+              return nil;
+        }
+    }
   NSString *legacyType = [normalized objectForKey: @"PROJECT_TYPE"];
   if ([legacyType isKindOfClass: [NSString class]])
     {
@@ -1517,6 +1540,7 @@ YCodeMakeMembership (NSDictionary *normalized)
   RELEASE (_projectPath);
   RELEASE (_navigatorController);
   RELEASE (_editorController);
+  RELEASE (_dependencyEditor);
   RELEASE (_buildSettingsEditor);
   RELEASE (_buildSystem);
   RELEASE (_settings);
@@ -1527,6 +1551,8 @@ YCodeMakeMembership (NSDictionary *normalized)
 
 - (BOOL) canCloseDocument
 {
+  if (_dependencyEditor && ![_dependencyEditor canClose])
+    return NO;
   if (_buildSettingsEditor && ![_buildSettingsEditor canClose])
     return NO;
   if (![_editorController canCloseFiles])
@@ -1536,6 +1562,7 @@ YCodeMakeMembership (NSDictionary *normalized)
 
 - (void) close
 {
+  [_dependencyEditor close];
   [_buildSettingsEditor close];
   [self stopWatchingFiles];
   [_editorController closeFindPanel];
@@ -2725,7 +2752,9 @@ YCodeMakeMembership (NSDictionary *normalized)
   return result;
 }
 
-- (BOOL) saveProjectCenterProject: (NSError **)error
+- (BOOL) saveProjectCenterOrder: (NSArray *)order
+                         links: (NSDictionary *)links
+                         error: (NSError **)error
 {
   NSFileManager *manager = [NSFileManager defaultManager];
   BOOL directory = NO;
@@ -2744,8 +2773,55 @@ YCodeMakeMembership (NSDictionary *normalized)
         @"The ProjectCenter file changed on disk or cannot be read. Review the external changes and reopen the project before saving.");
   NSDictionary *normalized =
       [self normalizedProjectCenterProject: original fromPath: _projectPath];
-  NSDictionary *output = [self projectCenterMembership: original
-                                            normalized: normalized];
+  NSMutableDictionary *output = [NSMutableDictionary
+      dictionaryWithDictionary: [self projectCenterMembership: original
+                                                  normalized: normalized]];
+  NSArray *paths = [[self normalizedProjectCenterProject: output
+                                                fromPath: _projectPath]
+      objectForKey: @"SUBPROJECTS"];
+  if (order)
+    {
+      if ([paths count] != [order count]
+          || ![[NSSet setWithArray: paths] isEqual: [NSSet setWithArray: order]])
+        return YCodeProjectSaveError (
+            error, @"Subproject membership changed. Reload the graph.");
+      NSArray *names = YCodeProjectCenterFiles (output, @"SUBPROJECTS");
+      NSMutableArray *sorted = [NSMutableArray array];
+      NSEnumerator *items = [order objectEnumerator];
+      NSString *item;
+      while ((item = [items nextObject]))
+        [sorted addObject: [names objectAtIndex: [paths indexOfObject: item]]];
+      [output setObject: sorted forKey: @"SUBPROJECTS"];
+      paths = order;
+    }
+  else
+    links = [original objectForKey: @"YCodeDependencies"];
+  if (links)
+    {
+      NSMutableDictionary *remaining = [NSMutableDictionary dictionary];
+      NSEnumerator *items = [paths objectEnumerator];
+      NSString *item;
+      while ((item = [items nextObject]))
+        {
+          NSMutableArray *inputs = [NSMutableArray array];
+          NSEnumerator *deps = [[links objectForKey: item] objectEnumerator];
+          NSString *dep;
+          while ((dep = [deps nextObject]))
+            if ([paths containsObject: dep])
+              {
+                if ([paths indexOfObject: dep] >= [paths indexOfObject: item])
+                  return YCodeProjectSaveError (
+                      error, @"A prerequisite must precede its consumer.");
+                [inputs addObject: dep];
+              }
+          if ([inputs count])
+            [remaining setObject: inputs forKey: item];
+        }
+      if ([remaining count])
+        [output setObject: remaining forKey: @"YCodeDependencies"];
+      else
+        [output removeObjectForKey: @"YCodeDependencies"];
+    }
   if (![output isEqual: original])
     {
       NSString *makePath = [[self projectDirectoryPath]
@@ -2757,6 +2833,10 @@ YCodeMakeMembership (NSDictionary *normalized)
           = make &&
             [make rangeOfString: @"# Begin Ycode project files\n"].location
                 != NSNotFound;
+      if (order && !managed)
+        return YCodeProjectSaveError (
+            error,
+            @"The GNUmakefile has no Ycode file list. Its build order is managed manually.");
       if (managed)
         {
           NSString *before = YCodeMakeMembership (normalized);
@@ -2802,6 +2882,28 @@ YCodeMakeMembership (NSDictionary *normalized)
   return YES;
 }
 
+- (NSArray *) subprojectPaths
+{
+  return [[self
+      normalizedProjectCenterProject: [_settings
+                                         objectForKey: @"ProjectCenterMetadata"]
+                            fromPath: _projectPath]
+      objectForKey: @"SUBPROJECTS"];
+}
+
+- (BOOL) saveSubprojects: (NSArray *)paths
+           dependencies: (NSDictionary *)links
+                  error: (NSError **)error
+{
+  if (![self isProjectCenterProject] || [self isDocumentEdited] ||
+      [_buildSystem isBusy])
+    return NO;
+  if (![self saveProjectCenterOrder: paths links: links error: error])
+    return NO;
+  /* Rebuild the navigator from the saved order, preserving the editor tabs. */
+  return [self loadProjectCenterProjectAtPath: _projectPath];
+}
+
 - (BOOL) saveProjectToPath: (NSString *)path
 {
   return [self saveProjectToPath: path error: NULL];
@@ -2812,7 +2914,7 @@ YCodeMakeMembership (NSDictionary *normalized)
   if ([self isProjectCenterProject] &&
       [[path stringByStandardizingPath]
           isEqual: [_projectPath stringByStandardizingPath]])
-    return [self saveProjectCenterProject: error];
+    return [self saveProjectCenterOrder: nil links: nil error: error];
   if ([[path pathExtension] isEqual: @"pcproj"])
     return [self exportProjectCenterToPath: path error: error];
   if ([self isProjectCenterProject] &&
@@ -3409,6 +3511,25 @@ YCodeMakeMembership (NSDictionary *normalized)
           RELEASE (buildFile);
         }
     }
+}
+
+- (YCodeDependencyEditor *) dependencyEditor
+{
+  return _dependencyEditor;
+}
+
+- (void) showDependencies
+{
+  if (!_dependencyEditor)
+    _dependencyEditor = [[YCodeDependencyEditor alloc] initWithProject: self];
+  [_dependencyEditor show];
+}
+
+- (void) showSettingsForTarget: (NSString *)identifier
+{
+  if (!_buildSettingsEditor)
+    _buildSettingsEditor = [[YCodeProjectSettings alloc] initWithProject: self];
+  [_buildSettingsEditor showTarget: identifier];
 }
 
 - (void) showBuildSettings

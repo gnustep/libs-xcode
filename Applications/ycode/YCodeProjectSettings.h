@@ -27,6 +27,9 @@
 #import <AppKit/AppKit.h>
 @class YCodeProject;
 
+/** Serialize a project dictionary with the same quoting as Project Settings. */
+NSString *YCodeProjectSource (NSDictionary *project);
+
 /** Transactional build-settings editor for an open Xcode project. */
 @interface YCodeProjectSettings
     : NSObject <NSTableViewDataSource, NSTableViewDelegate>
@@ -64,6 +67,8 @@
 - (id) initWithProject: (YCodeProject *)project;
 /** Loads saved settings and shows the editor; preserves an existing draft. */
 - (void) show;
+/** Open the selected target without discarding a pending settings draft. */
+- (void) showTarget: (NSString *)identifier;
 /** Reads a fresh snapshot; callers must first resolve unsaved draft changes. */
 - (BOOL) reload;
 /** Validates and atomically saves the draft, updating the open build model. */

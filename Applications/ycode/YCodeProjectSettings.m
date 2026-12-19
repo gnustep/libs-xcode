@@ -105,6 +105,21 @@ YCSettingsParse (NSString *text)
     }
 }
 
+NSString *
+YCodeProjectSource (NSDictionary *project)
+{
+  NSString *text = YCSettingsSource (project);
+  if ([YCSettingsParse (text) isEqual: project])
+    return [@"// !$*UTF8*$!\n" stringByAppendingString: text];
+  NSData *data = [NSPropertyListSerialization
+      dataWithPropertyList: project
+                    format: NSPropertyListXMLFormat_v1_0
+                   options: 0
+                     error: NULL];
+  return AUTORELEASE ([[NSString alloc] initWithData: data
+                                            encoding: NSUTF8StringEncoding]);
+}
+
 static id
 YCSettingsCopy (id value)
 {
@@ -355,16 +370,7 @@ YCSettingsButton (NSView *view, NSString *title, NSRect frame, id target,
 
 - (NSString *) sourceText
 {
-  NSString *text = YCSettingsSource (_draft);
-  if ([YCSettingsParse (text) isEqual: _draft])
-    return [@"// !$*UTF8*$!\n" stringByAppendingString: text];
-  NSData *data = [NSPropertyListSerialization
-      dataWithPropertyList: _draft
-                    format: NSPropertyListXMLFormat_v1_0
-                   options: 0
-                     error: NULL];
-  return AUTORELEASE ([[NSString alloc] initWithData: data
-                                            encoding: NSUTF8StringEncoding]);
+  return YCodeProjectSource (_draft);
 }
 
 - (NSDictionary *) objects
@@ -487,6 +493,21 @@ YCSettingsButton (NSView *view, NSString *title, NSRect frame, id target,
       return;
     }
   [_panel makeKeyAndOrderFront: nil];
+}
+
+- (void) showTarget: (NSString *)identifier
+{
+  if (!_dirty)
+    [self reload];
+  [self show];
+  if (_dirty || !_draft)
+    return;
+  NSInteger index = [_scope indexOfItemWithRepresentedObject: identifier];
+  if (index >= 0)
+    {
+      [_scope selectItemAtIndex: index];
+      [self scopeChanged: nil];
+    }
 }
 
 - (void) scopeChanged: (id)sender

@@ -54,6 +54,7 @@
 #import "YCodeEditorRegistry.h"
 #import "YCodeCompilerSettings.h"
 #import "YCodeProjectSettings.h"
+#import "YCodeDependencyEditor.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "YCEditorView.h"
 #import "YCInspectorView.h"
@@ -1638,7 +1639,11 @@ testSaveActiveFile (YCodeProject *project, NSString *directory)
   // Keep cleanup independent of a failed Save assertion, without opening a modal prompt.
   [first setModified: NO];
   [second setModified: NO];
+  RETAIN (first);
   [editor closeFile: firstPath];
+  testAssert ([first editorController] == nil,
+              @"A closed tab clears its non-owning editor reference");
+  RELEASE (first);
   [editor closeFile: secondPath];
   [project updateChangeCount: NSChangeCleared];
 }
@@ -10394,6 +10399,192 @@ testBuildIssuesPane (NSString *temporaryDirectory)
 }
 
 static void
+testDependencyEditor (NSString *directory)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root =
+      [directory stringByAppendingPathComponent: @"DependencyFixture"];
+  YCodeProject *project = [YCodeProject createNewProjectAtPath: root
+                                                          name: @"Pipeline"
+                                                          type: @"ProjectCenter"
+                                                   productType: @"Aggregate"];
+  NSString *app = @"App.subproj";
+  NSString *core = @"Core.subproj";
+  NSString *test = @"Tests.subproj";
+  NSArray *children = [NSArray arrayWithObjects: app, test, core, nil];
+  NSEnumerator *items = [children objectEnumerator];
+  NSString *child;
+  while ((child = [items nextObject]))
+    {
+      NSString *folder = [root stringByAppendingPathComponent: child];
+      [manager createDirectoryAtPath: folder
+          withIntermediateDirectories: YES
+                           attributes: nil
+                                error: NULL];
+      NSString *rule = [child isEqual: core] ? @"all::\n\t@touch ../ready\n"
+                                            : @"all::\n\t@test -f ../ready\n";
+      [rule writeToFile: [folder stringByAppendingPathComponent: @"GNUmakefile"]
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+    }
+  [project addFilesToProject: children];
+  testAssert ([project saveProjectToPath: [project projectPath]],
+              @"Save aggregate before editing its dependency graph");
+  [project showDependencies];
+  YCodeDependencyEditor *graph = [project dependencyEditor];
+  testAssert ([[graph nodes] isEqual: children] && [[graph waves] count] == 1,
+              @"Independent subprojects start in a single wave");
+  NSView *canvas = [graph valueForKey: @"_canvas"];
+  NSDictionary *frames = [canvas valueForKey: @"_frames"];
+  NSRect start = [[frames objectForKey: core] rectValue];
+  NSRect finish = [[frames objectForKey: app] rectValue];
+  NSPoint from = NSMakePoint (NSMidX (start), NSMidY (start));
+  NSPoint to = NSMakePoint (NSMidX (finish), NSMidY (finish));
+  [canvas mouseDown: modelMouseEvent (canvas, NSLeftMouseDown, from)];
+  [canvas mouseDragged: modelMouseEvent (canvas, NSLeftMouseDragged, to)];
+  [canvas mouseUp: modelMouseEvent (canvas, NSLeftMouseUp, to)];
+  testAssert ([[graph prerequisites: app] containsObject: core] &&
+                  [graph isDirty],
+              @"Drag from a prerequisite to its consumer");
+  testAssert ([graph setPrerequisite: core forNode: test enabled: YES] &&
+                  [[graph waves] count] == 2 &&
+                  [[[graph waves] lastObject] count] == 2,
+              @"A shared prerequisite unlocks two independent children");
+  testAssert (![graph setPrerequisite: app forNode: core enabled: YES]
+                  && ![graph setPrerequisite: app forNode: app enabled: YES]
+                  && ![graph setPrerequisite: core forNode: app enabled: YES],
+              @"Reject circular, self and duplicate edges");
+  testAssert (![graph moveNode: core by: 1] && [graph moveNode: app by: -1],
+              @"Only valid subproject order changes are permitted");
+  testAssert (
+      [graph save] && ![graph isDirty] &&
+          [[project subprojectPaths]
+              isEqual: [NSArray arrayWithObjects: core, app, test, nil]],
+      @"Save the dependency-safe order in native ProjectCenter metadata");
+  YCodeProject *reopened = AUTORELEASE ([YCodeProject new]);
+  testAssert ([reopened readFromURL: [project fileURL]
+                             ofType: [project fileType]
+                              error: NULL],
+              @"Reopen the aggregate graph");
+  [project close];
+  [reopened showDependencies];
+  graph = [reopened dependencyEditor];
+  testAssert ([[graph prerequisites: app] containsObject: core] &&
+                  [[graph prerequisites: test] containsObject: core],
+              @"Explicit aggregate links survive reopening");
+#ifdef GNUSTEP
+  testAssert ([reopened buildProject], @"Build the reordered aggregate");
+  waitForBuild ([reopened buildSystem], NO);
+  testAssert (
+      [[reopened buildSystem] status] == YCodeBuildStatusSuccess &&
+          [manager
+              fileExistsAtPath: [root stringByAppendingPathComponent: @"ready"]],
+      @"Make runs prerequisites before their consumers");
+#endif
+  [graph buildStarted];
+  [graph buildOutput: @"Making all in Co"];
+  [graph buildOutput: @"re.subproj ...\nMaking all in App.subproj ...\n"];
+  [graph buildFinished: @"Failed"];
+  NSDictionary *states = [graph valueForKey: @"_states"];
+  testAssert (
+      [[states objectForKey: core] isEqual: @"Built"] &&
+          [[states objectForKey: app] isEqual: @"Failed"]
+          && ![states objectForKey: test],
+      @"Split build messages identify a failed child without marking unstarted targets");
+  NSString *makePath = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  NSString *make = [NSString stringWithContentsOfFile: makePath
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL];
+  testAssert (
+      [make rangeOfString:
+                @"SUBPROJECTS = Core.subproj App.subproj Tests.subproj"]
+                  .location
+              != NSNotFound
+          &&
+          [make rangeOfString: @"override GNUSTEP_USE_PARALLEL_AGGREGATE = no"]
+                  .location
+              != NSNotFound,
+      @"The managed makefile honors the saved serial order");
+  [reopened removeFilesFromProject: [NSArray arrayWithObject: core]];
+  testAssert ([reopened saveProjectToPath: [reopened projectPath]] &&
+                  [graph reload] && ![[graph prerequisites: app] count],
+              @"Removing a subproject prunes its graph edges");
+  [reopened close];
+
+  NSString *package =
+      [directory stringByAppendingPathComponent: @"Graph.xcodeproj"];
+  NSString *file = [package stringByAppendingPathComponent: @"project.pbxproj"];
+  [manager
+      copyItemAtPath: @"../../../Tests/Fixtures/Xcode/unit-tests/Calc.xcodeproj"
+              toPath: package
+               error: NULL];
+  YCodeProject *xcode = AUTORELEASE ([YCodeProject new]);
+  testAssert ([xcode readFromURL: [NSURL fileURLWithPath: package]
+                          ofType: @"YCodeXcodeProjectType"
+                           error: NULL],
+              @"Open a multi-target Xcode project for dependency editing");
+  [xcode showDependencies];
+  graph = [xcode dependencyEditor];
+  if ([[graph nodes] count] != 4)
+    {
+      testAssert (NO, @"The Xcode graph includes four local targets");
+      return;
+    }
+  NSArray *ids = [NSArray arrayWithArray: [graph nodes]];
+  NSString *a = [ids objectAtIndex: 0], *b = [ids objectAtIndex: 1],
+           *c = [ids objectAtIndex: 2];
+  testAssert (
+      [graph setPrerequisite: a forNode: b enabled: YES] &&
+          [graph setPrerequisite: b forNode: c enabled: YES]
+          && ![graph setPrerequisite: c forNode: a enabled: YES] && [graph save],
+      @"Save a transitive Xcode dependency chain and reject its back edge");
+  PBXTarget *target = [[[xcode project] targets] objectAtIndex: 2];
+  PBXTargetDependency *dependency = [[target dependencies] lastObject];
+  testAssert (
+      [dependency target] == [[[xcode project] targets] objectAtIndex: 1] &&
+          [dependency targetProxy] && [[graph waves] count] == 3,
+      @"Reopened Xcode dependencies reference the intended target and proxy");
+  [graph buildStarted];
+  [graph buildOutput: [NSString stringWithFormat:
+                                   @"=== Building Target \033[32m%@\033[0m\n",
+                                   [target name]]];
+  [graph buildFinished: @"Built"];
+  testAssert (
+      [[[graph valueForKey: @"_states"] objectForKey: c] isEqual: @"Built"],
+      @"Buildtool target messages handle ANSI color");
+  [[graph valueForKey: @"_panel"] display];
+  [xcode showSettingsForTarget: c];
+  YCodeProjectSettings *settings = [xcode valueForKey: @"_buildSettingsEditor"];
+  NSPopUpButton *scope = [settings valueForKey: @"_scope"];
+  testAssert ([[[scope selectedItem] representedObject] isEqual: c],
+              @"Opening a graph target selects its build settings");
+  [settings close];
+  testAssert ([graph setPrerequisite: b forNode: c enabled: NO] && [graph save]
+                  && ![[[[[xcode project] targets] objectAtIndex: 2]
+                      dependencies] count],
+              @"Removing a dependency updates the open build model");
+  NSData *before = [NSData dataWithContentsOfFile: file];
+  NSMutableData *changed = [NSMutableData dataWithData: before];
+  [changed appendData: [@"\n" dataUsingEncoding: NSUTF8StringEncoding]];
+  [changed writeToFile: file atomically: YES];
+  testAssert (
+      [graph setPrerequisite: b forNode: c enabled: YES] && ![graph save] &&
+          [graph isDirty] &&
+          [[NSData dataWithContentsOfFile: file] isEqual: changed],
+      @"Concurrent Xcode edits block graph writes without dropping the draft");
+  [graph reload];
+  [xcode addFilesToProject: [NSArray arrayWithObject: @"Extra.m"]];
+  testAssert (
+      [xcode saveProjectToPath: package] && [graph reload] &&
+          [[graph nodes] count] == 4 &&
+          [[graph prerequisites: [[graph nodes] objectAtIndex: 1]]
+              containsObject: [[graph nodes] objectAtIndex: 0]],
+      @"Saving project membership keeps the graph linked after IDs are regenerated");
+  [xcode close];
+}
+
+static void
 testProjectCenterManagement (NSString *directory)
 {
   NSFileManager *manager = [NSFileManager defaultManager];
@@ -15694,6 +15885,15 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-dependencies"])
+    {
+      testDependencyEditor (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode dependency checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-projectcenter"])
     {
       [manager createDirectoryAtPath: temporaryDirectory
@@ -16796,6 +16996,7 @@ main (void)
   testEditorTabOverflow ();
   testEditorFiles (temporaryDirectory);
   testPrinting ();
+  testDependencyEditor (temporaryDirectory);
   testProjectCenterManagement (temporaryDirectory);
   testProjectCenterImport (temporaryDirectory);
   testProjectCenterExport (temporaryDirectory);

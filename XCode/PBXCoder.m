@@ -24,6 +24,9 @@
 
 #import "NSObject+KeyExtraction.h"
 #import "PBXCoder.h"
+#import "PBXTarget.h"
+#import "PBXTargetDependency.h"
+#import "PBXProject.h"
 #import "PBXContainer.h"
 #import "PBXCommon.h"
 #import "NSString+PBXAdditions.h"
@@ -140,8 +143,21 @@
   NSDictionary *dict = [_objects objectForKey: key];
   if (dict != nil)
     {
-      obj = [self unarchiveFromDictionary: dict];
-      [_objectCache setObject: obj forKey: key];
+      /* Register targets before following dependency edges. Cyclic input
+       * can then be diagnosed by the planner instead of overflowing here. */
+      Class targetClass = NSClassFromString ([dict objectForKey: @"isa"]);
+      if ([targetClass isSubclassOfClass: [PBXTarget class]])
+        {
+          obj = AUTORELEASE ([[targetClass alloc] init]);
+          [_objectCache setObject: obj forKey: key];
+          [self applyKeysAndValuesFromDictionary: dict toObject: obj];
+        }
+      else
+        {
+          obj = [self unarchiveFromDictionary: dict];
+          if (obj)
+            [_objectCache setObject: obj forKey: key];
+        }
     }
 
   return obj;
@@ -266,7 +282,48 @@
 
 - (id) archive
 {
-  return [_rootObject allKeysAndValues];
+  NSDictionary *result = [_rootObject allKeysAndValues];
+  if (![_rootObject isKindOfClass: [PBXContainer class]])
+    return result;
+
+  /* Key extraction omits target back-pointers and generates new IDs.
+   * Reconnect local edges only after every target has its final ID. */
+  NSArray *targets = [[_rootObject rootObject] targets];
+  NSMutableDictionary *objects = [result objectForKey: @"objects"];
+  NSString *root = [result objectForKey: @"rootObject"];
+  NSArray *ids = [[objects objectForKey: root] objectForKey: @"targets"];
+  if ([ids count] != [targets count])
+    return result;
+  NSUInteger i;
+  for (i = 0; i < [targets count]; i++)
+    {
+      NSArray *dependencies = [[targets objectAtIndex: i] dependencies];
+      NSDictionary *owner = [objects objectForKey: [ids objectAtIndex: i]];
+      NSArray *edges = [owner objectForKey: @"dependencies"];
+      if ([edges count] != [dependencies count])
+        continue;
+      NSUInteger j;
+      for (j = 0; j < [dependencies count]; j++)
+        {
+          PBXTargetDependency *dependency = [dependencies objectAtIndex: j];
+          NSUInteger index =
+              [targets indexOfObjectIdenticalTo: [dependency target]];
+          if (index == NSNotFound)
+            continue;
+          NSMutableDictionary *edge =
+              [objects objectForKey: [edges objectAtIndex: j]];
+          NSString *identifier = [ids objectAtIndex: index];
+          [edge setObject: identifier forKey: @"target"];
+          NSString *proxyID = [edge objectForKey: @"targetProxy"];
+          if (proxyID)
+            {
+              NSMutableDictionary *proxy = [objects objectForKey: proxyID];
+              [proxy setObject: root forKey: @"containerPortal"];
+              [proxy setObject: identifier forKey: @"remoteGlobalIDString"];
+            }
+        }
+    }
+  return result;
 }
 
 @end

@@ -17,6 +17,7 @@
 #import <XCode/XCBuildConfiguration.h>
 #import <XCode/XCConfigurationList.h>
 #import <XCode/PBXNativeTarget.h>
+#import <XCode/PBXTargetDependency.h>
 #import <XCode/PBXFrameworksBuildPhase.h>
 #import <XCode/PBXResourcesBuildPhase.h>
 #import <XCode/PBXSourcesBuildPhase.h>
@@ -730,6 +731,38 @@ testProjectListingAndBuildSettings (void)
   [manager changeCurrentDirectoryPath: originalDirectory];
 }
 
+@interface PBXProject (DependencyTests)
+- (NSArray *) arrangedTargets;
+@end
+
+static void
+testDependencyOrder (void)
+{
+  PBXProject *project = AUTORELEASE ([PBXProject new]);
+  PBXNativeTarget *app = AUTORELEASE ([PBXNativeTarget new]);
+  PBXNativeTarget *framework = AUTORELEASE ([PBXNativeTarget new]);
+  PBXNativeTarget *library = AUTORELEASE ([PBXNativeTarget new]);
+  [app setName: @"App"];
+  [framework setName: @"Framework"];
+  [library setName: @"Library"];
+  PBXTargetDependency *link = AUTORELEASE ([PBXTargetDependency new]);
+  [link setTarget: framework];
+  PBXTargetDependency *base = AUTORELEASE ([PBXTargetDependency new]);
+  [base setTarget: library];
+  [app setDependencies: [NSMutableArray arrayWithObjects: link, base, nil]];
+  [framework setDependencies: [NSMutableArray arrayWithObject: base]];
+  [project setTargets: [NSMutableArray arrayWithObject: app]];
+  testAssert (
+      [[project arrangedTargets]
+          isEqual: [NSArray arrayWithObjects: library, framework, app, nil]]
+          && [link build],
+      @"A selected target builds shared transitive dependencies once, in order");
+  [library setDependencies: [NSMutableArray arrayWithObject: link]];
+  testAssert (![project arrangedTargets],
+              @"Circular target dependencies stop planning");
+  [library setDependencies: nil];
+}
+
 int
 main (int argc, const char **argv, char **env)
 {
@@ -741,6 +774,7 @@ main (int argc, const char **argv, char **env)
                              environment: env];
 #endif
 
+  testDependencyOrder ();
   testBuildtoolArgumentParsing ();
   testProjectUnarchive ();
   testFrameworkFileTypes ();

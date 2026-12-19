@@ -144,7 +144,7 @@ GSXCExpandSetting (NSString *value, NSDictionary *settings, NSUInteger depth)
     {
       id tg = [t target];
 
-      if (tg != nil)
+      if ([tg isKindOfClass: [PBXTarget class]])
         {
           [result addObject: tg];
           xcputs ([[NSString
@@ -160,70 +160,46 @@ GSXCExpandSetting (NSString *value, NSDictionary *settings, NSUInteger depth)
 
 @interface PBXProject (Private)
 
-- (void) recurseTargetDependencies: (NSArray *)targets
-                        forTarget: (PBXTarget *)target
-                           result: (NSMutableArray *)result;
-
 - (NSMutableArray *) arrangedTargets;
 
 @end
 
 @implementation PBXProject (Private)
 
-- (void) recurseTargetDependencies: (NSArray *)targets
-                        forTarget: (PBXTarget *)target
-                           result: (NSMutableArray *)result
+/* Finish each prerequisite before its consumer, including when buildtool
+ * has restricted the root list to a single requested target. */
+- (BOOL) visitTarget: (PBXTarget *)target
+           visiting: (NSMutableSet *)visiting
+             result: (NSMutableArray *)result
 {
-  if ([targets count] == 0 && target != nil)
+  if ([result containsObject: target])
+    return YES;
+  if ([visiting containsObject: target])
     {
-      if ([result containsObject: target] == NO)
-        {
-          [result insertObject: target atIndex: 0];
-        }
+      NSLog (@"error: Circular target dependency involving %@", [target name]);
+      return NO;
     }
-  if ([targets count] == 1 && target == nil)
-    {
-      if ([result containsObject: target] == NO)
-        {
-          [result insertObject: [targets firstObject] atIndex: 0];
-        }
-    }
-  else
-    {
-      NSEnumerator *en = [targets objectEnumerator];
-      PBXTarget *t = nil;
-
-      while ((t = [en nextObject]) != nil)
-        {
-          NSArray *da = [t prerequisiteTargets];
-
-          [self recurseTargetDependencies: da forTarget: t result: result];
-        }
-    }
+  [visiting addObject: target];
+  NSEnumerator *dependencies = [[target prerequisiteTargets] objectEnumerator];
+  PBXTarget *dependency;
+  while ((dependency = [dependencies nextObject]) != nil)
+    if (![self visitTarget: dependency visiting: visiting result: result])
+      return NO;
+  [visiting removeObject: target];
+  [result addObject: target];
+  return YES;
 }
 
 - (NSMutableArray *) arrangedTargets
 {
-  _arrangedTargets = [NSMutableArray arrayWithCapacity: 100];
-  [self recurseTargetDependencies: [self targets]
-                        forTarget: nil
-                           result: _arrangedTargets];
-
-  NSEnumerator *en = [[self targets] objectEnumerator];
-  id o = nil;
-
-  while ((o = [en nextObject]) != nil)
-    {
-      if ([_arrangedTargets containsObject: o] == NO)
-        {
-          [_arrangedTargets addObject: o];
-        }
-    }
-
-  NSDebugLog (@"arrangedTarget = %ld, targets = %ld", [_arrangedTargets count],
-              [[self targets] count]);
-
-  return _arrangedTargets;
+  NSMutableArray *result = [NSMutableArray array];
+  NSMutableSet *visiting = [NSMutableSet set];
+  NSEnumerator *targets = [[self targets] objectEnumerator];
+  PBXTarget *target;
+  while ((target = [targets nextObject]) != nil)
+    if (![self visitTarget: target visiting: visiting result: result])
+      return nil;
+  return result;
 }
 
 @end
@@ -659,6 +635,8 @@ GSXCExpandSetting (NSString *value, NSDictionary *settings, NSUInteger depth)
   [_buildConfigurationList applyDefaultConfiguration];
   [self _sourceRootFromMainGroup];
   [self plan];
+  if (!_arrangedTargets)
+    return NO;
 
   // Show list of targets...
   NSEnumerator *ten = [_arrangedTargets objectEnumerator];
@@ -795,6 +773,8 @@ GSXCExpandSetting (NSString *value, NSDictionary *settings, NSUInteger depth)
   [_buildConfigurationList applyDefaultConfiguration];
   [self _sourceRootFromMainGroup];
   [self plan];
+  if (!_arrangedTargets)
+    return NO;
 
   NSFileManager *fileManager = [NSFileManager defaultManager];
   GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
