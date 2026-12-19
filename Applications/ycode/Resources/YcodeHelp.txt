@@ -16,6 +16,12 @@ CONTENTS
 
 Choose File > Open Project to open an .xcodeproj or .pcproj project, a project folder, or a GNUmakefile, makefile, or Makefile. Selecting a makefile opens its containing folder. No Xcode project is required for Makefile projects.
 
+For ProjectCenter, Save Project updates the open .pcproj in place. Save As converts application, tool, library, framework and bundle projects to Xcode format. New ProjectCenter templates update the marked file list in GNUmakefile. Keep custom rules outside the markers. For unmarked makefiles, maintain the file list yourself.
+
+Choose Aggregate to build several GNUstep projects. Add existing .subproj folders in build order and save. Double-click a subproject to open it in Ycode. Choose Resource Set to package assets from Resources. Both templates select ProjectCenter automatically.
+
+The ProjectCenter target menu uses MakeTargets from .ycode.plist or BUILDER_TARGETS from the project. Reopen the project after editing .ycode.plist.
+
 To start a new project, choose File > New Project. Choose a location, enter a name, select a project type and Xcode, ProjectCenter, or GNUmakefile format, then choose Create. Ycode creates a new folder; existing nonempty folders are not overwritten. GNUmakefile format creates starter files and a GNUmakefile directly in the folder without a project package, and opens it as a directory project.
 
 The navigator on the left shows your project's groups and files. Select a file to edit it. Double-click a file to open it in its associated application; Gorm, XIB, and keyed NIB models have read-only previews in the editor pane and are edited externally. Model previews show archived windows, views, and menus using available GNUstep controls; custom controls may appear as base-class placeholders. Double-click a group to expand or collapse it. Recent Documents in the File menu reopens previous projects.

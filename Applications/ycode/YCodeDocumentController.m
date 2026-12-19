@@ -36,6 +36,33 @@
   // NSDocumentController looks for an existing document or records recents.
   NSString *path = [url path];
   BOOL directory = NO;
+  NSFileManager *manager = [NSFileManager defaultManager];
+  if ([url isFileURL] && [[path pathExtension] isEqual: @"subproj"] &&
+      [manager fileExistsAtPath: path isDirectory: &directory] && directory)
+    {
+      // ProjectCenter allows a loose PC.project or a package inside a child.
+      NSString *metadata = [path stringByAppendingPathComponent: @"PC.project"];
+      if ([manager fileExistsAtPath: metadata])
+        path = metadata;
+      else
+        {
+          NSEnumerator *names = [[[manager contentsOfDirectoryAtPath: path
+                                                               error: NULL]
+              sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
+          NSString *name;
+          while ((name = [names nextObject]) != nil)
+            if ([[name pathExtension] isEqual: @"pcproj"])
+              {
+                path = [path stringByAppendingPathComponent: name];
+                break;
+              }
+        }
+      url = [NSURL fileURLWithPath: path];
+    }
+  if ([url isFileURL] && [[path lastPathComponent] isEqual: @"PC.project"] &&
+      [[[path stringByDeletingLastPathComponent] pathExtension]
+          isEqual: @"pcproj"])
+    url = [NSURL fileURLWithPath: [path stringByDeletingLastPathComponent]];
   if ([url isFileURL] &&
       [[NSArray arrayWithObjects: @"GNUmakefile", @"makefile", @"Makefile", nil]
           containsObject: [path lastPathComponent]]
@@ -79,7 +106,8 @@
     return NO;
   NSString *extension = [[path pathExtension] lowercaseString];
   if (directory || [extension isEqual: @"xcodeproj"] ||
-      [extension isEqual: @"pcproj"])
+      [extension isEqual: @"pcproj"] ||
+      [[path lastPathComponent] isEqual: @"PC.project"])
     return [self openDocumentWithContentsOfURL: [NSURL fileURLWithPath: path]
                                        display: YES
                                          error: error]
@@ -146,6 +174,9 @@
                 }
             }
         }
+      if (!projectPath && [[search pathExtension] isEqual: @"subproj"] &&
+          [entries containsObject: @"PC.project"])
+        projectPath = search;
       if (!projectPath && [YCodeProject isMakeProjectDirectory: search])
         projectPath = search;
       if (projectPath)
@@ -252,7 +283,9 @@
   NSString *extension = [[[url path] pathExtension] lowercaseString];
   if ([url isFileURL] && [extension isEqual: @"xcodeproj"])
     return @"YCodeXcodeProjectType";
-  if ([url isFileURL] && [extension isEqual: @"pcproj"])
+  if ([url isFileURL]
+      && ([extension isEqual: @"pcproj"] ||
+          [[[url path] lastPathComponent] isEqual: @"PC.project"]))
     return @"YCodeProjectCenterProjectType";
   if ([YCodeProject isProjectDirectory: [url path]])
     return @"YCodeMakeProjectType";

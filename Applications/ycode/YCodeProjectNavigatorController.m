@@ -424,8 +424,7 @@
               [self itemForObject: [[_project project] mainGroup]];
           if (mainItem)
             [_outlineView expandItem: mainItem
-                      expandChildren: [[[_project projectPath] pathExtension]
-                                         isEqual: @"pcproj"]];
+                      expandChildren: [_project isProjectCenterProject]];
         }
     }
 }
@@ -681,6 +680,19 @@
 
 - (void) openNavigatorFile: (NSString *)filePath
 {
+  NSString *extension = [filePath pathExtension];
+  if ([_project isProjectCenterProject]
+      && ([extension isEqual: @"subproj"] || [extension isEqual: @"pcproj"]))
+    {
+      NSError *error = nil;
+      if (![[NSDocumentController sharedDocumentController]
+              openDocumentWithContentsOfURL: [NSURL fileURLWithPath: filePath]
+                                    display: YES
+                                      error: &error]
+          && error)
+        [[NSAlert alertWithError: error] runModal];
+      return;
+    }
   if (![[NSWorkspace sharedWorkspace] openFile: filePath])
     {
       NSRunAlertPanel (
@@ -710,6 +722,10 @@
               NSArray *interfaceTypes =
                   [NSArray arrayWithObjects: @"nix", @"storyboard", @"gmodel",
                                             @"cib", nil];
+              if ([_project isProjectCenterProject]
+                  && ([[filePath pathExtension] isEqual: @"subproj"] ||
+                      [[filePath pathExtension] isEqual: @"pcproj"]))
+                return;
               if (filePath
                   && ![interfaceTypes containsObject: [[filePath pathExtension]
                                                          lowercaseString]])
@@ -742,7 +758,6 @@
 
           if ([navItem isFile])
             {
-              // Respect the workspace association for every file type.
               NSString *filePath =
                   [self resolvedFilePathForNavigatorItem: navItem];
               if (filePath)
@@ -826,7 +841,7 @@
 {
   NSOpenPanel *openPanel = [NSOpenPanel openPanel];
   [openPanel setCanChooseFiles: YES];
-  [openPanel setCanChooseDirectories: NO];
+  [openPanel setCanChooseDirectories: [_project isProjectCenterProject]];
   [openPanel setAllowsMultipleSelection: YES];
 
   if ([openPanel runModal] == NSModalResponseOK)
@@ -1076,6 +1091,9 @@
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
+  if ([_project isProjectCenterProject] &&
+      [item action] == @selector (addGroup:))
+    return NO;
   if ([item action] == @selector (refreshFolder:))
     return [_project isDirectoryProject];
   if ([_project isDirectoryProject] && [item action] == @selector (addFile:))

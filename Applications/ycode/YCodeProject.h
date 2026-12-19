@@ -159,6 +159,12 @@
  */
 - (BOOL) isDirectoryProject;
 
+/** Whether this document stores its membership in ProjectCenter format. */
+- (BOOL) isProjectCenterProject;
+
+/** Return the selectable build goals, respecting ProjectCenter make targets. */
+- (NSArray *) buildTargetNames;
+
 /**
  * Returns whether a settings file can be created for this directory project.
  */
@@ -222,6 +228,9 @@
  * succeeded.
  */
 - (BOOL) saveProjectToPath: (NSString *)path;
+
+/** Save the project and report ProjectCenter conflicts or write errors. */
+- (BOOL) saveProjectToPath: (NSString *)path error: (NSError **)error;
 
 /** Export the selected target as a ProjectCenter package without changing this document. */
 - (BOOL) exportProjectCenterToPath: (NSString *)path error: (NSError **)error;

@@ -10394,6 +10394,217 @@ testBuildIssuesPane (NSString *temporaryDirectory)
 }
 
 static void
+testProjectCenterManagement (NSString *directory)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root = [directory stringByAppendingPathComponent: @"Suite"];
+  YCodeProject *suite = [YCodeProject createNewProjectAtPath: root
+                                                        name: @"Suite"
+                                                        type: @"ProjectCenter"
+                                                 productType: @"Aggregate"];
+  NSString *package = [suite projectPath];
+  NSString *file = [package stringByAppendingPathComponent: @"PC.project"];
+  NSString *makePath = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  NSString *make = [NSString stringWithContentsOfFile: makePath
+                                             encoding: NSUTF8StringEncoding
+                                                error: NULL];
+  NSString *custom = @"\ncustom::\n\t@echo preserved\n";
+  [[make stringByAppendingString: custom] writeToFile: makePath
+                                          atomically: YES
+                                            encoding: NSUTF8StringEncoding
+                                               error: NULL];
+  NSString *child = [root stringByAppendingPathComponent: @"Child.subproj"];
+  [manager createDirectoryAtPath: child
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  [@"all::\n\t@echo built > marker\n"
+      writeToFile: [child stringByAppendingPathComponent: @"GNUmakefile"]
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  NSString *childFile = [child stringByAppendingPathComponent: @"PC.project"];
+  NSDictionary *childMetadata = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"Child", @"PROJECT_NAME", @"PCToolProject",
+                                   @"PROJECT_TYPE",
+                                   [NSArray
+                                       arrayWithObjects: @"all", @"clean", nil],
+                                   @"BUILDER_TARGETS", nil];
+  [childMetadata writeToFile: childFile atomically: YES];
+  NSDocumentController *controller =
+      [YCodeDocumentController sharedDocumentController];
+  YCodeProject *openedChild =
+      [controller openDocumentWithContentsOfURL: [NSURL fileURLWithPath: child]
+                                        display: NO
+                                          error: NULL];
+  testAssert (
+      [openedChild isProjectCenterProject] &&
+          [[openedChild projectDirectoryPath] isEqual: child] &&
+          [[openedChild buildTargetNames]
+              isEqual: [childMetadata objectForKey: @"BUILDER_TARGETS"]],
+      @"Opening a subproject resolves PC.project and native make goals");
+  [openedChild close];
+  [suite addFilesToProject: [NSArray arrayWithObjects: child, childFile, nil]];
+  testAssert ([suite saveProjectToPath: package] &&
+                  [[suite projectPath] isEqual: package]
+                  && ![suite isDocumentEdited],
+              @"Save an aggregate without converting it");
+  NSDictionary *saved = [NSDictionary dictionaryWithContentsOfFile: file];
+  testAssert (
+      [[saved objectForKey: @"SUBPROJECTS"]
+          isEqual: [NSArray arrayWithObject: @"Child"]],
+      @"ProjectCenter stores unique subproject names without the suffix");
+  make = [NSString stringWithContentsOfFile: makePath
+                                   encoding: NSUTF8StringEncoding
+                                      error: NULL];
+  testAssert (
+      [make hasSuffix: custom] &&
+          [make rangeOfString: @"SUBPROJECTS = Child.subproj\n"].location
+              != NSNotFound,
+      @"GNUmakefile contains the child directory and preserves custom rules");
+  NSDictionary *settings = [NSDictionary
+      dictionaryWithObjectsAndKeys: [NSArray arrayWithObjects: @"all", @"custom",
+                                                             @"all", nil],
+                                   @"MakeTargets", @"custom", @"BuildTarget",
+                                   @"runner", @"Executable", nil];
+  [settings writeToFile: [root stringByAppendingPathComponent: @".ycode.plist"]
+             atomically: YES];
+  writeExecutable ([root stringByAppendingPathComponent: @"runner"],
+                   @"#!/bin/sh\necho suite-run\n");
+  YCodeProject *reopened = AUTORELEASE ([YCodeProject new]);
+  testAssert (
+      [reopened readFromURL: [suite fileURL] ofType: [suite fileType] error: NULL]
+          && [[[reopened projectFileEntries] valueForKey: @"path"]
+              containsObject: child]
+          && [[[reopened buildSystem] detectedBuildSystem] isEqual: @"gnumake"],
+      @"Reopen subproject references as real directories with a make build");
+#ifdef GNUSTEP
+  testAssert ([[reopened buildTargetNames]
+                  isEqual: [NSArray arrayWithObjects: @"all", @"custom", nil]],
+              @"ProjectCenter offers distinct configured make goals");
+  testAssert ([reopened runProject],
+              @"Run the configured ProjectCenter executable");
+  waitForBuild ([reopened buildSystem], NO);
+  NSString *output = [[reopened buildSystem] buildOutput];
+  testAssert ([output rangeOfString: @"preserved"].location != NSNotFound &&
+                  [output rangeOfString: @"suite-run"].location != NSNotFound,
+              @"Automatic uses BuildTarget and launches Executable");
+  [[reopened buildSystem] setTargetName: @"all"];
+  testAssert ([reopened buildProject], @"Start a GNUstep aggregate build");
+  waitForBuild ([reopened buildSystem], NO);
+  testAssert (
+      [manager
+          fileExistsAtPath: [child stringByAppendingPathComponent: @"marker"]],
+      @"GNUstep make builds the child");
+#endif
+  [reopened removeFilesFromProject: [NSArray arrayWithObject: child]];
+  testAssert ([reopened saveProjectToPath: package] &&
+                  [manager fileExistsAtPath: child]
+                  && ![[[NSDictionary dictionaryWithContentsOfFile: file]
+                      objectForKey: @"SUBPROJECTS"] count],
+              @"Remove a child without deleting its directory");
+  [suite addFilesToProject: [NSArray arrayWithObject: @"Another.subproj"]];
+  testAssert (![suite saveProjectToPath: package] && [suite isDocumentEdited],
+              @"A stale window cannot overwrite newer membership");
+  [suite updateChangeCount: NSChangeCleared];
+
+  root = [directory stringByAppendingPathComponent: @"Assets"];
+  YCodeProject *assets = [YCodeProject createNewProjectAtPath: root
+                                                         name: @"Assets"
+                                                         type: @"ProjectCenter"
+                                                  productType: @"ResourceSet"];
+  NSString *resource =
+      [root stringByAppendingPathComponent: @"Resources/Notes.txt"];
+  [@"contents" writeToFile: resource
+                atomically: YES
+                  encoding: NSUTF8StringEncoding
+                     error: NULL];
+  [assets
+      addFilesToProject: [NSArray arrayWithObjects: resource,
+                                                  @"English.lproj/Main.gorm",
+                                                  nil]];
+  testAssert ([assets saveProjectToPath: [assets projectPath]] &&
+                  [assets saveProjectToPath: [assets projectPath]],
+              @"Repeated resource set saves succeed");
+  saved = [NSDictionary
+      dictionaryWithContentsOfFile:
+          [[assets projectPath] stringByAppendingPathComponent: @"PC.project"]];
+  testAssert ([[saved objectForKey: @"INTERFACES"]
+                  isEqual: [NSArray arrayWithObject: @"Main.gorm"]]
+                  && [[saved objectForKey: @"LOCALIZED_RESOURCES"]
+                      isEqual: [saved objectForKey: @"INTERFACES"]]
+                  && [[saved objectForKey: @"OTHER_RESOURCES"]
+                      isEqual: [NSArray arrayWithObject: @"Notes.txt"]],
+              @"Resource sets retain ProjectCenter resource paths");
+  makePath = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  make = [NSString stringWithContentsOfFile: makePath
+                                   encoding: NSUTF8StringEncoding
+                                      error: NULL];
+  testAssert (
+      [make
+          rangeOfString:
+              @"Assets_RESOURCE_FILES = English.lproj/Main.gorm Resources/Notes.txt"]
+              .location
+          != NSNotFound,
+      @"Resource set make rules use the resource directory");
+
+  root = [directory stringByAppendingPathComponent: @"NewTool"];
+  YCodeProject *tool = [YCodeProject createNewProjectAtPath: root
+                                                       name: @"NewTool"
+                                                       type: @"ProjectCenter"
+                                                productType: @"Tool"];
+  NSString *source = [root stringByAppendingPathComponent: @"Extra.c"];
+  [@"int extra(void) { return 7; }\n" writeToFile: source
+                                       atomically: YES
+                                         encoding: NSUTF8StringEncoding
+                                            error: NULL];
+  [tool addFilesToProject: [NSArray arrayWithObject: source]];
+  testAssert ([tool saveProjectToPath: [tool projectPath]],
+              @"Save new C source membership");
+  makePath = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  make = [NSString stringWithContentsOfFile: makePath
+                                   encoding: NSUTF8StringEncoding
+                                      error: NULL];
+  testAssert (
+      [make rangeOfString: @"NewTool_C_FILES = Extra.c\n"].location
+              != NSNotFound
+          && [make rangeOfString: @"NewTool_OBJC_FILES = main.m\n"].location
+                 != NSNotFound,
+      @"GNUstep make handles C and Objective-C separately");
+  file = [[tool projectPath] stringByAppendingPathComponent: @"PC.project"];
+  NSData *snapshot = [NSData dataWithContentsOfFile: file];
+  NSString *edited = [make stringByReplacingOccurrencesOfString: @"Extra.c"
+                                                     withString: @"Custom.c"];
+  [edited writeToFile: makePath
+           atomically: YES
+             encoding: NSUTF8StringEncoding
+                error: NULL];
+  [tool removeFilesFromProject: [NSArray arrayWithObject: source]];
+  NSError *error = nil;
+  testAssert (
+      ![tool saveProjectToPath: [tool projectPath] error: &error] && error &&
+          [tool isDocumentEdited] &&
+          [[NSData dataWithContentsOfFile: file] isEqual: snapshot] &&
+          [[NSString stringWithContentsOfFile: makePath
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: edited],
+      @"Conflicting make edits leave both files intact and retain pending edits");
+  [make writeToFile: makePath
+         atomically: YES
+           encoding: NSUTF8StringEncoding
+              error: NULL];
+  testAssert (
+      [tool saveProjectToPath: [tool projectPath]] &&
+          [manager fileExistsAtPath: source] &&
+          [[NSString stringWithContentsOfFile: makePath
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] rangeOfString: @"Extra.c"]
+                  .location
+              == NSNotFound,
+      @"Retry removes the reference and the build input without deleting the source");
+}
+
+static void
 testProjectCenterImport (NSString *directory)
 {
   NSFileManager *manager = [NSFileManager defaultManager];
@@ -10498,10 +10709,16 @@ testProjectCenterImport (NSString *directory)
           && [[settings objectForKey: @"INFOPLIST_FILE"]
               isEqual: @"ImportedInfo.plist"],
       @"Import retains search paths, compiler and linker flags, libraries, and Info.plist");
-  testAssert ([document saveProjectToPath: package],
-              @"Save imported project as Xcode format");
   NSString *converted = [[package stringByDeletingPathExtension]
       stringByAppendingPathExtension: @"xcodeproj"];
+  testAssert (
+      [document saveProjectToPath: package] &&
+          [[document projectPath] isEqual: package]
+          && ![manager fileExistsAtPath: converted] &&
+          [[NSData dataWithContentsOfFile: projectFile] isEqual: original],
+      @"Saving unchanged ProjectCenter membership preserves bytes and format");
+  testAssert ([document saveProjectToPath: converted],
+              @"Save imported project as Xcode format");
   testAssert (
       [[document projectPath] isEqual: converted] &&
           [[[document fileURL] path] isEqual: converted] &&
@@ -10646,12 +10863,39 @@ testProjectCenterExport (NSString *directory)
                                    @"LINKEROPTIONS", @"Preserve this metadata",
                                    @"PROJECT_COPYRIGHT", nil];
   [metadata writeToFile: legacyPath atomically: YES];
+  NSString *customMake = [root stringByAppendingPathComponent: @"GNUmakefile"];
+  [@"# Handwritten\nall::\n\t@true\n" writeToFile: customMake
+                                       atomically: YES
+                                         encoding: NSUTF8StringEncoding
+                                            error: NULL];
+  NSData *beforeSave = [NSData dataWithContentsOfFile: customMake];
   YCodeProject *document = [[YCodeProject alloc] init];
   testAssert (
       [document readFromURL: [NSURL fileURLWithPath: legacyPath]
                      ofType: @"YCodeProjectCenterProjectType"
                       error: NULL],
       @"Read a legacy flat pcproj with singleton file lists and legacy product type");
+  NSString *extra = [root stringByAppendingPathComponent: @"Extra File.c"];
+  [document addFilesToProject: [NSArray arrayWithObject: extra]];
+  testAssert ([document writeSafelyToURL: [NSURL fileURLWithPath: legacyPath]
+                                  ofType: @"YCodeProjectCenterProjectType"
+                        forSaveOperation: NSSaveOperation
+                                   error: NULL],
+              @"Save flat ProjectCenter files through NSDocument");
+  NSMutableDictionary *expected =
+      [NSMutableDictionary dictionaryWithDictionary: metadata];
+  [expected setObject: [NSArray arrayWithObject: @"Extra File.c"]
+               forKey: @"OTHER_SOURCES"];
+  testAssert (
+      [[NSDictionary dictionaryWithContentsOfFile: legacyPath]
+          isEqual: expected],
+      @"Flat saves preserve original categories, aliases and singleton values");
+  testAssert ([[NSData dataWithContentsOfFile: customMake] isEqual: beforeSave],
+              @"Leave handwritten GNUmakefiles byte-for-byte intact");
+  [document removeFilesFromProject: [NSArray arrayWithObject: extra]];
+  testAssert ([document saveProjectToPath: legacyPath]
+                  && ![document isDocumentEdited],
+              @"Remove a flat project reference");
   [document makeWindowControllers];
   YCodeProjectNavigatorController *navigator = [document navigatorController];
   NSMutableArray *expectedPaths = [NSMutableArray array];
@@ -11435,11 +11679,20 @@ testNewProjectTemplates (NSString *temporaryDirectory)
   NSPopUpButton *types = (NSPopUpButton *)[accessory viewWithTag: 100];
   NSPopUpButton *formats = (NSPopUpButton *)[accessory viewWithTag: 101];
   testAssert (
-      [types numberOfItems] == 6 && [formats numberOfItems] == 3,
-      @"New-project accessory offers six target kinds and all three project formats");
+      [types numberOfItems] == 8 && [formats numberOfItems] == 3,
+      @"New-project accessory offers eight target kinds and all three project formats");
   testAssert (
       [[[types selectedItem] representedObject] isEqual: @"Application"],
       @"New projects default to the application template");
+  [types selectItemWithTitle: @"Aggregate"];
+  [NSApp sendAction: [types action] to: [types target] from: types];
+  testAssert (![formats isEnabled] &&
+                  [[[formats selectedItem] representedObject]
+                      isEqual: @"ProjectCenter"],
+              @"Aggregate selects ProjectCenter format");
+  [types selectItemAtIndex: 0];
+  [NSApp sendAction: [types action] to: [types target] from: types];
+  testAssert ([formats isEnabled], @"Application restores format choice");
   NSUInteger originalDocumentCount =
       [[[NSDocumentController sharedDocumentController] documents] count];
   NSTimer *timer =
@@ -11490,6 +11743,8 @@ testNewProjectTemplates (NSString *temporaryDirectory)
       for (index = 0; index < [kinds count]; index++)
         {
           NSString *kind = [kinds objectAtIndex: index];
+          if (index >= [products count] && format != 1)
+            continue;
           NSString *name = [NSString
               stringWithFormat: @"Starter%lu%@", (unsigned long)format, kind];
           NSString *root =
@@ -11510,7 +11765,7 @@ testNewProjectTemplates (NSString *temporaryDirectory)
           PBXTarget *target
               = format == 2 ? nil
                             : [[[document project] targets] objectAtIndex: 0];
-          if (format != 2)
+          if (format != 2 && index < [products count])
             testAssert ([[target productType]
                             isEqual: [@"com.apple.product-type."
                                         stringByAppendingString:
@@ -15439,6 +15694,24 @@ main (void)
       [pool drain];
       return failures ? 1 : 0;
     }
+  if ([arguments containsObject: @"--check-projectcenter"])
+    {
+      [manager createDirectoryAtPath: temporaryDirectory
+          withIntermediateDirectories: YES
+                           attributes: nil
+                                error: NULL];
+      AppController *app = AUTORELEASE ([AppController new]);
+      [app buildMainMenu];
+      testNewProjectTemplates (temporaryDirectory);
+      testProjectCenterManagement (temporaryDirectory);
+      testProjectCenterImport (temporaryDirectory);
+      testProjectCenterExport (temporaryDirectory);
+      [manager removeItemAtPath: temporaryDirectory error: NULL];
+      NSLog (@"Ycode ProjectCenter checks: %lu failures",
+             (unsigned long)failures);
+      [pool drain];
+      return failures ? 1 : 0;
+    }
   if ([arguments containsObject: @"--check-group-removal"])
     {
       testDesktopTrash (temporaryDirectory);
@@ -16523,6 +16796,7 @@ main (void)
   testEditorTabOverflow ();
   testEditorFiles (temporaryDirectory);
   testPrinting ();
+  testProjectCenterManagement (temporaryDirectory);
   testProjectCenterImport (temporaryDirectory);
   testProjectCenterExport (temporaryDirectory);
   testResultNavigation (temporaryDirectory);

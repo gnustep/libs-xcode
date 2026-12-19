@@ -27,8 +27,10 @@ Ycode is the GNUstep graphical IDE included in this repository. It uses
 libs-xcode to work with Xcode projects and also opens ProjectCenter projects
 and folders containing a GNUmakefile or Makefile.
 
-- Create applications, tools, bundles, frameworks, and libraries from templates;
-  import and export ProjectCenter projects.
+- Create applications, tools, bundles, frameworks, libraries, aggregates and
+  resource sets. Edit ProjectCenter membership in place and build subprojects
+  with GNUstep make. See the [ProjectCenter guide](Applications/ycode/README.md#projectcenter-projects)
+  for GNUmakefile handling and Xcode conversion.
 - Browse groups and files with directories first, image previews, and the icons
   of compiled applications. Double-click a file to open its default application,
   including Gorm for associated interface files.

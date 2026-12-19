@@ -639,8 +639,8 @@
   if ([self isBusy])
     return NO;
   if (![self runnableTarget]
-      && !([_project isDirectoryProject] &&
-           [[[_project settings] objectForKey: @"Executable"]
+      && !(([_project isDirectoryProject] || [_project isProjectCenterProject])
+           && [[[_project settings] objectForKey: @"Executable"]
                isKindOfClass: [NSString class]]
            && [[[_project settings] objectForKey: @"Executable"] length]))
     {
@@ -990,11 +990,12 @@
                        defaultTarget: (NSString *)fallback
 {
   NSMutableArray *arguments = [NSMutableArray array];
-  id target = [_project isDirectoryProject]
-                  ? [[_project settings] objectForKey: key]
-                  : nil;
-  if ([_project isDirectoryProject] && [key isEqual: @"BuildTarget"] &&
-      [_targetName length])
+  BOOL makeProject =
+      [_project isDirectoryProject] || [_project isProjectCenterProject];
+  id target = makeProject ? [[_project settings] objectForKey: key] : nil;
+  if (makeProject && [key isEqual: @"BuildTarget"] && [_targetName length]
+      && ([_project isDirectoryProject] ||
+          [[_project buildTargetNames] containsObject: _targetName]))
     target = _targetName;
   if (![target isKindOfClass: [NSString class]] || ![target length])
     target = fallback;
@@ -1384,6 +1385,10 @@
 - (PBXNativeTarget *) runnableTarget
 {
   NSString *selection = _targetName ?: _scheme;
+  // A selected make goal controls the build, not the runnable product.
+  if ([_project isProjectCenterProject] && [_targetName length] &&
+      [[_project buildTargetNames] containsObject: _targetName])
+    selection = nil;
   {
     NSEnumerator *targetEnumerator =
         [[[_project project] targets] objectEnumerator];
@@ -1405,9 +1410,11 @@
 
 - (NSString *) findExecutable
 {
-  if ([_project isDirectoryProject])
+  id path = [[_project settings] objectForKey: @"Executable"];
+  if ([_project isDirectoryProject]
+      || ([_project isProjectCenterProject] &&
+          [path isKindOfClass: [NSString class]] && [path length]))
     {
-      id path = [[_project settings] objectForKey: @"Executable"];
       if (![path isKindOfClass: [NSString class]] || ![path length])
         return nil;
       if (![path isAbsolutePath])

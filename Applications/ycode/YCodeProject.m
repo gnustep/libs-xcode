@@ -42,6 +42,7 @@
 #import <XCode/PBXHeadersBuildPhase.h>
 #import <XCode/PBXFrameworksBuildPhase.h>
 #import <XCode/PBXNativeTarget.h>
+#import <XCode/PBXAggregateTarget.h>
 #import <XCode/PBXCoder.h>
 #import <XCode/XCBuildConfiguration.h>
 #import <XCode/XCConfigurationList.h>
@@ -461,6 +462,130 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   return group;
 }
 
+static BOOL
+YCodeProjectSaveError (NSError **error, NSString *message)
+{
+  if (error)
+    *error = [NSError
+        errorWithDomain: NSCocoaErrorDomain
+                   code: NSFileWriteUnknownError
+               userInfo: [NSDictionary
+                            dictionaryWithObject: message
+                                          forKey: NSLocalizedDescriptionKey]];
+  return NO;
+}
+
+static NSArray *
+YCodeProjectCenterFiles (NSDictionary *metadata, NSString *key)
+{
+  id files = [metadata objectForKey: key];
+  if ([files isKindOfClass: [NSString class]])
+    return [files length] ? [NSArray arrayWithObject: files] : [NSArray array];
+  return files;
+}
+
+static void
+YCodeAddMembership (NSMutableDictionary *result, NSString *key,
+                    NSString *value)
+{
+  NSArray *files = YCodeProjectCenterFiles (result, key);
+  [result setObject: files ? [NSMutableArray arrayWithArray: files]
+                          : [NSMutableArray array]
+             forKey: key];
+  YCodeAppendProjectFile (result, key, value);
+}
+
+static NSString *
+YCodeMembershipKey (NSString *file, BOOL resourceSet)
+{
+  NSString *extension = [[file pathExtension] lowercaseString];
+  if ([extension isEqual: @"subproj"] || [extension isEqual: @"pcproj"])
+    return @"SUBPROJECTS";
+  if ([extension isEqual: @"m"] || [extension isEqual: @"mm"])
+    return @"CLASS_FILES";
+  if ([[NSArray arrayWithObjects: @"c", @"cc", @"cpp", @"cxx", @"cp", @"c++",
+                                 nil] containsObject: extension])
+    return @"OTHER_SOURCES";
+  if ([[NSArray arrayWithObjects: @"h", @"hpp", @"hh", nil]
+          containsObject: extension])
+    return @"HEADER_FILES";
+  if ([[NSArray arrayWithObjects: @"gorm", @"xib", @"nib", @"gsmarkup", nil]
+          containsObject: extension])
+    return @"INTERFACES";
+  /* Some image backends advertise text and source file extensions. */
+  if ([[NSArray arrayWithObjects: @"png", @"tiff", @"tif", @"gif", @"jpg",
+                                 @"jpeg", @"bmp", @"svg", @"icns", @"ico",
+                                 @"webp", @"xpm", nil]
+          containsObject: extension])
+    return @"IMAGES";
+  if ([extension isEqual: @"framework"])
+    return @"FRAMEWORKS";
+  if (resourceSet || [file hasPrefix: @"Resources/"] ||
+      [extension isEqual: @"plist"] || [extension isEqual: @"strings"])
+    return @"OTHER_RESOURCES";
+  return @"SUPPORTING_FILES";
+}
+
+/* Only the delimited file lists in Ycode templates belong to the editor.
+ * Never interpolate make syntax from a project or a dropped filename. */
+static NSString *
+YCodeMakeMembership (NSDictionary *normalized)
+{
+  NSString *name = [normalized objectForKey: @"PROJECT_NAME"];
+  NSCharacterSet *unsafe = [[NSCharacterSet
+      characterSetWithCharactersInString:
+          @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./+-"]
+      invertedSet];
+  if (![name length] ||
+      [name rangeOfCharacterFromSet: unsafe].location != NSNotFound)
+    return nil;
+  NSMutableDictionary *lists = [NSMutableDictionary dictionary];
+  NSArray *keys = [NSArray
+      arrayWithObjects: @"CLASS_FILES", @"OTHER_SOURCES", @"HEADER_FILES",
+                       @"IMAGES", @"INTERFACES", @"OTHER_RESOURCES",
+                       @"LOCALIZED_RESOURCES", @"SUBPROJECTS", nil];
+  NSEnumerator *enumerator = [keys objectEnumerator];
+  NSString *key;
+  while ((key = [enumerator nextObject]) != nil)
+    {
+      NSEnumerator *files = [[normalized objectForKey: key] objectEnumerator];
+      NSString *file;
+      while ((file = [files nextObject]) != nil)
+        {
+          if ([file rangeOfCharacterFromSet: unsafe].location != NSNotFound)
+            return nil;
+          NSString *variable = @"RESOURCE_FILES";
+          if ([key isEqual: @"CLASS_FILES"])
+            variable = [[file pathExtension] isEqual: @"mm"] ? @"OBJCC_FILES"
+                                                            : @"OBJC_FILES";
+          else if ([key isEqual: @"OTHER_SOURCES"])
+            variable =
+                [[file pathExtension] isEqual: @"c"] ? @"C_FILES" : @"CC_FILES";
+          else if ([key isEqual: @"HEADER_FILES"] ||
+                   [key isEqual: @"SUBPROJECTS"])
+            variable = key;
+          if (![lists objectForKey: variable])
+            [lists setObject: [NSMutableArray array] forKey: variable];
+          YCodeAppendProjectFile (lists, variable, file);
+        }
+    }
+  NSMutableString *block =
+      [NSMutableString stringWithString: @"# Begin Ycode project files\n"];
+  enumerator = [[[lists allKeys] sortedArrayUsingSelector: @selector (compare:)]
+      objectEnumerator];
+  while ((key = [enumerator nextObject]) != nil)
+    {
+      NSString *prefix = [key isEqual: @"SUBPROJECTS"]
+                             ? @""
+                             : [name stringByAppendingString: @"_"];
+      [block appendFormat: @"%@%@ = %@\n", prefix, key,
+                          [[lists objectForKey: key]
+                              componentsJoinedByString: @" "]];
+    }
+  [block appendString: @"# End Ycode project files\n"];
+  return block;
+}
+
 @implementation YCodeProject
 
 /* Synchronized folders have no stored file references. Keep their disk listing
@@ -504,6 +629,42 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                               isDirectory: &directory]
          && directory
          && ![[NSWorkspace sharedWorkspace] isFilePackageAtPath: path];
+}
+
+- (BOOL) isProjectCenterProject
+{
+  return [[_projectPath pathExtension] isEqual: @"pcproj"] ||
+         [[_projectPath lastPathComponent] isEqual: @"PC.project"];
+}
+
+- (NSArray *) buildTargetNames
+{
+  if (![self isProjectCenterProject]
+      || ![_settings objectForKey: @"ProjectCenterMetadata"])
+    {
+      NSMutableArray *names = [NSMutableArray array];
+      NSEnumerator *targets = [[_project targets] objectEnumerator];
+      PBXTarget *target;
+      while ((target = [targets nextObject]) != nil)
+        if ([[target name] length])
+          [names addObject: [target name]];
+      return names;
+    }
+  id names = [_settings objectForKey: @"MakeTargets"];
+  if (!names)
+    names = [[_settings objectForKey: @"ProjectCenterMetadata"]
+        objectForKey: @"BUILDER_TARGETS"];
+  NSMutableArray *targets = [NSMutableArray array];
+  if ([names isKindOfClass: [NSArray class]])
+    {
+      NSEnumerator *enumerator = [names objectEnumerator];
+      id name;
+      while ((name = [enumerator nextObject]) != nil)
+        if ([name isKindOfClass: [NSString class]] && [name length]
+            && ![targets containsObject: name])
+          [targets addObject: name];
+    }
+  return targets;
 }
 
 - (BOOL) isDirectoryProject
@@ -576,8 +737,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 
 + (NSArray *) writableTypes
 {
-  return [NSArray arrayWithObjects: @"YCodeXcodeProjectType",
-                                   @"YCodeMakeProjectType", @"xcodeproj", nil];
+  return [self readableTypes];
 }
 
 + (BOOL) isNativeType: (NSString *)type
@@ -733,7 +893,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 {
   return [NSArray arrayWithObjects: @"Application", @"Tool", @"Bundle",
                                    @"Framework", @"Library", @"StaticLibrary",
-                                   nil];
+                                   @"Aggregate", @"ResourceSet", nil];
 }
 
 + (YCodeProject *) createNewProjectAtPath: (NSString *)path
@@ -777,6 +937,11 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
               || ![self supportsUIKitApplicationsInFormat: type])))
     return nil;
   NSFileManager *manager = [NSFileManager defaultManager];
+  BOOL aggregate = [productType isEqual: @"Aggregate"];
+  BOOL resourceSet = [productType isEqual: @"ResourceSet"];
+  BOOL makeOnly = aggregate || resourceSet;
+  if (makeOnly && ![type isEqual: @"ProjectCenter"])
+    return nil;
   if (![[self newProjectTypes] containsObject: productType] || ![path length]
       || ![name length] || ![[name lastPathComponent] isEqual: name] ||
       [name isEqual: @"."] || [name isEqual: @".."] ||
@@ -869,6 +1034,18 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       else if (!uiKit)
         resources = [NSArray arrayWithObject: @"MainMenu.xib"];
     }
+  else if (makeOnly)
+    {
+      sources = [NSArray array];
+      headers = [NSArray array];
+      if (resourceSet
+          && ![manager createDirectoryAtPath:
+                           [path stringByAppendingPathComponent: @"Resources"]
+                 withIntermediateDirectories: NO
+                                  attributes: nil
+                                       error: NULL])
+        return nil;
+    }
   else if (tool)
     {
       [files
@@ -936,8 +1113,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   else if (bundle)
     [info setObject: @"ProjectObject" forKey: @"NSPrincipalClass"];
   NSString *infoFile = [productName stringByAppendingString: @"Info.plist"];
-  if (![info writeToFile: [path stringByAppendingPathComponent: infoFile]
-              atomically: YES])
+  if (!makeOnly
+      && ![info writeToFile: [path stringByAppendingPathComponent: infoFile]
+                 atomically: YES])
     return nil;
   NSEnumerator *enumerator = [files keyEnumerator];
   NSString *file;
@@ -960,6 +1138,15 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                                              : @"AppKit")
                                                : @"Foundation"],
           @"FRAMEWORKS", nil];
+  if ([type isEqual: @"ProjectCenter"])
+    [metadata
+        setObject: [NSArray arrayWithObjects: @"all", @"clean", @"check", nil]
+           forKey: @"BUILDER_TARGETS"];
+  if (makeOnly)
+    {
+      [metadata removeObjectForKey: @"SUPPORTING_FILES"];
+      [metadata removeObjectForKey: @"FRAMEWORKS"];
+    }
   if (framework)
     [metadata setObject: headers forKey: @"PUBLIC_HEADERS"];
   if (application)
@@ -1026,13 +1213,17 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
           [[document settings] setObject: metadata
                                   forKey: @"ProjectCenterMetadata"];
         }
-      NSString *kind = gsWeb         ? @"GSWAPP"
+      NSString *kind = aggregate     ? @"PACKAGE"
+                       : resourceSet ? @"RESOURCE_SET"
+                       : gsWeb       ? @"GSWAPP"
                        : application ? @"APP"
                        : tool        ? @"TOOL"
                        : bundle      ? @"BUNDLE"
                        : framework   ? @"FRAMEWORK"
                                      : @"LIBRARY";
-      NSString *makeType = gsWeb         ? @"gswapp"
+      NSString *makeType = aggregate     ? @"aggregate"
+                           : resourceSet ? @"resource-set"
+                           : gsWeb       ? @"gswapp"
                            : application ? @"application"
                            : tool        ? @"tool"
                            : bundle      ? @"bundle"
@@ -1041,11 +1232,25 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       NSMutableString *makefile = [NSMutableString
           stringWithFormat:
               @"ifeq ($(GNUSTEP_MAKEFILES),)\n GNUSTEP_MAKEFILES := $(shell gnustep-config --variable=GNUSTEP_MAKEFILES)\nendif\n"
-               "include $(GNUSTEP_MAKEFILES)/common.make\n\n%@_NAME = %@\n%@_OBJC_FILES = %@\n%@_HEADER_FILES = %@\n%@_RESOURCE_FILES = %@\n",
-              kind, productName, productName,
-              [sources componentsJoinedByString: @" "], productName,
-              [headers componentsJoinedByString: @" "], productName,
-              [resources componentsJoinedByString: @" "]];
+               "include $(GNUSTEP_MAKEFILES)/common.make\n\n%@_NAME = %@\n",
+              kind, productName];
+      if ([type isEqual: @"ProjectCenter"])
+        {
+          [makefile appendString: YCodeMakeMembership (metadata)];
+          if (resourceSet)
+            [makefile
+                appendFormat:
+                    @"%@_INSTALL_DIR = $(GNUSTEP_LIBRARY)/Libraries/Resources/%@\n",
+                    productName, productName];
+          [makefile appendString: @"-include GNUmakefile.preamble\n"];
+        }
+      else
+        [makefile
+            appendFormat:
+                @"%@_OBJC_FILES = %@\n%@_HEADER_FILES = %@\n%@_RESOURCE_FILES = %@\n",
+                productName, [sources componentsJoinedByString: @" "],
+                productName, [headers componentsJoinedByString: @" "],
+                productName, [resources componentsJoinedByString: @" "]];
 
       if (gsWeb)
         {
@@ -1072,6 +1277,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
         [makefile appendString: @"shared = no\n"];
       [makefile
           appendFormat: @"\ninclude $(GNUSTEP_MAKEFILES)/%@.make\n", makeType];
+      if ([type isEqual: @"ProjectCenter"])
+        [makefile appendString: @"-include GNUmakefile.postamble\n"];
       if (![makefile
               writeToFile: [path stringByAppendingPathComponent: @"GNUmakefile"]
                atomically: YES
@@ -1127,6 +1334,22 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 - (PBXContainer *) loadProjectCenterProject: (NSDictionary *)projectDict
                                   fromPath: (NSString *)path
 {
+  NSDictionary *normalized = [self normalizedProjectCenterProject: projectDict
+                                                         fromPath: path];
+  if (!normalized)
+    return nil;
+  PBXContainer *container = [self convertProjectCenterProject: normalized];
+  NSString *projectPath = YCodeProjectPackagePathForPath (path);
+  [container
+      setFilename: [projectPath
+                      stringByAppendingPathComponent: @"project.pbxproj"]];
+  [container setParameter: projectPath];
+  return container;
+}
+
+- (NSDictionary *) normalizedProjectCenterProject: (NSDictionary *)projectDict
+                                        fromPath: (NSString *)path
+{
   if (![projectDict isKindOfClass: [NSDictionary class]])
     return nil;
   NSMutableDictionary *normalized =
@@ -1160,7 +1383,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                        @"Tool", @"PCToolProject", @"Library",
                                        @"PCLibProject", @"Framework",
                                        @"PCFrameworkProject", @"Bundle",
-                                       @"PCBundleProject", nil];
+                                       @"PCBundleProject", @"Aggregate",
+                                       @"PCAggregateProject", @"ResourceSet",
+                                       @"PCResourceSetProject", nil];
       if ([aliases objectForKey: legacyType])
         [normalized setObject: [aliases objectForKey: legacyType]
                        forKey: @"PROJECT_TYPE"];
@@ -1221,14 +1446,27 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
         [normalized setObject: resolved forKey: key];
       }
   }
-  PBXContainer *container = [self convertProjectCenterProject: normalized];
-  NSString *projectPath = YCodeProjectPackagePathForPath (path);
-  [container
-      setFilename: [projectPath
-                      stringByAppendingPathComponent: @"project.pbxproj"]];
-  [container setParameter: projectPath];
-
-  return container;
+  id names = [normalized objectForKey: @"SUBPROJECTS"];
+  if ([names isKindOfClass: [NSArray class]])
+    {
+      NSMutableArray *paths = [NSMutableArray array];
+      NSEnumerator *enumerator = [names objectEnumerator];
+      NSString *name;
+      while ((name = [enumerator nextObject]) != nil)
+        {
+          if (![name isKindOfClass: [NSString class]] || ![name length])
+            return nil;
+          NSString *extension = [name pathExtension];
+          [paths
+              addObject: ([extension isEqual: @"subproj"] ||
+                         [extension isEqual: @"pcproj"])
+                            ? name
+                            : [name
+                                  stringByAppendingPathExtension: @"subproj"]];
+        }
+      [normalized setObject: paths forKey: @"SUBPROJECTS"];
+    }
+  return normalized;
 }
 
 - (id) init
@@ -1382,7 +1620,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
     {
       success = [self loadXcodeProjectAtPath: path];
     }
-  else if ([[path pathExtension] isEqualToString: @"pcproj"])
+  else if ([[path pathExtension] isEqualToString: @"pcproj"] ||
+           [[path lastPathComponent] isEqual: @"PC.project"])
     {
       success = [self loadProjectCenterProjectAtPath: path];
     }
@@ -1423,7 +1662,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
         forSaveOperation: (NSSaveOperationType)operation
                    error: (NSError **)error
 {
-  if (_directoryProject)
+  if (_directoryProject || [[[url path] pathExtension] isEqual: @"pcproj"]
+      || ([[url path] isEqual: _projectPath] && [self isProjectCenterProject]))
     return [self writeToURL: url ofType: type error: error];
   return [super writeSafelyToURL: url
                           ofType: type
@@ -1452,8 +1692,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       return NO;
     }
 
-  if (_directoryProject)
-    return [self saveProjectToPath: path];
+  if (_directoryProject || [self isProjectCenterProject] ||
+      [[path pathExtension] isEqual: @"pcproj"])
+    return [self saveProjectToPath: path error: outError];
 
   if (_container == nil)
     {
@@ -1518,6 +1759,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
               [container setParameter: YCodeProjectPackagePathForPath (path)];
               [project setContainer: container];
               [self setContainer: container];
+              _directoryProject = NO;
               [self setProjectPath: YCodeProjectPackagePathForPath (path)];
               [self setProject: project];
               [_settings removeObjectForKey: @"ProjectCenterMetadata"];
@@ -1563,11 +1805,19 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                                           fromPath: path];
           if (container)
             {
+              _directoryProject = NO;
+              [_settings removeAllObjects];
+              NSDictionary *settings = [NSDictionary
+                  dictionaryWithContentsOfFile:
+                      [[path stringByDeletingLastPathComponent]
+                          stringByAppendingPathComponent: @".ycode.plist"]];
+              if (settings)
+                [_settings addEntriesFromDictionary: settings];
               [self setContainer: container];
               [self setProjectPath: path];
-              [self setProject: [container rootObject]];
               [_settings setObject: projectDict
                             forKey: @"ProjectCenterMetadata"];
+              [self setProject: [container rootObject]];
               [self startWatchingFiles];
               return YES;
             }
@@ -1586,6 +1836,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
     return nil;
   NSString *projectName = [projectDict objectForKey: @"PROJECT_NAME"];
   NSString *projectType = [projectDict objectForKey: @"PROJECT_TYPE"];
+  BOOL makeOnly = [projectType isEqual: @"Aggregate"] ||
+                  [projectType isEqual: @"ResourceSet"];
   NSDictionary *productTypes = [NSDictionary
       dictionaryWithObjectsAndKeys: @"application", @"Application", @"tool",
                                    @"Tool", @"library.dynamic", @"Library",
@@ -1594,7 +1846,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                    @"Bundle", nil];
   if (![projectName isKindOfClass: [NSString class]] || ![projectName length]
       || ![projectType isKindOfClass: [NSString class]]
-      || ![productTypes objectForKey: projectType])
+      || (!makeOnly && ![productTypes objectForKey: projectType]))
     return nil;
   NSArray *fileKeys = [NSArray
       arrayWithObjects: @"CLASS_FILES", @"OTHER_SOURCES", @"HEADER_FILES",
@@ -1640,7 +1892,6 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   PBXFileReference *productReference = nil;
   NSMutableArray *children = nil;
   NSMutableArray *productChildren = nil;
-  NSMutableArray *targets = nil;
   NSMutableArray *buildPhases = nil;
   PBXSourcesBuildPhase *sourcesPhase = nil;
   PBXResourcesBuildPhase *resourcesPhase = nil;
@@ -1663,73 +1914,81 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   [mainGroup setSourceTree: @"<group>"];
   [project setMainGroup: mainGroup];
 
-  productsGroup = [[PBXGroup alloc] init];
-  [productsGroup setName: @"Products"];
-  [productsGroup setSourceTree: @"<group>"];
-  [project setProductRefGroup: productsGroup];
-
-  target = [[PBXNativeTarget alloc] init];
-  [target setName: projectName];
-  [target setProductName: projectName];
-  [target setProductType: [@"com.apple.product-type."
-                             stringByAppendingString:
-                                 [productTypes objectForKey: projectType]]];
-  [target setBuildConfigurationList: YCodeConfigurationList (projectName)];
-  [target setDependencies: [NSMutableArray array]];
-  [target setBuildRules: [NSMutableArray array]];
-
-  productPath = [NSString stringWithFormat: @"%@.app", projectName];
-  NSString *productFileType = @"wrapper.application";
-  if ([projectType isEqual: @"Tool"])
-    {
-      productPath = projectName;
-      productFileType = @"compiled.mach-o.executable";
-    }
-  else if ([projectType isEqual: @"Framework"] ||
-           [projectType isEqual: @"Bundle"])
-    {
-      NSString *extension = [projectType lowercaseString];
-      productPath = [projectName stringByAppendingPathExtension: extension];
-      productFileType = [@"wrapper." stringByAppendingString: extension];
-    }
-  else if ([projectType isEqual: @"Library"] ||
-           [projectType isEqual: @"StaticLibrary"])
-    {
-      BOOL isStatic = [projectType isEqual: @"StaticLibrary"];
-      productPath = [NSString stringWithFormat: @"lib%@.%@", projectName,
-                                               isStatic ? @"a" : @"dylib"];
-      productFileType = isStatic ? @"archive.ar" : @"compiled.mach-o.dylib";
-    }
-  productReference = YCodeFileReference (productPath);
-  [productReference setExplicitFileType: productFileType];
-  [productReference setSourceTree: @"BUILT_PRODUCTS_DIR"];
-  [target setProductReference: productReference];
-
-  sourcesPhase = (PBXSourcesBuildPhase *)YCodeBuildPhase (
-      [PBXSourcesBuildPhase class], [NSMutableArray array], target,
-      @"Sources");
-  resourcesPhase = (PBXResourcesBuildPhase *)YCodeBuildPhase (
-      [PBXResourcesBuildPhase class], [NSMutableArray array], target,
-      @"Resources");
-  frameworksPhase = (PBXFrameworksBuildPhase *)YCodeBuildPhase (
-      [PBXFrameworksBuildPhase class], [NSMutableArray array], target,
-      @"Frameworks");
-  buildPhases = [NSMutableArray
-      arrayWithObjects: sourcesPhase, resourcesPhase, frameworksPhase, nil];
-  [target setBuildPhases: buildPhases];
-
-  children = [NSMutableArray arrayWithObject: productsGroup];
-  productChildren = [NSMutableArray arrayWithObject: productReference];
+  PBXTarget *projectTarget
+      = makeOnly ? (PBXTarget *)AUTORELEASE ([PBXAggregateTarget new])
+                 : AUTORELEASE ([PBXNativeTarget new]);
+  [projectTarget setName: projectName];
+  [projectTarget setProductName: projectName];
+  [projectTarget
+      setBuildConfigurationList: YCodeConfigurationList (projectName)];
+  [projectTarget setDependencies: [NSMutableArray array]];
+  [project setTargets: [NSMutableArray arrayWithObject: projectTarget]];
+  children = [NSMutableArray array];
   [mainGroup setChildren: children];
-  [productsGroup setChildren: productChildren];
+  if (!makeOnly)
+    {
+      productsGroup = [[PBXGroup alloc] init];
+      [productsGroup setName: @"Products"];
+      [productsGroup setSourceTree: @"<group>"];
+      [project setProductRefGroup: productsGroup];
+      target = (PBXNativeTarget *)projectTarget;
 
-  targets = [NSMutableArray arrayWithObject: target];
-  [project setTargets: targets];
+      [target setProductType: [@"com.apple.product-type."
+                                 stringByAppendingString:
+                                     [productTypes objectForKey: projectType]]];
 
-  PBXBuildPhase *headersPhase
-      = YCodeBuildPhase ([PBXHeadersBuildPhase class], [NSMutableArray array],
-                         target, @"Headers");
-  [buildPhases addObject: headersPhase];
+      [target setBuildRules: [NSMutableArray array]];
+
+      productPath = [NSString stringWithFormat: @"%@.app", projectName];
+      NSString *productFileType = @"wrapper.application";
+      if ([projectType isEqual: @"Tool"])
+        {
+          productPath = projectName;
+          productFileType = @"compiled.mach-o.executable";
+        }
+      else if ([projectType isEqual: @"Framework"] ||
+               [projectType isEqual: @"Bundle"])
+        {
+          NSString *extension = [projectType lowercaseString];
+          productPath = [projectName stringByAppendingPathExtension: extension];
+          productFileType = [@"wrapper." stringByAppendingString: extension];
+        }
+      else if ([projectType isEqual: @"Library"] ||
+               [projectType isEqual: @"StaticLibrary"])
+        {
+          BOOL isStatic = [projectType isEqual: @"StaticLibrary"];
+          productPath = [NSString stringWithFormat: @"lib%@.%@", projectName,
+                                                   isStatic ? @"a" : @"dylib"];
+          productFileType
+              = isStatic ? @"archive.ar" : @"compiled.mach-o.dylib";
+        }
+      productReference = YCodeFileReference (productPath);
+      [productReference setExplicitFileType: productFileType];
+      [productReference setSourceTree: @"BUILT_PRODUCTS_DIR"];
+      [target setProductReference: productReference];
+
+      sourcesPhase = (PBXSourcesBuildPhase *)YCodeBuildPhase (
+          [PBXSourcesBuildPhase class], [NSMutableArray array], target,
+          @"Sources");
+      resourcesPhase = (PBXResourcesBuildPhase *)YCodeBuildPhase (
+          [PBXResourcesBuildPhase class], [NSMutableArray array], target,
+          @"Resources");
+      frameworksPhase = (PBXFrameworksBuildPhase *)YCodeBuildPhase (
+          [PBXFrameworksBuildPhase class], [NSMutableArray array], target,
+          @"Frameworks");
+      buildPhases = [NSMutableArray
+          arrayWithObjects: sourcesPhase, resourcesPhase, frameworksPhase, nil];
+      [target setBuildPhases: buildPhases];
+
+      [children addObject: productsGroup];
+      productChildren = [NSMutableArray arrayWithObject: productReference];
+      [productsGroup setChildren: productChildren];
+
+      PBXBuildPhase *headersPhase
+          = YCodeBuildPhase ([PBXHeadersBuildPhase class],
+                             [NSMutableArray array], target, @"Headers");
+      [buildPhases addObject: headersPhase];
+    }
   NSMutableDictionary *references = [NSMutableDictionary dictionary];
   NSArray *categories = [NSArray
       arrayWithObjects: [NSArray arrayWithObjects: @"Sources", @"CLASS_FILES",
@@ -1742,15 +2001,19 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                                  @"OTHER_RESOURCES", nil],
                        [NSArray arrayWithObjects: @"Supporting Files",
                                                  @"SUPPORTING_FILES",
-                                                 @"DOCU_FILES", @"SUBPROJECTS",
-                                                 @"OTHER_FILES",
+                                                 @"DOCU_FILES", @"OTHER_FILES",
                                                  @"NON_PROJECT_FILES", nil],
+                       [NSArray arrayWithObjects: @"Subprojects",
+                                                 @"SUBPROJECTS", nil],
                        [NSArray
                            arrayWithObjects: @"Frameworks", @"FRAMEWORKS", nil],
                        nil];
-  NSArray *phases =
-      [NSArray arrayWithObjects: sourcesPhase, headersPhase, resourcesPhase,
-                                [NSNull null], frameworksPhase, nil];
+  NSArray *phases
+      = makeOnly
+            ? nil
+            : [NSArray arrayWithObjects: sourcesPhase, [buildPhases lastObject],
+                                        resourcesPhase, [NSNull null],
+                                        [NSNull null], frameworksPhase, nil];
   NSUInteger categoryIndex = 0;
   {
     NSEnumerator *categoryEnumerator = [categories objectEnumerator];
@@ -1792,7 +2055,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                       [references setObject: reference forKey: file];
                       [[group children] addObject: reference];
                     }
-                  if (phase != [NSNull null])
+                  if (phase && phase != [NSNull null])
                     {
                       PBXBuildFile *buildFile = nil;
                       {
@@ -1896,7 +2159,6 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   RELEASE (project);
   RELEASE (mainGroup);
   RELEASE (productsGroup);
-  RELEASE (target);
 
   return AUTORELEASE (container);
 }
@@ -1928,8 +2190,12 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                                    @"com.apple.product-type.framework",
                                    @"Bundle", @"com.apple.product-type.bundle",
                                    nil];
-  NSString *type = target ? [types objectForKey: [target productType]] : nil;
-  if (![path length] || !type)
+  NSString *type =
+      [target productType] ? [types objectForKey: [target productType]] : nil;
+  if (![path length] || !type
+      || ([self isProjectCenterProject] &&
+          [[path stringByStandardizingPath]
+              isEqual: [_projectPath stringByStandardizingPath]]))
     {
       if (error)
         *error = [NSError
@@ -1938,7 +2204,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                    userInfo:
                        [NSDictionary
                            dictionaryWithObject:
-                               @"Select an application, tool, library, framework, or bundle target to export."
+                               @"Select a supported product target and a different destination. Use Save Project to update the open project."
                                          forKey: NSLocalizedDescriptionKey]];
       return NO;
     }
@@ -2077,7 +2343,11 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                             ? @"HEADER_FILES"
                             : @"SUPPORTING_FILES";
         if ([extension isEqual: @"pcproj"] || [extension isEqual: @"subproj"])
-          key = @"SUBPROJECTS";
+          {
+            key = @"SUBPROJECTS";
+            if ([extension isEqual: @"subproj"])
+              file = [file stringByDeletingPathExtension];
+          }
         YCodeAppendProjectFile (output, key, file);
       }
   }
@@ -2206,6 +2476,9 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
       NSEnumerator *targets = [[_project targets] objectEnumerator];
       PBXNativeTarget *target;
       NSString *selection = [_buildSystem targetName];
+      if ([selection length] && [self isProjectCenterProject] &&
+          [[self buildTargetNames] containsObject: selection])
+        selection = nil;
       NSMutableArray *products = [NSMutableArray array];
       while ((target = [targets nextObject]) != nil)
         {
@@ -2309,9 +2582,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
 
 - (BOOL) canCreateSettingsFile
 {
-  return (_directoryProject ||
-          [[[_projectPath pathExtension] lowercaseString] isEqual: @"pcproj"])
-         && [_projectPath length] > 0
+  return (_directoryProject || [self isProjectCenterProject]) &&
+         [_projectPath length] > 0
          && ![[NSFileManager defaultManager]
              fileExistsAtPath:
                  [[self projectDirectoryPath]
@@ -2368,13 +2640,192 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   return [self saveSettingsFile: error];
 }
 
+/* Retain original spellings, order, overlapping categories and singleton
+ * fields. Rebuilding the dictionary from PBX phases would lose these. */
+- (NSDictionary *) projectCenterMembership: (NSDictionary *)original
+                               normalized: (NSDictionary *)normalized
+{
+  NSMutableDictionary *result =
+      [NSMutableDictionary dictionaryWithDictionary: original];
+  NSMutableArray *paths = [NSMutableArray array];
+  NSEnumerator *entries = [[self projectFileEntries] objectEnumerator];
+  NSDictionary *entry;
+  while ((entry = [entries nextObject]) != nil)
+    {
+      PBXFileReference *file = [entry objectForKey: @"file"];
+      if (![[file sourceTree] isEqual: @"BUILT_PRODUCTS_DIR"])
+        [paths addObject: [file path]];
+    }
+  NSSet *present = [NSSet setWithArray: paths];
+  NSMutableSet *known = [NSMutableSet set];
+  NSArray *keys = [NSArray
+      arrayWithObjects: @"CLASS_FILES", @"OTHER_SOURCES", @"HEADER_FILES",
+                       @"PUBLIC_HEADERS", @"IMAGES", @"INTERFACES",
+                       @"LOCALIZED_RESOURCES", @"OTHER_RESOURCES",
+                       @"SUPPORTING_FILES", @"DOCU_FILES", @"OTHER_FILES",
+                       @"NON_PROJECT_FILES", @"FRAMEWORKS", @"SUBPROJECTS",
+                       nil];
+  NSEnumerator *enumerator = [keys objectEnumerator];
+  NSString *key;
+  while ((key = [enumerator nextObject]) != nil)
+    {
+      NSArray *files = YCodeProjectCenterFiles (original, key);
+      NSArray *resolved = [normalized objectForKey: key];
+      NSMutableArray *kept = [NSMutableArray array];
+      NSUInteger index;
+      for (index = 0; index < [files count]; index++)
+        {
+          NSString *path = [resolved objectAtIndex: index];
+          if ([key isEqual: @"FRAMEWORKS"])
+            {
+              if (![[path pathExtension] length])
+                path = [path stringByAppendingPathExtension: @"framework"];
+              if ([[path lastPathComponent] isEqual: path])
+                path = [@"System/Library/Frameworks"
+                    stringByAppendingPathComponent: path];
+            }
+          [known addObject: path];
+          if ([present containsObject: path])
+            [kept addObject: [files objectAtIndex: index]];
+        }
+      if ([kept count] != [files count])
+        [result setObject: kept forKey: key];
+    }
+  NSString *language = [normalized objectForKey: @"LANGUAGE"];
+  if (![language isKindOfClass: [NSString class]] || ![language length])
+    language = @"English";
+  NSString *prefix = [language stringByAppendingString: @".lproj/"];
+  enumerator = [paths objectEnumerator];
+  NSString *path;
+  while ((path = [enumerator nextObject]) != nil)
+    {
+      if ([known containsObject: path])
+        continue;
+      BOOL localized = [path hasPrefix: prefix];
+      key = YCodeMembershipKey (path,
+                                localized ||
+                                    [[normalized objectForKey: @"PROJECT_TYPE"]
+                                        isEqual: @"ResourceSet"]);
+      NSString *value = path;
+      if ([[path pathExtension] isEqual: @"subproj"])
+        value = [path stringByDeletingPathExtension];
+      if ([path hasPrefix: @"Resources/"]
+          && ([key isEqual: @"OTHER_RESOURCES"] || [key isEqual: @"IMAGES"] ||
+              [key isEqual: @"INTERFACES"]))
+        value = [path substringFromIndex: [@"Resources/" length]];
+      if (localized
+          && ([key isEqual: @"IMAGES"] || [key isEqual: @"INTERFACES"] ||
+              [key isEqual: @"OTHER_RESOURCES"]))
+        {
+          value = [path substringFromIndex: [prefix length]];
+          YCodeAddMembership (result, @"LOCALIZED_RESOURCES", value);
+        }
+      YCodeAddMembership (result, key, value);
+    }
+  return result;
+}
+
+- (BOOL) saveProjectCenterProject: (NSError **)error
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  BOOL directory = NO;
+  if (![manager fileExistsAtPath: _projectPath isDirectory: &directory])
+    return YCodeProjectSaveError (
+        error,
+        @"The ProjectCenter project has moved or been deleted. Restore it before saving.");
+  NSString *file
+      = directory ? [_projectPath stringByAppendingPathComponent: @"PC.project"]
+                  : _projectPath;
+  NSDictionary *original = [_settings objectForKey: @"ProjectCenterMetadata"];
+  if (!original
+      || ![[NSDictionary dictionaryWithContentsOfFile: file] isEqual: original])
+    return YCodeProjectSaveError (
+        error,
+        @"The ProjectCenter file changed on disk or cannot be read. Review the external changes and reopen the project before saving.");
+  NSDictionary *normalized =
+      [self normalizedProjectCenterProject: original fromPath: _projectPath];
+  NSDictionary *output = [self projectCenterMembership: original
+                                            normalized: normalized];
+  if (![output isEqual: original])
+    {
+      NSString *makePath = [[self projectDirectoryPath]
+          stringByAppendingPathComponent: @"GNUmakefile"];
+      NSString *make = [NSString stringWithContentsOfFile: makePath
+                                                 encoding: NSUTF8StringEncoding
+                                                    error: NULL];
+      BOOL managed
+          = make &&
+            [make rangeOfString: @"# Begin Ycode project files\n"].location
+                != NSNotFound;
+      if (managed)
+        {
+          NSString *before = YCodeMakeMembership (normalized);
+          NSString *after = YCodeMakeMembership ([self
+              normalizedProjectCenterProject: output
+                                    fromPath: _projectPath]);
+          if (!before || !after)
+            return YCodeProjectSaveError (
+                error,
+                @"The generated GNUmakefile requires simple file paths. Remove spaces and make metacharacters from the added paths or manage the file lists manually.");
+          if ([make rangeOfString: before].location == NSNotFound)
+            return YCodeProjectSaveError (
+                error,
+                @"The Ycode file list in GNUmakefile was edited. Restore the generated list or remove its markers to manage it manually.");
+          NSString *updated =
+              [make stringByReplacingOccurrencesOfString: before
+                                              withString: after];
+          managed = ![updated isEqual: make];
+          if (managed
+              && ![updated writeToFile: makePath
+                            atomically: YES
+                              encoding: NSUTF8StringEncoding
+                                 error: error])
+            return NO;
+        }
+      if (![output writeToFile: file atomically: YES])
+        {
+          if (managed
+              && ![make writeToFile: makePath
+                         atomically: YES
+                           encoding: NSUTF8StringEncoding
+                              error: NULL])
+            return YCodeProjectSaveError (
+                error,
+                @"Could not write the project or restore GNUmakefile. Check both file lists before building.");
+          return YCodeProjectSaveError (
+              error,
+              @"Could not write the ProjectCenter project. Check the file and directory permissions.");
+        }
+      [_settings setObject: output forKey: @"ProjectCenterMetadata"];
+    }
+  [self updateChangeCount: NSChangeCleared];
+  return YES;
+}
+
 - (BOOL) saveProjectToPath: (NSString *)path
 {
+  return [self saveProjectToPath: path error: NULL];
+}
+
+- (BOOL) saveProjectToPath: (NSString *)path error: (NSError **)error
+{
+  if ([self isProjectCenterProject] &&
+      [[path stringByStandardizingPath]
+          isEqual: [_projectPath stringByStandardizingPath]])
+    return [self saveProjectCenterProject: error];
+  if ([[path pathExtension] isEqual: @"pcproj"])
+    return [self exportProjectCenterToPath: path error: error];
+  if ([self isProjectCenterProject] &&
+      [[[_project targets] lastObject]
+          isKindOfClass: [PBXAggregateTarget class]])
+    return YCodeProjectSaveError (
+        error,
+        @"Aggregate and Resource Set projects use GNUstep make. Use Save Project to keep their ProjectCenter format.");
   if (_directoryProject)
     {
       if (![[path stringByStandardizingPath] isEqual: _projectPath])
         return NO;
-      BOOL saved = [self saveSettingsFile: NULL];
+      BOOL saved = [self saveSettingsFile: error];
       if (saved)
         [self updateChangeCount: NSChangeCleared];
       return saved;
@@ -2383,7 +2834,7 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
   NSString *projectFile = nil;
   BOOL isDirectory = NO;
   BOOL saved = NO;
-  BOOL relocatedImport = [[_projectPath pathExtension] isEqual: @"pcproj"]
+  BOOL relocatedImport = [self isProjectCenterProject]
                          && ![[projectPath stringByDeletingLastPathComponent]
                              isEqual: [self projectDirectoryPath]];
   NSString *originalGroupPath = [[[_project mainGroup] path] copy];
@@ -2668,6 +3119,16 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
                 : [[self projectDirectoryPath]
                       stringByAppendingPathComponent: filePath];
         absolute = [absolute stringByStandardizingPath];
+        if ([self isProjectCenterProject]
+            && ([[absolute pathExtension] isEqual: @"pcproj"] ||
+                [[absolute lastPathComponent] isEqual: @"PC.project"])
+            && [[[absolute stringByDeletingLastPathComponent] pathExtension]
+                isEqual: @"subproj"])
+          absolute = [absolute stringByDeletingLastPathComponent];
+        if ([self isProjectCenterProject]
+            && ([absolute isEqual: _projectPath] ||
+                [absolute isEqual: [self projectDirectoryPath]]))
+          continue;
         if (!absolute || [knownPaths containsObject: absolute])
           continue;
         NSString *root =
@@ -2862,7 +3323,8 @@ YCodeDirectoryGroup (NSString *path, NSMutableDictionary *watchers,
         [self refreshDirectoryFiles];
       return created;
     }
-  if (![_project mainGroup] || ![groupName length])
+  if ([self isProjectCenterProject] || ![_project mainGroup]
+      || ![groupName length])
     {
       return NO;
     }

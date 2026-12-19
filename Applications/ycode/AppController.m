@@ -621,6 +621,7 @@ YCodeFileURLFromPath (NSString *path)
         {
           NSString *title =
               [value isEqual: @"GSWebWO"] ? @"GSWeb (WebObjects compatibility)"
+              : [value isEqual: @"ResourceSet"]   ? @"Resource Set"
               : [value isEqual: @"Library"]       ? @"Dynamic Library"
               : [value isEqual: @"StaticLibrary"] ? @"Static Library"
                                                  : value;
@@ -657,7 +658,11 @@ YCodeFileURLFromPath (NSString *path)
                    [frameworkName isEqual: @"GSWebWO"]);
   if (gsWeb)
     [format selectItemWithTitle: @"GNUmakefile"];
-  [format setEnabled: !gsWeb];
+  NSString *kind = [[type selectedItem] representedObject];
+  BOOL makeOnly = [kind isEqual: @"Aggregate"] || [kind isEqual: @"ResourceSet"];
+  if (makeOnly)
+    [format selectItemWithTitle: @"ProjectCenter"];
+  [format setEnabled: !gsWeb && !makeOnly];
   BOOL uiKit =
       [YCodeProject supportsUIKitApplicationsInFormat: [[format selectedItem]
                                                           representedObject]];
@@ -917,11 +922,9 @@ YCodeFileURLFromPath (NSString *path)
 
   projectPath = [project projectPath];
 
-  BOOL importedProject =
-      [[projectPath pathExtension] isEqualToString: @"pcproj"];
+  BOOL importedProject = [project isProjectCenterProject];
   if (![project isDirectoryProject]
-      && (showPanel || importedProject || projectPath == nil ||
-          [projectPath length] == 0))
+      && (showPanel || projectPath == nil || [projectPath length] == 0))
     {
       NSSavePanel *panel = [NSSavePanel savePanel];
       NSString *name = @"Project.xcodeproj";
@@ -954,12 +957,16 @@ YCodeFileURLFromPath (NSString *path)
         }
     }
 
-  if (![project saveProjectToPath: projectPath])
+  NSError *error = nil;
+  if (![project saveProjectToPath: projectPath error: &error])
     {
       NSAlert *alert = [[NSAlert alloc] init];
       [alert setMessageText: @"Unable to save project"];
-      [alert setInformativeText:
-                 @"The project could not be saved to the selected location."];
+      [alert
+          setInformativeText:
+              error
+                  ? [error localizedDescription]
+                  : @"The project could not be saved to the selected location."];
       [alert addButtonWithTitle: @"OK"];
       [alert runModal];
       RELEASE (alert);

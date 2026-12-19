@@ -5,8 +5,8 @@ your option) any later version. See [COPYING](COPYING) for the full license.
 Third-party components retain their accompanying copyright and license notices.
 
 Ycode is a GNUstep IDE for editing, building, running, testing, and debugging
-projects. It uses libs-xcode to read Xcode projects, imports and exports
-ProjectCenter projects, and works directly with Makefile folders. Interface
+projects. It uses libs-xcode to read Xcode projects, edits ProjectCenter
+projects in place, and works directly with Makefile folders. Interface
 files open in their associated application, such as Gorm.
 
 Choose **Info > Help** on GNUstep or **Help > Ycode Help** on macOS for the
@@ -92,7 +92,8 @@ name field starts with `MyProject`; Create makes a new folder with that name in
 the chosen location and generates the project inside it. There is no separate
 name dialog.
 Templates include Application, Tool, Bundle, Framework, Dynamic Library, and
-Static Library. For Application projects, **App framework** selects **AppKit**
+Static Library. Aggregate and Resource Set automatically select ProjectCenter
+format. For Application projects, **App framework** selects **AppKit**
 (the default), **UIKit**, **GSWeb**, or **GSWeb (WebObjects compatibility)**. GNUstep discovers UIKit framework bundles or flat
 header/library installations using its library locations and `gnustep-config`.
 Both headers and a linkable library are required.
@@ -175,17 +176,43 @@ source, image, sound, and other supporting files. Single-click continues to open
 ordinary files in Ycode; interface documents wait for a double-click. Double-click
 a group or directory to expand or collapse it.
 
-The same **Open Project...** dialog imports ProjectCenter `.pcproj` packages
-containing `PC.project` and older single-file `.pcproj` projects. Imported
-groups expand immediately to show their files. Resource references resolve
-under `Resources/` or the project's language directory. Application, Tool, Library, StaticLibrary, Framework,
-and Bundle targets retain their source files, headers, resources, frameworks,
-libraries, search paths, compiler/linker options, and referenced Info.plist.
-Files remain in their original source directory. **Save Project** asks for an
-`.xcodeproj` destination, initially beside the `.pcproj`; the original
-ProjectCenter package is left unchanged. Custom GNUmakefile rules and subproject
-build dependencies are not translated; subproject entries remain navigator references.
-Aggregate and other unsupported target types are rejected.
+### ProjectCenter projects
+
+Open a `.pcproj` package containing `PC.project` or a legacy single-file
+`.pcproj`. **File > Save Project** and the automatic save before a build
+update file membership in place. Removing a reference leaves the file on
+disk. Saving preserves existing categories, public headers, compiler options,
+and custom metadata. If the project changed externally, review the changes
+and reopen it before saving.
+
+New ProjectCenter templates contain a marked file list in `GNUmakefile`.
+Adding and removing sources, headers, resources, and subprojects updates
+that list. Keep custom rules outside the markers or use `GNUmakefile.preamble`
+and `GNUmakefile.postamble`. Generated lists require simple paths without
+spaces or make metacharacters. Ycode stops the save if it detects edits
+inside the list. Remove both marker lines to take over the list manually.
+For existing projects without markers, update the GNUmakefile yourself when
+changing membership. Ycode leaves those makefiles untouched.
+
+- For **Aggregate**, use Add File or drag existing `Name.subproj` directories
+  into the navigator, then save. GNUstep make builds the children in the
+  project list. Double-click a child to open its `PC.project`, a nested
+  `.pcproj`, or the Makefile directory in Ycode.
+- For **Resource Set**, place assets in the project's `Resources` directory,
+  add them to the navigator, and save. The template uses GNUstep's
+  `resource-set.make` installation rules.
+- The target selector reads `MakeTargets` from the adjacent `.ycode.plist`,
+  falling back to ProjectCenter's `BUILDER_TARGETS`. Automatic uses
+  `BuildTarget`. Clean, Test and Run use `CleanTarget`, `TestTarget` and
+  `Executable`. Reopen the project after editing these settings.
+
+For Application, Tool, Library, StaticLibrary, Framework, and Bundle projects,
+**File > Save As...** converts the open project to an `.xcodeproj`. The
+original ProjectCenter file stays in place. Conversion retains source files,
+headers, resources, frameworks, libraries, search paths, compiler and linker
+options, and the referenced Info.plist. Custom make rules and subproject
+dependencies stay in GNUstep make. The converted navigator retains subproject
+references. Aggregate and Resource Set projects use ProjectCenter format only.
 
 Use **File > Export ProjectCenter Project...** to write a `.pcproj` package
 containing `PC.project`. Export uses the selected target (or the only target)
@@ -500,6 +527,8 @@ the Test tab as well as Console. Native macOS uses
 `xcodebuild test`. GNUmakefile projects use `make check`, and other make projects
 use `make test`. Full output and build/runner errors appear in Console.
 **Project > Stop** cancels the operation. Each run replaces the previous results.
+
+Run the ProjectCenter checks with `make -C Applications/ycode/Tests check YCODE_TEST_ARGUMENTS=--check-projectcenter` on a GUI display.
 
 Run the application regression checks with a working GUI display (or under
 `xvfb-run -a` on a headless GNUstep system):

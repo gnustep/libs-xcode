@@ -1117,21 +1117,18 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 {
   [selector removeAllItems];
   [selector addItemWithTitle: @"Automatic"];
-  NSEnumerator *enumerator = [[[_project project] targets] objectEnumerator];
-  PBXTarget *target;
+  NSEnumerator *enumerator = [[_project buildTargetNames] objectEnumerator];
+  NSString *target;
   NSString *selection = [[_project buildSystem] targetName];
   while ((target = [enumerator nextObject]) != nil)
     {
-      if (![[target name] length])
-        continue;
       // Insert individual items so a target named Automatic remains distinct.
-      NSMenuItem *entry
-          = AUTORELEASE ([[NSMenuItem alloc] initWithTitle: [target name]
-                                                    action: NULL
-                                             keyEquivalent: @""]);
-      [entry setRepresentedObject: [target name]];
+      NSMenuItem *entry = AUTORELEASE ([[NSMenuItem alloc] initWithTitle: target
+                                                                  action: NULL
+                                                           keyEquivalent: @""]);
+      [entry setRepresentedObject: target];
       [[selector menu] addItem: entry];
-      if ([[target name] isEqual: selection])
+      if ([target isEqual: selection])
         [selector selectItem: entry];
     }
   [selector setEnabled: [selector numberOfItems] > 1
@@ -1998,11 +1995,15 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
                 @"Build cancelled: unable to save edited files.\n"];
       return NO;
     }
+  NSError *error = nil;
   if ([_project isDocumentEdited]
-      && ![_project saveProjectToPath: [_project projectPath]])
+      && ![_project saveProjectToPath: [_project projectPath] error: &error])
     {
       [self appendConsoleOutput:
-                @"Build cancelled: unable to save the project.\n"];
+                error
+                    ? [NSString stringWithFormat: @"Build cancelled. %@\n",
+                                                 [error localizedDescription]]
+                    : @"Build cancelled: unable to save the project.\n"];
       return NO;
     }
   return YES;
@@ -2196,7 +2197,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   if ([item action] == @selector (selectArchitecture:))
     return _project != nil && ![[_project buildSystem] isBusy];
   if ([item action] == @selector (selectBuildTarget:))
-    return [[[_project project] targets] count] > 0
+    return [[_project buildTargetNames] count] > 0
            && ![[_project buildSystem] isBusy];
   if ([item action] == @selector (debugProject:) ||
       [item action] == @selector (debugAction:))
