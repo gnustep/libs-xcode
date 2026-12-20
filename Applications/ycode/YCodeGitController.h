@@ -28,10 +28,19 @@
 @class YCodeWindowController;
 @class YCodeTerminalView;
 
+@class YCodeGitTask;
+@class YCodeGitRepository;
+@class YCodeGitConflictController;
+@class YCodeGitHubController;
+
 /** Git status, review, staging, repository-wide commits and pushing. */
 @interface YCodeGitController
     : NSObject <NSTableViewDataSource, NSTableViewDelegate>
 {
+  YCodeGitHubController *_github;
+  YCodeGitConflictController *_conflicts;
+  YCodeGitRepository *_repository;
+  YCodeGitTask *_command;
   YCodeWindowController *_owner;
   NSPanel *_panel;
   NSTableView *_table;
@@ -52,45 +61,17 @@
   NSTextField *_historyCount;
   NSArray *_historyRows;
   BOOL _loadingHistory;
-  NSArray *_remotes;
-  NSString *_branchSummary;
-  NSString *_pushURL;
-  NSArray *_githubArguments;
-  NSString *_githubRemote;
   NSUInteger _historyLimit;
-  NSTimer *_timer;
-  NSTimeInterval _started;
-  NSTimeInterval _cancelTime;
-  NSTimeInterval _exitTime;
-  int _processID;
-  BOOL _timedOut;
   BOOL _streamOutput;
   NSString *_nextOperation;
   NSArray *_nextArguments;
   NSMutableArray *_reviewPaths;
   NSMutableString *_reviewOutput;
-  NSPanel *_conflictPanel;
-  NSMutableArray *_conflictViews;
-  NSTextView *_resolution;
-  NSString *_conflictPath;
-  NSString *_conflictSnapshot;
-  NSUInteger _conflictStage;
   NSMutableArray *_buttons;
-  NSArray *_entries;
-  NSString *_directory;
-  NSString *_root;
   NSString *_operation;
   NSArray *_pendingPaths;
   NSString *_commitMessage;
-  NSTask *_task;
-  NSPipe *_pipe;
-  NSMutableData *_output;
-  BOOL _eof;
-  BOOL _terminated;
-  BOOL _cancelled;
-  BOOL _truncated;
   BOOL _closed;
-  int _exitStatus;
 }
 
 /**

@@ -10,7 +10,63 @@
         NATIVE_YCODEPROJECTNAVIGATORITEM_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTNAVIGATORITEM; };
         NATIVE_YCODEPROJECTNAVIGATORCONTROLLER = { isa = PBXFileReference; path = "YCodeProjectNavigatorController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
         NATIVE_YCODEPROJECTNAVIGATORCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTNAVIGATORCONTROLLER; };
+        NATIVE_YCODEBUILDISSUECONTROLLER = { isa = PBXFileReference; path = "YCodeBuildIssueController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEBUILDTASK = { isa = PBXFileReference; path = "YCodeBuildTask.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODECMAKEBACKEND = { isa = PBXFileReference; path = "YCodeCMakeBackend.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODECODEINTELLIGENCECONTROLLER = { isa = PBXFileReference; path = "YCodeCodeIntelligenceController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEDEBUGCONTROLLER = { isa = PBXFileReference; path = "YCodeDebugController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEEDITORFILEMONITOR = { isa = PBXFileReference; path = "YCodeEditorFileMonitor.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEEDITORSESSION = { isa = PBXFileReference; path = "YCodeEditorSession.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEFINDCONTROLLER = { isa = PBXFileReference; path = "YCodeFindController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEGITCONFLICTCONTROLLER = { isa = PBXFileReference; path = "YCodeGitConflictController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEGITHUBCONTROLLER = { isa = PBXFileReference; path = "YCodeGitHubController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEGITPARSER = { isa = PBXFileReference; path = "YCodeGitParser.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEGITREPOSITORY = { isa = PBXFileReference; path = "YCodeGitRepository.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEGITTASK = { isa = PBXFileReference; path = "YCodeGitTask.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEINDENTATION = { isa = PBXFileReference; path = "YCodeIndentation.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEINSPECTORCONTROLLER = { isa = PBXFileReference; path = "YCodeInspectorController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEMAKEBACKEND = { isa = PBXFileReference; path = "YCodeMakeBackend.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEMENUCONTROLLER = { isa = PBXFileReference; path = "YCodeMenuController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODENEWPROJECTCONTROLLER = { isa = PBXFileReference; path = "YCodeNewProjectController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPREFERENCESCONTROLLER = { isa = PBXFileReference; path = "YCodePreferencesController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPROJECTCENTEREXPORTER = { isa = PBXFileReference; path = "YCodeProjectCenterExporter.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPROJECTCENTERIMPORTER = { isa = PBXFileReference; path = "YCodeProjectCenterImporter.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPROJECTFACTORY = { isa = PBXFileReference; path = "YCodeProjectFactory.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPROJECTFILEMANAGER = { isa = PBXFileReference; path = "YCodeProjectFileManager.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEPROJECTPERSISTENCE = { isa = PBXFileReference; path = "YCodeProjectPersistence.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODESEARCHCONTROLLER = { isa = PBXFileReference; path = "YCodeSearchController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODETESTCONTROLLER = { isa = PBXFileReference; path = "YCodeTestController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODETOOLBARCONTROLLER = { isa = PBXFileReference; path = "YCodeToolbarController.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEXCODEBACKEND = { isa = PBXFileReference; path = "YCodeXcodeBackend.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
         NATIVE_YCODEPROJECT = { isa = PBXFileReference; path = "YCodeProject.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
+        NATIVE_YCODEBUILDISSUECONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEBUILDISSUECONTROLLER; };
+        NATIVE_YCODEBUILDTASK_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEBUILDTASK; };
+        NATIVE_YCODECMAKEBACKEND_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODECMAKEBACKEND; };
+        NATIVE_YCODECODEINTELLIGENCECONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODECODEINTELLIGENCECONTROLLER; };
+        NATIVE_YCODEDEBUGCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEDEBUGCONTROLLER; };
+        NATIVE_YCODEEDITORFILEMONITOR_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEEDITORFILEMONITOR; };
+        NATIVE_YCODEEDITORSESSION_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEEDITORSESSION; };
+        NATIVE_YCODEFINDCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEFINDCONTROLLER; };
+        NATIVE_YCODEGITCONFLICTCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEGITCONFLICTCONTROLLER; };
+        NATIVE_YCODEGITHUBCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEGITHUBCONTROLLER; };
+        NATIVE_YCODEGITPARSER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEGITPARSER; };
+        NATIVE_YCODEGITREPOSITORY_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEGITREPOSITORY; };
+        NATIVE_YCODEGITTASK_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEGITTASK; };
+        NATIVE_YCODEINDENTATION_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEINDENTATION; };
+        NATIVE_YCODEINSPECTORCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEINSPECTORCONTROLLER; };
+        NATIVE_YCODEMAKEBACKEND_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEMAKEBACKEND; };
+        NATIVE_YCODEMENUCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEMENUCONTROLLER; };
+        NATIVE_YCODENEWPROJECTCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODENEWPROJECTCONTROLLER; };
+        NATIVE_YCODEPREFERENCESCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPREFERENCESCONTROLLER; };
+        NATIVE_YCODEPROJECTCENTEREXPORTER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTCENTEREXPORTER; };
+        NATIVE_YCODEPROJECTCENTERIMPORTER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTCENTERIMPORTER; };
+        NATIVE_YCODEPROJECTFACTORY_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTFACTORY; };
+        NATIVE_YCODEPROJECTFILEMANAGER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTFILEMANAGER; };
+        NATIVE_YCODEPROJECTPERSISTENCE_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECTPERSISTENCE; };
+        NATIVE_YCODESEARCHCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODESEARCHCONTROLLER; };
+        NATIVE_YCODETESTCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODETESTCONTROLLER; };
+        NATIVE_YCODETOOLBARCONTROLLER_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODETOOLBARCONTROLLER; };
+        NATIVE_YCODEXCODEBACKEND_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEXCODEBACKEND; };
         NATIVE_YCODEPROJECT_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEPROJECT; };
         NATIVE_YCODEEDITORREGISTRY = { isa = PBXFileReference; path = "YCodeEditorRegistry.m"; sourceTree = "<group>"; lastKnownFileType = "sourcecode.c.objc"; };
         NATIVE_YCODEEDITORREGISTRY_BUILD = { isa = PBXBuildFile; fileRef = NATIVE_YCODEEDITORREGISTRY; };
@@ -205,6 +261,34 @@
                 NATIVE_YCODEEDITORCONTROLLER,
                 NATIVE_YCODEEDITORDOCUMENT,
                 NATIVE_YCODEEDITORREGISTRY,
+                NATIVE_YCODEBUILDISSUECONTROLLER,
+                NATIVE_YCODEBUILDTASK,
+                NATIVE_YCODECMAKEBACKEND,
+                NATIVE_YCODECODEINTELLIGENCECONTROLLER,
+                NATIVE_YCODEDEBUGCONTROLLER,
+                NATIVE_YCODEEDITORFILEMONITOR,
+                NATIVE_YCODEEDITORSESSION,
+                NATIVE_YCODEFINDCONTROLLER,
+                NATIVE_YCODEGITCONFLICTCONTROLLER,
+                NATIVE_YCODEGITHUBCONTROLLER,
+                NATIVE_YCODEGITPARSER,
+                NATIVE_YCODEGITREPOSITORY,
+                NATIVE_YCODEGITTASK,
+                NATIVE_YCODEINDENTATION,
+                NATIVE_YCODEINSPECTORCONTROLLER,
+                NATIVE_YCODEMAKEBACKEND,
+                NATIVE_YCODEMENUCONTROLLER,
+                NATIVE_YCODENEWPROJECTCONTROLLER,
+                NATIVE_YCODEPREFERENCESCONTROLLER,
+                NATIVE_YCODEPROJECTCENTEREXPORTER,
+                NATIVE_YCODEPROJECTCENTERIMPORTER,
+                NATIVE_YCODEPROJECTFACTORY,
+                NATIVE_YCODEPROJECTFILEMANAGER,
+                NATIVE_YCODEPROJECTPERSISTENCE,
+                NATIVE_YCODESEARCHCONTROLLER,
+                NATIVE_YCODETESTCONTROLLER,
+                NATIVE_YCODETOOLBARCONTROLLER,
+                NATIVE_YCODEXCODEBACKEND,
                 NATIVE_YCODEPROJECT,
                 NATIVE_YCODEPROJECTNAVIGATORCONTROLLER,
                 NATIVE_YCODEPROJECTNAVIGATORITEM,
@@ -258,6 +342,34 @@
                 NATIVE_YCODEEDITORCONTROLLER_BUILD,
                 NATIVE_YCODEEDITORDOCUMENT_BUILD,
                 NATIVE_YCODEEDITORREGISTRY_BUILD,
+                NATIVE_YCODEBUILDISSUECONTROLLER_BUILD,
+                NATIVE_YCODEBUILDTASK_BUILD,
+                NATIVE_YCODECMAKEBACKEND_BUILD,
+                NATIVE_YCODECODEINTELLIGENCECONTROLLER_BUILD,
+                NATIVE_YCODEDEBUGCONTROLLER_BUILD,
+                NATIVE_YCODEEDITORFILEMONITOR_BUILD,
+                NATIVE_YCODEEDITORSESSION_BUILD,
+                NATIVE_YCODEFINDCONTROLLER_BUILD,
+                NATIVE_YCODEGITCONFLICTCONTROLLER_BUILD,
+                NATIVE_YCODEGITHUBCONTROLLER_BUILD,
+                NATIVE_YCODEGITPARSER_BUILD,
+                NATIVE_YCODEGITREPOSITORY_BUILD,
+                NATIVE_YCODEGITTASK_BUILD,
+                NATIVE_YCODEINDENTATION_BUILD,
+                NATIVE_YCODEINSPECTORCONTROLLER_BUILD,
+                NATIVE_YCODEMAKEBACKEND_BUILD,
+                NATIVE_YCODEMENUCONTROLLER_BUILD,
+                NATIVE_YCODENEWPROJECTCONTROLLER_BUILD,
+                NATIVE_YCODEPREFERENCESCONTROLLER_BUILD,
+                NATIVE_YCODEPROJECTCENTEREXPORTER_BUILD,
+                NATIVE_YCODEPROJECTCENTERIMPORTER_BUILD,
+                NATIVE_YCODEPROJECTFACTORY_BUILD,
+                NATIVE_YCODEPROJECTFILEMANAGER_BUILD,
+                NATIVE_YCODEPROJECTPERSISTENCE_BUILD,
+                NATIVE_YCODESEARCHCONTROLLER_BUILD,
+                NATIVE_YCODETESTCONTROLLER_BUILD,
+                NATIVE_YCODETOOLBARCONTROLLER_BUILD,
+                NATIVE_YCODEXCODEBACKEND_BUILD,
                 NATIVE_YCODEPROJECT_BUILD,
                 NATIVE_YCODEPROJECTNAVIGATORCONTROLLER_BUILD,
                 NATIVE_YCODEPROJECTNAVIGATORITEM_BUILD,

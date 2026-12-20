@@ -27,11 +27,11 @@ iconutil -c icns "$iconset" -o "$resources/Ycode.icns"
 for editor in Text Image Sound Model YCodeTestHost; do
   bundle="$resources/Editors/$editor.bundle"
   principal="YCode${editor}EditorDocument"
-  source_file="$source_root/EditorBundles/$editor/$principal.m"
+  source_dir="$source_root/EditorBundles/$editor"
   if [ "$editor" = YCodeTestHost ]; then
     bundle="$resources/$editor.bundle"
     principal=YCodeTestHost
-    source_file="$source_root/TestHost/YCodeTestHost.m"
+    source_dir="$source_root/TestHost"
   fi
   mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
   xcrun --sdk macosx clang -bundle -fno-objc-arc -fobjc-exceptions "$@" \
@@ -39,7 +39,7 @@ for editor in Text Image Sound Model YCodeTestHost; do
     -I"$source_root" -F"$BUILT_PRODUCTS_DIR" \
     -include "$source_root/YCodePrefix.h" \
     -framework Cocoa -undefined dynamic_lookup \
-    "$source_file" \
+    "$source_dir"/*.m \
     -o "$bundle/Contents/MacOS/$editor"
   cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

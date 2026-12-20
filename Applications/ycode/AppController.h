@@ -17,55 +17,20 @@
 @class YCodeProject;
 @class YCodeCompilerSettings;
 
+@class YCodePreferencesController;
+@class YCodeNewProjectController;
+
 /**
  * Application delegate coordinating project creation, application menus,
  * preferences, and help windows.
  */
 @interface AppController : NSObject
 {
+  YCodeNewProjectController *_newProjectController;
+  YCodePreferencesController *_preferencesController;
   YCodeWindowController *windowController;
-  NSPanel *_preferencesPanel;
-  YCodeCompilerSettings *_compilerSettingsPanel;
   NSWindow *_helpWindow;
   NSWindow *_environmentWindow;
-  NSMutableArray *_editorColorWells;
-  NSPopUpButton *_preferencesGroup;
-  NSView *_colorPreferencesView;
-  NSView *_editorPreferencesView;
-  NSButton *_showEditorRulers;
-  NSButton *_columnGuideCheckbox;
-  NSTextField *_columnGuideField;
-  NSColorWell *_columnGuideColorWell;
-  NSButton *_matchingDelimitersCheckbox;
-  NSButton *_wordCompletionCheckbox;
-  NSButton *_buildtoolSourceCheckbox;
-  NSPopUpButton *_languageServerMode;
-  NSTextField *_languageServerPath;
-  NSTextField *_languageServerStatus;
-  NSButton *_fileWatchingCheckbox;
-  NSView *_fontPreferencesView;
-  NSView *_tabPreferencesView;
-  NSView *_terminalPreferencesView;
-  NSView *_connectionPreferencesView;
-  NSView *_issuePreferencesView;
-  NSView *_runPreferencesView;
-  NSButton *_systemBrowserCheckbox;
-  NSMutableArray *_issueColorWells;
-  NSColorWell *_connectionColorWell;
-  NSPopUpButton *_connectionWidthChoice;
-  NSButton *_terminalFontChoice;
-  NSPopUpButton *_terminalCursorShapeChoice;
-  NSColorWell *_terminalCursorWell;
-  NSPopUpButton *_terminalScrollbackChoice;
-  NSColorWell *_terminalForegroundWell;
-  NSColorWell *_terminalBackgroundWell;
-  NSButton *_terminalBellCheckbox;
-  NSButton *_terminalBlinkCheckbox;
-  NSPopUpButton *_tabWidthChoice;
-  NSPopUpButton *_controlIndentChoice;
-  NSButton *_spacesForTabs;
-  NSButton *_projectIndentation;
-  NSMutableArray *_fontChoices;
 }
 
 /**

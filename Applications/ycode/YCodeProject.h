@@ -39,6 +39,10 @@
 @class PBXContainer;
 @class PBXFileReference;
 
+@class YCodeProjectCenterExporter;
+@class YCodeProjectPersistence;
+@class YCodeProjectFileManager;
+
 /**
  * Document model for Xcode, ProjectCenter, and directory-based projects.
  * Coordinates project structure, editor and navigator controllers, and build
@@ -46,6 +50,9 @@
  */
 @interface YCodeProject : NSDocument
 {
+  YCodeProjectFileManager *_files;
+  YCodeProjectPersistence *_persistence;
+  YCodeProjectCenterExporter *_exporter;
   BOOL _directoryProject;
   NSMutableDictionary *_directoryWatchers;
   NSMutableDictionary *_directoryGroups;

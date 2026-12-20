@@ -74,6 +74,35 @@ Resources/ProjectCenterIcons/FileJava.tiff
 #
 Ycode_HEADER_FILES = \
 YcodePlugin.h \
+YCodeGitControllerPrivate.h \
+YCodeBuildIssueController.h \
+YCodeBuildTask.h \
+YCodeCMakeBackend.h \
+YCodeCodeIntelligenceController.h \
+YCodeDebugController.h \
+YCodeEditorFileMonitor.h \
+YCodeEditorSession.h \
+YCodeFindController.h \
+YCodeGitConflictController.h \
+YCodeGitHubController.h \
+YCodeGitParser.h \
+YCodeGitRepository.h \
+YCodeGitTask.h \
+YCodeIndentation.h \
+YCodeInspectorController.h \
+YCodeMakeBackend.h \
+YCodeMenuController.h \
+YCodeNewProjectController.h \
+YCodePreferencesController.h \
+YCodeProjectCenterExporter.h \
+YCodeProjectCenterImporter.h \
+YCodeProjectFactory.h \
+YCodeProjectFileManager.h \
+YCodeProjectPersistence.h \
+YCodeSearchController.h \
+YCodeTestController.h \
+YCodeToolbarController.h \
+YCodeXcodeBackend.h \
 YCodeGitController.h \
 YCodeANSITranscript.h \
 YCodeProjectReplace.h \
@@ -99,6 +128,7 @@ YCInspectorView.h \
 YCFileInspectorView.h \
 YCImageInspectorView.h \
 YCSoundInspectorView.h \
+YCodeWindowControllerPrivate.h \
 YCodeWindowController.h \
 YCodeProject.h \
 YCodeProjectNavigatorController.h \
@@ -108,6 +138,7 @@ YCodeEditorDocument.h \
 YCodeEditorRegistry.h \
 YCodeFileWatcher.h \
 YCodeSyntaxHighlighter.h \
+YCodeBuildSystemPrivate.h \
 YCodeBuildSystem.h \
 YCodeDebugger.h \
 YCodeDebuggerBackend.h \
@@ -120,6 +151,34 @@ YCodeControlIcons.h
 # Objective-C Class files
 #
 Ycode_OBJC_FILES = \
+YCodeBuildIssueController.m \
+YCodeBuildTask.m \
+YCodeCMakeBackend.m \
+YCodeCodeIntelligenceController.m \
+YCodeDebugController.m \
+YCodeEditorFileMonitor.m \
+YCodeEditorSession.m \
+YCodeFindController.m \
+YCodeGitConflictController.m \
+YCodeGitHubController.m \
+YCodeGitParser.m \
+YCodeGitRepository.m \
+YCodeGitTask.m \
+YCodeIndentation.m \
+YCodeInspectorController.m \
+YCodeMakeBackend.m \
+YCodeMenuController.m \
+YCodeNewProjectController.m \
+YCodePreferencesController.m \
+YCodeProjectCenterExporter.m \
+YCodeProjectCenterImporter.m \
+YCodeProjectFactory.m \
+YCodeProjectFileManager.m \
+YCodeProjectPersistence.m \
+YCodeSearchController.m \
+YCodeTestController.m \
+YCodeToolbarController.m \
+YCodeXcodeBackend.m \
 YCodeGitController.m \
 YCodeANSITranscript.m \
 YCodeProjectReplace.m \

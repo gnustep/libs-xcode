@@ -16,7 +16,7 @@ endif
 TEST_TOOL_NAME = ycode_tests
 ycode_tests_HAS_RESOURCE_BUNDLE = yes
 ycode_tests_RESOURCE_FILES = ProjectTypes ../GitProcess/obj/ycode-git-process$(EXEEXT) ../CompilerCapture/obj/ycode-compiler-capture ../Resources/Templates ../Resources/Languages ../DebuggerBundles/Debuggers ../EditorBundles/Editors ../Resources/ProjectCenterIcons ../TestHost/YCodeTestHost.bundle ../Resources/YcodeHelp.txt ../Resources/Ycode.gorm
-ycode_tests_OBJC_FILES = main.m $(filter-out ../Ycode_main.m,$(wildcard ../*.m))
+ycode_tests_OBJC_FILES = $(wildcard *.m) $(filter-out ../Ycode_main.m,$(wildcard ../*.m))
 ycode_tests_INCLUDE_DIRS += -I.. -I../../..
 ycode_tests_LIB_DIRS += -L../../../XCode/XCode.framework/Versions/0
 ycode_tests_TOOL_LIBS += -lXCode -lgnustep-gui

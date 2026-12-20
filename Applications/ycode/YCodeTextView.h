@@ -28,9 +28,12 @@
 
 #import <AppKit/AppKit.h>
 
+@class YCodeIndentation;
+
 /** Source editor with ProjectCenter indentation and selection rules. */
 @interface YCodeTextView : NSTextView
 {
+  YCodeIndentation *_indentation;
   NSString *_filePath;
   NSUInteger editorIndentWidth;
   NSUInteger editorTabWidth;

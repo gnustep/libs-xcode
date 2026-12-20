@@ -44,6 +44,13 @@
 #import "YCFileInspectorView.h"
 #import "YCImageInspectorView.h"
 #import "YCSoundInspectorView.h"
+#import "YCodeWindowControllerPrivate.h"
+#import "YCodeToolbarController.h"
+#import "YCodeInspectorController.h"
+#import "YCodeDebugController.h"
+#import "YCodeBuildIssueController.h"
+#import "YCodeSearchController.h"
+#import "YCodeTestController.h"
 
 /* Route keyboard and Edit menu removal through the navigator confirmation. */
 @interface YCodeNavigatorOutlineView : NSOutlineView
@@ -86,147 +93,7 @@
 
 @end
 
-/* Outline items have stable identity even when diagnostics have identical text
-   or a group's child count changes as build output arrives. */
-@interface YCodeBuildIssueItem : NSObject
-{
-  NSString *_path;
-  NSString *_severity;
-  NSUInteger _issueCount;
-  BOOL _expanded;
-  NSDictionary *_issue;
-  NSMutableArray *_children;
-}
-
-- (id) initWithPath: (NSString *)path;
-- (id) initWithIssue: (NSDictionary *)issue;
-- (BOOL) isGroup;
-- (NSString *) path;
-- (NSDictionary *) issue;
-- (NSMutableArray *) children;
-- (NSString *) severity;
-- (NSUInteger) issueCount;
-- (BOOL) isExpanded;
-- (void) setExpanded: (BOOL)expanded;
-- (void) addIssue: (NSDictionary *)issue;
-@end
-
-/* AppKit no longer inserts separator items; use a fixed space instead. */
-#ifdef GNUSTEP
-#define YCodeToolbarSeparatorItemIdentifier NSToolbarSeparatorItemIdentifier
-#else
-#define YCodeToolbarSeparatorItemIdentifier NSToolbarSpaceItemIdentifier
-#endif
-
-@implementation YCodeBuildIssueItem
-- (id) initWithPath: (NSString *)path
-{
-  if ((self = [super init]))
-    {
-      _path = [path copy];
-      _children = [NSMutableArray new];
-      _expanded = YES;
-    }
-  return self;
-}
-
-- (id) initWithIssue: (NSDictionary *)issue
-{
-  if ((self = [super init]))
-    _issue = [issue retain];
-  return self;
-}
-
-- (void) dealloc
-{
-  RELEASE (_path);
-  RELEASE (_severity);
-  RELEASE (_issue);
-  RELEASE (_children);
-  [super dealloc];
-}
-
-- (BOOL) isGroup
-{
-  return _children != nil;
-}
-
-- (NSString *) path
-{
-  return _path;
-}
-
-- (NSDictionary *) issue
-{
-  return _issue;
-}
-
-- (NSMutableArray *) children
-{
-  return _children;
-}
-
-- (NSString *) severity
-{
-  return _severity;
-}
-
-- (NSUInteger) issueCount
-{
-  return _issueCount;
-}
-
-- (BOOL) isExpanded
-{
-  return _expanded;
-}
-
-- (void) setExpanded: (BOOL)expanded
-{
-  _expanded = expanded;
-}
-
-- (void) addIssue: (NSDictionary *)issue
-{
-  NSString *severity = [[issue objectForKey: @"severity"] lowercaseString];
-  severity = [severity hasSuffix: @"error"]   ? @"error"
-             : [severity isEqual: @"warning"] ? @"warning"
-                                             : @"note";
-  NSArray *order =
-      [NSArray arrayWithObjects: @"error", @"warning", @"note", nil];
-  NSUInteger rank = [order indexOfObject: severity];
-  NSUInteger index;
-  YCodeBuildIssueItem *group = nil;
-  for (index = 0; index < [_children count]; index++)
-    {
-      YCodeBuildIssueItem *child = [_children objectAtIndex: index];
-      NSUInteger childRank = [order indexOfObject: [child severity]];
-      if (childRank == rank)
-        {
-          group = child;
-          break;
-        }
-      if (childRank > rank)
-        break;
-    }
-  if (!group)
-    {
-      group = AUTORELEASE ([[YCodeBuildIssueItem alloc] initWithPath: _path]);
-      group->_severity = [severity copy];
-      [_children insertObject: group atIndex: index];
-    }
-  [[group children] addObject: AUTORELEASE ([[YCodeBuildIssueItem alloc]
-                                  initWithIssue: issue])];
-  group->_issueCount++;
-  _issueCount++;
-}
-
-@end
-
 /* Read-only output still supports selection and familiar copy shortcuts. */
-@interface YCTranscriptTextView : NSTextView
-@end
-
 @implementation YCTranscriptTextView
 - (id) initWithFrame: (NSRect)frame
 {
@@ -283,21 +150,7 @@
 
 @end
 
-/* Custom toolbar views need their enabled state refreshed during validation,
-   including after cancellation has finished draining the task's output. */
-@interface YCodeTargetToolbarItem : NSToolbarItem
-@end
-@implementation YCodeTargetToolbarItem
-- (void) validate
-{
-  [super validate];
-  [(NSPopUpButton *)[self view]
-      setEnabled: [[self target] validateToolbarItem: self]];
-}
-
-@end
-
-static NSScrollView *
+NSScrollView *
 YCodeScrollViewWithDocumentView (NSView *documentView)
 {
   NSScrollView *scrollView =
@@ -316,21 +169,15 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 - (void) saveWindowFrame: (NSNotification *)notification;
 - (void) restoreSidebarWidths;
 - (void) fontsChanged: (NSNotification *)notification;
-- (void) reloadIssueOutline;
 - (void) refreshTargetSelectors;
 - (void) updateBuildStatus: (id)sender;
 - (void) stopBuildClock: (id)sender;
 - (NSString *) buildStatusText;
-- (void) populateTargetSelector: (NSPopUpButton *)selector;
 - (void) appendConsoleOutput: (NSString *)output;
 - (NSAttributedString *) decodeOutput: (NSString *)output
                               stream: (NSString *)stream;
-- (void) consumeDiagnostics: (NSString *)output buffer: (NSMutableString *)buffer;
-- (void) finishDiagnostics;
-- (void) parseDiagnosticLine: (NSString *)line;
 - (void) openBuildIssue: (id)sender;
 - (void) setupResultNavigators;
-- (void) consumeTestOutput: (NSString *)output buffer: (NSMutableString *)buffer;
 @end
 
 @implementation YCodeWindowController
@@ -467,31 +314,15 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   return self;
 }
 
-- (void) applyColorToIssue: (NSDictionary *)issue
-{
-  NSMutableAttributedString *display = [issue objectForKey: @"display"];
-  NSRange range = NSMakeRange (0, [display length]);
-  [display removeAttribute: NSBackgroundColorAttributeName range: range];
-  [display
-      addAttribute: NSForegroundColorAttributeName
-             value: [YCodePreferences
-                       issueColorForSeverity: [issue objectForKey: @"severity"]]
-             range: range];
-}
-
 - (void) issueColorsChanged: (NSNotification *)notification
 {
-  NSEnumerator *enumerator = [_buildIssues objectEnumerator];
-  NSDictionary *issue;
-  while ((issue = [enumerator nextObject]) != nil)
-    [self applyColorToIssue: issue];
-  [self reloadIssueOutline];
+  [_issues issueColorsChanged: notification];
 }
 
 - (void) fontsChanged: (NSNotification *)notification
 {
-  NSArray *views =
-      [NSArray arrayWithObjects: _consoleTextView, _debuggerTextView, nil];
+  NSArray *views = [NSArray
+      arrayWithObjects: _consoleTextView, [_debuggerPane textView], nil];
   NSArray *panes = [NSArray arrayWithObjects: @"Console", @"Debugger", nil];
   NSUInteger i;
   for (i = 0; i < [views count]; i++)
@@ -504,20 +335,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       [typing setObject: font forKey: NSFontAttributeName];
       [view setTypingAttributes: typing];
     }
-  NSFont *font = [YCodePreferences fontForPane: @"Issues"];
-  NSEnumerator *enumerator = [_buildIssues objectEnumerator];
-  NSDictionary *issue;
-  while ((issue = [enumerator nextObject]) != nil)
-    [YCodePreferences applyFont: font toText: [issue objectForKey: @"display"]];
-  if ([[_issuesOutlineView tableColumns] count])
-    [[[[_issuesOutlineView tableColumns] objectAtIndex: 0] dataCell]
-        setFont: font];
-  [_issuesOutlineView
-      setRowHeight: MAX (58, ceil (([font ascender] - [font descender] +
-                                   [font leading])
-                                      * 2
-                                  + 12))];
-  [self reloadIssueOutline];
+  [_issues refreshFont];
 }
 
 - (void) restoreSidebarWidths
@@ -632,14 +450,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) dealloc
 {
-  RELEASE (_lastDebuggerActivity);
   [[NSNotificationCenter defaultCenter] removeObserver: self];
   /* Windows and their views can survive until queued AppKit events drain. */
   [_mainSplitView setDelegate: nil];
   [_contentSplitView setDelegate: nil];
   [_editorSplitView setDelegate: nil];
   [_bottomTabView setDelegate: nil];
-  [_toolbar setDelegate: nil];
   if ([self isWindowLoaded] && [[self window] delegate] == self)
     [[self window] setDelegate: nil];
   [_terminalView stop];
@@ -653,28 +469,14 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   RELEASE (_project);
   RELEASE (_navigatorController);
   RELEASE (_editorController);
-  [_issuesOutlineView setTarget: nil];
-  [_issuesOutlineView setDelegate: nil];
-  [_issuesOutlineView setDataSource: nil];
-  [_searchResultsTable setDataSource: nil];
-  [_searchResultsTable setDelegate: nil];
-  [_testResultsTable setDataSource: nil];
-  [_testResultsTable setDelegate: nil];
-  RELEASE (_searchResults);
-  RELEASE (_testResults);
-  RELEASE (_testOutput);
-  RELEASE (_testErrors);
-  RELEASE (_bottomView);
-  RELEASE (_buildIssues);
-  RELEASE (_issueGroups);
-  RELEASE (_issueGroupsByPath);
-  RELEASE (_diagnosticOutput);
-  RELEASE (_diagnosticErrors);
-  RELEASE (_buildDirectories);
-  RELEASE (_diagnosticPattern);
   RELEASE (_ansiDecoders);
-  RELEASE (_toolDiagnosticPattern);
-  RELEASE (_directoryPattern);
+  RELEASE (_toolbarController);
+  RELEASE (_inspectors);
+  RELEASE (_debuggerPane);
+  RELEASE (_issues);
+  RELEASE (_search);
+  RELEASE (_tests);
+  RELEASE (_bottomView);
   [super dealloc];
 }
 
@@ -701,22 +503,9 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       _buildDuration = 0;
       [[_project buildSystem] setDelegate: nil];
       [[_project buildSystem] stop];
-      _collectingTests = NO;
-      [_searchResults removeAllObjects];
-      [_testResults removeAllObjects];
-      [_testOutput setString: @""];
-      [_testErrors setString: @""];
-      [_searchResultsTable reloadData];
-      [_testResultsTable reloadData];
-      [_projectSearchField setStringValue: @""];
-      [_searchStatus setStringValue: @"Enter text and press Return."];
-      [_testStatus setStringValue: @"No tests run yet."];
-      _collectingBuildIssues = NO;
-      [_issuesOutlineView deselectAll: nil];
-      [_buildIssues removeAllObjects];
-      [_issueGroups removeAllObjects];
-      [_issueGroupsByPath removeAllObjects];
-      [self reloadIssueOutline];
+      [_search reset];
+      [_tests reset];
+      [_issues reset];
     }
   if (_project != project)
     {
@@ -802,6 +591,17 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) setupInterface
 {
+  /* GNUstep can call windowDidLoad during initWithWindow:. Create the
+     controllers on the first setup, before installing any of their views. */
+  if (!_toolbarController)
+    {
+      _tests = [[YCodeTestController alloc] initWithOwner: self];
+      _search = [[YCodeSearchController alloc] initWithOwner: self];
+      _issues = [[YCodeBuildIssueController alloc] initWithOwner: self];
+      _debuggerPane = [[YCodeDebugController alloc] initWithOwner: self];
+      _inspectors = [[YCodeInspectorController alloc] initWithOwner: self];
+      _toolbarController = [[YCodeToolbarController alloc] initWithOwner: self];
+    }
   NSView *contentView = [[self window] contentView];
   NSRect bounds = [contentView bounds];
   CGFloat width = MAX (NSWidth (bounds), 700);
@@ -898,269 +698,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) setupToolbar
 {
-  if (!_toolbar)
-    {
-      _toolbar = [[NSToolbar alloc] initWithIdentifier: @"YCodeMainToolbar"];
-      [_toolbar setDelegate: self];
-      [_toolbar setAllowsUserCustomization: YES];
-      [_toolbar setAutosavesConfiguration: YES];
-      [[self window] setToolbar: _toolbar];
-      if (![[NSUserDefaults standardUserDefaults]
-              boolForKey: @"YCodeTargetToolbarItemAdded"])
-        {
-          BOOL found = NO;
-          NSEnumerator *enumerator = [[_toolbar items] objectEnumerator];
-          NSToolbarItem *item;
-          while ((item = [enumerator nextObject]) != nil)
-            if ([[item itemIdentifier] isEqual: @"scheme"])
-              found = YES;
-          if (!found)
-            [_toolbar insertItemWithItemIdentifier: @"scheme"
-                                           atIndex: MIN (3, [[_toolbar items]
-                                                               count])];
-          [[NSUserDefaults standardUserDefaults]
-              setBool: YES
-               forKey: @"YCodeTargetToolbarItemAdded"];
-        }
-      // Migrate the target selector's position once, preserving other custom items.
-      if (![[NSUserDefaults standardUserDefaults]
-              boolForKey: @"YCodeTargetToolbarAfterSeparator"])
-        {
-          NSArray *identifiers =
-              [[_toolbar items] valueForKey: @"itemIdentifier"];
-          NSUInteger targetIndex = [identifiers indexOfObject: @"scheme"];
-          if (targetIndex != NSNotFound)
-            [_toolbar removeItemAtIndex: targetIndex];
-          identifiers = [[_toolbar items] valueForKey: @"itemIdentifier"];
-          NSUInteger separatorIndex =
-              [identifiers indexOfObject: YCodeToolbarSeparatorItemIdentifier];
-          if (separatorIndex == NSNotFound)
-            {
-              separatorIndex = [identifiers count];
-              [_toolbar insertItemWithItemIdentifier:
-                            YCodeToolbarSeparatorItemIdentifier
-                                             atIndex: separatorIndex];
-            }
-          [_toolbar insertItemWithItemIdentifier: @"scheme"
-                                         atIndex: separatorIndex + 1];
-#ifdef GNUSTEP
-          // GNUstep saves removals but not programmatic insertions.
-          NSMutableDictionary *configuration = [NSMutableDictionary
-              dictionaryWithDictionary:
-                  [[NSUserDefaults standardUserDefaults]
-                      dictionaryForKey: @"NSToolbar Config YCodeMainToolbar"]
-                      ?: [NSDictionary dictionary]];
-          [configuration
-              setObject: [[_toolbar items] valueForKey: @"itemIdentifier"]
-                 forKey: @"items"];
-          [[NSUserDefaults standardUserDefaults]
-              setObject: configuration
-                 forKey: @"NSToolbar Config YCodeMainToolbar"];
-#endif
-          [[NSUserDefaults standardUserDefaults]
-              setBool: YES
-               forKey: @"YCodeTargetToolbarAfterSeparator"];
-          [[NSUserDefaults standardUserDefaults] synchronize];
-        }
-      // Add Build to older saved layouts once; subsequent customization is respected.
-      NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-      if (![defaults boolForKey: @"YCodeBuildToolbarItemAdded"])
-        {
-          NSArray *items = [_toolbar items];
-          NSUInteger index, insertionIndex = 0;
-          BOOL hasBuild = NO;
-          for (index = 0; index < [items count]; index++)
-            {
-              NSString *identifier =
-                  [[items objectAtIndex: index] itemIdentifier];
-              if ([identifier isEqualToString: @"build"])
-                hasBuild = YES;
-              if ([identifier isEqualToString: @"run"])
-                insertionIndex = index;
-            }
-          if (!hasBuild)
-            [_toolbar insertItemWithItemIdentifier: @"build"
-                                           atIndex: insertionIndex];
-          [defaults setBool: YES forKey: @"YCodeBuildToolbarItemAdded"];
-        }
-      if (![defaults boolForKey: @"YCodeCleanAndStepToolbarItemsAdded"])
-        {
-          NSArray *newItems = [NSArray
-              arrayWithObjects: @"clean", @"stepInto", @"stepOut", nil];
-          NSArray *anchors =
-              [NSArray arrayWithObjects: @"build", @"next", @"stepInto", nil];
-          NSUInteger i;
-          for (i = 0; i < [newItems count]; i++)
-            {
-              NSArray *identifiers =
-                  [[_toolbar items] valueForKey: @"itemIdentifier"];
-              if ([identifiers containsObject: [newItems objectAtIndex: i]])
-                continue;
-              NSUInteger index =
-                  [identifiers indexOfObject: [anchors objectAtIndex: i]];
-              if (index == NSNotFound)
-                index = [identifiers
-                    indexOfObject: YCodeToolbarSeparatorItemIdentifier];
-              else if (i > 0)
-                index++;
-              if (index == NSNotFound)
-                index = [identifiers count];
-              [_toolbar insertItemWithItemIdentifier: [newItems objectAtIndex: i]
-                                             atIndex: index];
-            }
-#ifdef GNUSTEP
-          NSMutableDictionary *configuration = [NSMutableDictionary
-              dictionaryWithDictionary:
-                  [defaults
-                      dictionaryForKey: @"NSToolbar Config YCodeMainToolbar"]
-                      ?: [NSDictionary dictionary]];
-          [configuration
-              setObject: [[_toolbar items] valueForKey: @"itemIdentifier"]
-                 forKey: @"items"];
-          [defaults setObject: configuration
-                       forKey: @"NSToolbar Config YCodeMainToolbar"];
-#endif
-          [defaults setBool: YES forKey: @"YCodeCleanAndStepToolbarItemsAdded"];
-          [defaults synchronize];
-        }
-      if (![defaults boolForKey: @"YCodeArchitectureToolbarItemAdded"])
-        {
-          NSArray *identifiers =
-              [[_toolbar items] valueForKey: @"itemIdentifier"];
-          if (![identifiers containsObject: @"architecture"])
-            {
-              NSUInteger index = [identifiers indexOfObject: @"scheme"];
-              [_toolbar insertItemWithItemIdentifier: @"architecture"
-                                             atIndex: index == NSNotFound
-                                                         ? [identifiers count]
-                                                         : index + 1];
-            }
-#ifdef GNUSTEP
-          NSMutableDictionary *configuration = [NSMutableDictionary
-              dictionaryWithDictionary:
-                  [defaults
-                      dictionaryForKey: @"NSToolbar Config YCodeMainToolbar"]
-                      ?: [NSDictionary dictionary]];
-          [configuration
-              setObject: [[_toolbar items] valueForKey: @"itemIdentifier"]
-                 forKey: @"items"];
-          [defaults setObject: configuration
-                       forKey: @"NSToolbar Config YCodeMainToolbar"];
-#endif
-          [defaults setBool: YES forKey: @"YCodeArchitectureToolbarItemAdded"];
-          [defaults synchronize];
-        }
-      if (![defaults boolForKey: @"YCodeBuildStatusToolbarItemAdded"])
-        {
-          NSArray *identifiers =
-              [[_toolbar items] valueForKey: @"itemIdentifier"];
-          if (![identifiers containsObject: @"buildStatus"])
-            {
-              NSUInteger index = [identifiers indexOfObject: @"architecture"];
-              index = index == NSNotFound ? [identifiers count] : index + 1;
-              [_toolbar insertItemWithItemIdentifier: @"buildStatus"
-                                             atIndex: index];
-              [_toolbar insertItemWithItemIdentifier:
-                            YCodeToolbarSeparatorItemIdentifier
-                                             atIndex: index + 1];
-            }
-#ifdef GNUSTEP
-          NSMutableDictionary *configuration = [NSMutableDictionary
-              dictionaryWithDictionary:
-                  [defaults
-                      dictionaryForKey: @"NSToolbar Config YCodeMainToolbar"]
-                      ?: [NSDictionary dictionary]];
-          [configuration
-              setObject: [[_toolbar items] valueForKey: @"itemIdentifier"]
-                 forKey: @"items"];
-          [defaults setObject: configuration
-                       forKey: @"NSToolbar Config YCodeMainToolbar"];
-#endif
-          [defaults setBool: YES forKey: @"YCodeBuildStatusToolbarItemAdded"];
-          [defaults synchronize];
-        }
-      // Add the bottom-pane control to existing layouts once.
-      if (![defaults boolForKey: @"YCodeBottomToolbarItemAdded"])
-        {
-          NSArray *identifiers =
-              [[_toolbar items] valueForKey: @"itemIdentifier"];
-          if (![identifiers containsObject: @"bottom"])
-            {
-              NSUInteger index = [identifiers indexOfObject: @"inspector"];
-              if (index == NSNotFound)
-                {
-                  index = [identifiers indexOfObject: @"navigator"];
-                  index
-                      = index == NSNotFound ? [identifiers count] : index + 1;
-                }
-              [_toolbar insertItemWithItemIdentifier: @"bottom" atIndex: index];
-            }
-#ifdef GNUSTEP
-          NSMutableDictionary *configuration = [NSMutableDictionary
-              dictionaryWithDictionary:
-                  [defaults
-                      dictionaryForKey: @"NSToolbar Config YCodeMainToolbar"]
-                      ?: [NSDictionary dictionary]];
-          [configuration
-              setObject: [[_toolbar items] valueForKey: @"itemIdentifier"]
-                 forKey: @"items"];
-          [defaults setObject: configuration
-                       forKey: @"NSToolbar Config YCodeMainToolbar"];
-#endif
-          [defaults setBool: YES forKey: @"YCodeBottomToolbarItemAdded"];
-          [defaults synchronize];
-        }
-    }
-}
-
-- (void) populateTargetSelector: (NSPopUpButton *)selector
-{
-  [selector removeAllItems];
-  [selector addItemWithTitle: @"Automatic"];
-  NSEnumerator *enumerator = [[_project buildTargetNames] objectEnumerator];
-  NSString *target;
-  NSString *selection = [[_project buildSystem] targetName];
-  while ((target = [enumerator nextObject]) != nil)
-    {
-      // Insert individual items so a target named Automatic remains distinct.
-      NSMenuItem *entry = AUTORELEASE ([[NSMenuItem alloc] initWithTitle: target
-                                                                  action: NULL
-                                                           keyEquivalent: @""]);
-      [entry setRepresentedObject: target];
-      [[selector menu] addItem: entry];
-      if ([target isEqual: selection])
-        [selector selectItem: entry];
-    }
-  [selector setEnabled: [selector numberOfItems] > 1
-                       && ![[_project buildSystem] isBusy]];
-}
-
-- (void) populateArchitectureSelector: (NSPopUpButton *)selector
-{
-  [selector removeAllItems];
-  [selector
-      addItemWithTitle: [NSString stringWithFormat: @"Native (%@)",
-                                                  [YCodeBuildSystem
-                                                      hostArchitecture]]];
-  NSEnumerator *names =
-      [[[_project buildSystem] availableArchitectures] objectEnumerator];
-  NSString *name;
-  while ((name = [names nextObject]) != nil)
-    {
-      [selector addItemWithTitle: name];
-      [[selector lastItem] setRepresentedObject: name];
-      if ([name isEqual: [[_project buildSystem] architecture]])
-        [selector selectItem: [selector lastItem]];
-    }
-  [selector setEnabled: _project != nil && ![[_project buildSystem] isBusy]];
+  [_toolbarController setupToolbar];
 }
 
 - (void) selectArchitecture: (NSPopUpButton *)sender
 {
-  if (_project && ![[_project buildSystem] isBusy])
-    [[_project buildSystem]
-        setArchitecture: [[sender selectedItem] representedObject]];
-  [self refreshTargetSelectors];
+  [_toolbarController selectArchitecture: sender];
 }
 
 - (void) stopBuildClock: (id)sender
@@ -1268,49 +811,17 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   if ([[_project buildSystem] status] != YCodeBuildStatusBuilding)
     [self stopBuildClock: nil];
   NSString *text = [self buildStatusText];
-  NSEnumerator *enumerator = [[_toolbar items] objectEnumerator];
-  NSToolbarItem *item;
-  while ((item = [enumerator nextObject]) != nil)
-    {
-      if ([[item itemIdentifier] isEqual: @"buildStatus"])
-        {
-          NSTextField *field = (NSTextField *)[item view];
-          [field setTextColor:
-                     [YCodeSyntaxHighlighter
-                         plainTextColorForBackground: [field backgroundColor]]];
-          [field setStringValue: text];
-          [[item view] setToolTip: text];
-        }
-    }
+  [_toolbarController displayStatus: text];
 }
 
 - (void) refreshTargetSelectors
 {
-  [self updateBuildStatus: nil];
-  NSEnumerator *enumerator = [[_toolbar items] objectEnumerator];
-  NSToolbarItem *item;
-  while ((item = [enumerator nextObject]) != nil)
-    {
-      if ([[item itemIdentifier] isEqual: @"scheme"] &&
-          [[item view] isKindOfClass: [NSPopUpButton class]])
-        [self populateTargetSelector: (NSPopUpButton *)[item view]];
-      if ([[item itemIdentifier] isEqual: @"architecture"] &&
-          [[item view] isKindOfClass: [NSPopUpButton class]])
-        [self populateArchitectureSelector: (NSPopUpButton *)[item view]];
-    }
+  [_toolbarController refreshTargetSelectors];
 }
 
 - (void) selectBuildTarget: (NSPopUpButton *)sender
 {
-  if (!_project || [[_project buildSystem] isBusy])
-    {
-      [self refreshTargetSelectors];
-      return;
-    }
-  [[_project buildSystem]
-      setTargetName: [[sender selectedItem] representedObject]];
-  [[_project buildSystem] setScheme: nil];
-  [self refreshTargetSelectors];
+  [_toolbarController selectBuildTarget: sender];
 }
 
 - (void) setupNavigatorArea
@@ -1418,47 +929,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) setupInspectorArea
 {
-  if (_inspectorTabView == nil)
-    {
-      _inspectorTabView =
-          [[NSTabView alloc] initWithFrame: [_inspectorView bounds]];
-      [_inspectorTabView
-          setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
-      [_inspectorView addSubview: _inspectorTabView];
-      RELEASE (_inspectorTabView);
-    }
-
-  if ([_inspectorTabView numberOfTabViewItems] == 0)
-    {
-      YCFileInspectorView *inspector = [[YCFileInspectorView alloc]
-          initWithFrame: [_inspectorTabView contentRect]];
-      [self registerInspectorView: inspector];
-      RELEASE (inspector);
-      YCImageInspectorView *imageInspector = [[YCImageInspectorView alloc]
-          initWithFrame: [_inspectorTabView contentRect]];
-      [self registerInspectorView: imageInspector];
-      RELEASE (imageInspector);
-      YCSoundInspectorView *soundInspector = [[YCSoundInspectorView alloc]
-          initWithFrame: [_inspectorTabView contentRect]];
-      [self registerInspectorView: soundInspector];
-      RELEASE (soundInspector);
-    }
-  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-  [center removeObserver: self
-                    name: YCodeCurrentDocumentDidChangeNotification
-                  object: nil];
-  [center addObserver: self
-             selector: @selector (updateInspectors:)
-                 name: YCodeCurrentDocumentDidChangeNotification
-               object: nil];
-  [center removeObserver: self
-                    name: @"YCodeFileModificationDidChange"
-                  object: nil];
-  [center addObserver: self
-             selector: @selector (fileModificationChanged:)
-                 name: @"YCodeFileModificationDidChange"
-               object: nil];
-  [self updateInspectors: nil];
+  [_inspectors setupInspectorArea];
 }
 
 - (void) setDocumentEdited: (BOOL)edited
@@ -1483,51 +954,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) registerInspectorView: (YCInspectorView *)inspector
 {
-  {
-    NSEnumerator *itemEnumerator =
-        [[_inspectorTabView tabViewItems] objectEnumerator];
-    NSTabViewItem *item;
-    while ((item = [itemEnumerator nextObject]) != nil)
-      if ([[item identifier] isEqual: [inspector inspectorIdentifier]])
-        return;
-  }
-  NSTabViewItem *item = [[NSTabViewItem alloc]
-      initWithIdentifier: [inspector inspectorIdentifier]];
-  [item setLabel: [inspector inspectorTitle]];
-  [inspector setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
-  [item setView: inspector];
-  [_inspectorTabView addTabViewItem: item];
-  RELEASE (item);
-  [inspector inspectDocument: [_editorController currentDocument]];
+  [_inspectors registerInspectorView: inspector];
 }
 
 - (void) updateInspectors: (NSNotification *)notification
 {
-  if (notification && [notification object] != _editorController)
-    return;
-  [self fileModificationChanged: nil];
-  [self updateBuildStatus: nil];
-  [self updateDebuggerViews];
-  NSString *identifier = [[_editorController currentDocument] isImageDocument]
-                             ? @"image"
-                             : @"file";
-  if ([[_editorController currentDocument] isSoundDocument])
-    {
-      identifier = @"sound";
-      // The sound preview's waveform and playback controls live in this pane.
-      if (_project && ![self isInspectorVisible])
-        [self setInspectorVisible: YES];
-    }
-  [_inspectorTabView selectTabViewItemWithIdentifier: identifier];
-  {
-    NSEnumerator *itemEnumerator =
-        [[_inspectorTabView tabViewItems] objectEnumerator];
-    NSTabViewItem *item;
-    while ((item = [itemEnumerator nextObject]) != nil)
-      [(YCInspectorView *)[item view]
-          inspectDocument: _project ? [_editorController currentDocument]
-                                   : nil];
-  }
+  [_inspectors updateInspectors: notification];
 }
 
 - (void) setupBottomPanel
@@ -1553,56 +985,6 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
           setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
     }
 
-  if (_issuesOutlineView == nil)
-    {
-      _buildIssues = [[NSMutableArray alloc] init];
-      _issueGroups = [NSMutableArray new];
-      _issueGroupsByPath = [NSMutableDictionary new];
-      _diagnosticOutput = [[NSMutableString alloc] init];
-      _diagnosticErrors = [[NSMutableString alloc] init];
-      _buildDirectories = [[NSMutableArray alloc] init];
-      _diagnosticPattern = [[NSRegularExpression alloc]
-          initWithPattern:
-              @"^(.+?):([0-9]+):(?:([0-9]+):)?\\s*(fatal error|error|warning|note|remark):\\s*(.*)$"
-                  options: 0
-                    error: NULL];
-      _toolDiagnosticPattern = [[NSRegularExpression alloc]
-          initWithPattern:
-              @"^(?:([^:]+):\\s*)?(fatal error|error|warning|note):\\s*(.*)$"
-                  options: 0
-                    error: NULL];
-      _directoryPattern = [[NSRegularExpression alloc]
-          initWithPattern:
-              @"(?:g?make)(?:\\[[0-9]+\\])?: (Entering|Leaving) directory [\\x60'‘](.*)['’]$"
-                  options: 0
-                    error: NULL];
-      _issuesOutlineView =
-          [[NSOutlineView alloc] initWithFrame: [_bottomView bounds]];
-      [_issuesOutlineView setBackgroundColor: [NSColor blackColor]];
-      [_issuesOutlineView setGridStyleMask: NSTableViewGridNone];
-      [_issuesOutlineView setAllowsMultipleSelection: NO];
-      [_issuesOutlineView setAllowsEmptySelection: YES];
-      [_issuesOutlineView setDataSource: (id)self];
-      [_issuesOutlineView setDelegate: (id)self];
-      [_issuesOutlineView setTarget: self];
-      [_issuesOutlineView setAction: @selector (openBuildIssue:)];
-      [_issuesOutlineView setAutoresizingMask: NSViewNotSizable];
-      [_issuesOutlineView setColumnAutoresizingStyle:
-                              NSTableViewLastColumnOnlyAutoresizingStyle];
-      [_issuesOutlineView setRowHeight: 58];
-      NSTableColumn *column =
-          [[NSTableColumn alloc] initWithIdentifier: @"issue"];
-      [[column headerCell] setStringValue: @"Build Issues"];
-      [column setEditable: NO];
-      [column setMinWidth: 80];
-      [column setWidth: 250];
-      [[column dataCell] setWraps: YES];
-      [[column dataCell] setLineBreakMode: NSLineBreakByWordWrapping];
-      [_issuesOutlineView addTableColumn: column];
-      [_issuesOutlineView setOutlineTableColumn: column];
-      RELEASE (column);
-    }
-
   if (_bottomTabView)
     {
       [_bottomTabView setDelegate: self];
@@ -1616,115 +998,8 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       RELEASE (consoleTab);
 
       // Add issues tab
-      NSTabViewItem *issuesTab =
-          [[NSTabViewItem alloc] initWithIdentifier: @"issues"];
-      [issuesTab setLabel: @"Issues"];
-      NSScrollView *issuesScroll
-          = YCodeScrollViewWithDocumentView (_issuesOutlineView);
-      [issuesScroll setHasHorizontalScroller: NO];
-      [[issuesScroll contentView] setPostsFrameChangedNotifications: YES];
-      [[NSNotificationCenter defaultCenter]
-          addObserver: self
-             selector: @selector (sizeIssuesColumn:)
-                 name: NSViewFrameDidChangeNotification
-               object: [issuesScroll contentView]];
-      [issuesTab setView: issuesScroll];
-      RELEASE (_issuesOutlineView);
-      [_bottomTabView addTabViewItem: issuesTab];
-      RELEASE (issuesTab);
-
-      NSTabViewItem *debuggerTab =
-          [[NSTabViewItem alloc] initWithIdentifier: @"debugger"];
-      [debuggerTab setLabel: @"Debugger"];
-      NSView *debuggerView = AUTORELEASE (
-          [[NSView alloc] initWithFrame: [_bottomTabView contentRect]]);
-      NSRect bounds = [debuggerView bounds];
-      _debuggerControls = AUTORELEASE (
-          [[NSView alloc] initWithFrame: NSMakeRect (0, 0, 256, 30)]);
-      NSArray *titles =
-          [NSArray arrayWithObjects: @"Go", @"Pause", @"Continue", @"Restart",
-                                    @"Next", @"Step Into", @"Step Out", nil];
-      NSArray *icons =
-          [NSArray arrayWithObjects: @"go", @"pause", @"continue", @"restart",
-                                    @"next", @"stepInto", @"stepOut", nil];
-      CGFloat x = 2;
-      NSUInteger index;
-      for (index = 0; index < [titles count]; index++)
-        {
-          NSButton *button = AUTORELEASE (
-              [[NSButton alloc] initWithFrame: NSMakeRect (x, 1, 32, 28)]);
-          [button setTitle: [titles objectAtIndex: index]];
-          [button setImage: YCodeControlIcon ([icons objectAtIndex: index], 20)];
-          [button setImagePosition: NSImageOnly];
-          [button setToolTip: [@"Debugger: " stringByAppendingString:
-                                                [titles objectAtIndex: index]]];
-          [button setBezelStyle: NSRoundedBezelStyle];
-          [button setTag: index];
-          [button setTarget: self];
-          [button setAction: @selector (debugAction:)];
-          [button setEnabled: NO];
-          [_debuggerControls addSubview: button];
-          x += 36;
-        }
-      NSScrollView *controlsScroll = AUTORELEASE ([[NSScrollView alloc]
-          initWithFrame: NSMakeRect (0, MAX (0, NSHeight (bounds) - 46),
-                                    MAX (0, NSWidth (bounds) - 40), 46)]);
-      [controlsScroll
-          setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
-      [controlsScroll setHasHorizontalScroller: YES];
-      [controlsScroll setAutohidesScrollers: YES];
-      [controlsScroll setDocumentView: _debuggerControls];
-      [debuggerView addSubview: controlsScroll];
-      _debuggerTextView = AUTORELEASE ([[YCTranscriptTextView alloc]
-          initWithFrame: NSMakeRect (0, 0, NSWidth (bounds),
-                                    MAX (0, NSHeight (bounds) - 74))]);
-      [_debuggerTextView setEditable: NO];
-      [_debuggerTextView setFont: [NSFont userFixedPitchFontOfSize: 12]];
-      [_debuggerTextView setAutoresizingMask: NSViewWidthSizable];
-      [_debuggerTextView setHorizontallyResizable: NO];
-      [[_debuggerTextView textContainer] setWidthTracksTextView: YES];
-      NSScrollView *debugScroll
-          = YCodeScrollViewWithDocumentView (_debuggerTextView);
-      [debugScroll setHasHorizontalScroller: NO];
-      [debugScroll setFrame: NSMakeRect (0, 28, NSWidth (bounds),
-                                        MAX (0, NSHeight (bounds) - 74))];
-      _debuggerVariablesView = AUTORELEASE ([[YCodeVariablesView alloc]
-          initWithFrame: [debugScroll frame]
-             transcript: debugScroll]);
-      [debuggerView addSubview: _debuggerVariablesView];
-      NSButton *variablesButton = AUTORELEASE ([[NSButton alloc]
-          initWithFrame: NSMakeRect (MAX (0, NSWidth (bounds) - 36),
-                                    MAX (0, NSHeight (bounds) - 45), 32, 28)]);
-      [variablesButton
-          setAutoresizingMask: NSViewMinXMargin | NSViewMinYMargin];
-      [variablesButton setTitle: @"Variables"];
-      [variablesButton
-          setImage: YCodeControlIcon ([_debuggerVariablesView variablesVisible]
-                                         ? @"variablesHide"
-                                         : @"variablesShow",
-                                     20)];
-      [variablesButton setImagePosition: NSImageOnly];
-      [variablesButton setBezelStyle: NSRoundedBezelStyle];
-      [variablesButton setToolTip: [_debuggerVariablesView variablesVisible]
-                                      ? @"Hide variables"
-                                      : @"Show variables"];
-      [variablesButton setTarget: _debuggerVariablesView];
-      [variablesButton setAction: @selector (toggleVariables:)];
-      [debuggerView addSubview: variablesButton];
-      _debuggerCommandField = AUTORELEASE ([[NSTextField alloc]
-          initWithFrame: NSMakeRect (4, 2, MAX (0, NSWidth (bounds) - 8), 24)]);
-      [_debuggerCommandField setAutoresizingMask: NSViewWidthSizable];
-      [[_debuggerCommandField cell] setPlaceholderString: @"Debugger command"];
-      [_debuggerCommandField
-          setToolTip: @"Command for the selected debugger backend"];
-      [_debuggerCommandField setTarget: self];
-      [_debuggerCommandField setAction: @selector (debugConsoleCommand:)];
-      [_debuggerCommandField setEnabled: NO];
-      [debuggerView addSubview: _debuggerCommandField];
-      [debuggerTab setView: debuggerView];
-      [_bottomTabView addTabViewItem: debuggerTab];
-      RELEASE (debuggerTab);
-
+      [_issues setup];
+      [_debuggerPane setup];
       NSTabViewItem *terminalTab =
           [[NSTabViewItem alloc] initWithIdentifier: @"terminal"];
       [terminalTab setLabel: @"Terminal"];
@@ -2011,159 +1286,49 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) updateDebuggerViews
 {
-  YCodeDebugger *debugger = _project ? [[_project buildSystem] debugger] : nil;
-  [_debuggerVariablesView setDebugger: debugger];
-  {
-    NSEnumerator *documentEnumerator =
-        [[_editorController openDocuments] objectEnumerator];
-    YCodeEditorDocument *document;
-    while ((document = [documentEnumerator nextObject]) != nil)
-      {
-        YCEditorRulerView *ruler
-            = (YCEditorRulerView *)[[document scrollView] verticalRulerView];
-        [ruler setDebugger: debugger
-                      file: [document filePath]
-                    active: [[_project buildSystem] isDebugging] ||
-                           [debugger isReady]];
-      }
-  }
-  [_debuggerCommandField
-      setEnabled: [debugger isReady] && ![debugger isRunning]];
-  {
-    NSEnumerator *buttonEnumerator =
-        [[_debuggerControls subviews] objectEnumerator];
-    NSButton *button;
-    while ((button = [buttonEnumerator nextObject]) != nil)
-      if ([button action] == @selector (debugAction:))
-        [button
-            setEnabled: [self validateDebuggerAction: @selector (debugAction:)
-                                                tag: [button tag]]];
-  }
-  [_toolbar validateVisibleItems];
-  NSString *activity = [debugger sessionDescription];
-  if (![_lastDebuggerActivity isEqual: activity])
-    {
-      ASSIGN (_lastDebuggerActivity, activity);
-      [self updateBuildStatus: nil];
-    }
+  [_debuggerPane updateDebuggerViews];
 }
 
 - (void) debuggerDidChange: (NSNotification *)notification
 {
-  if (_project && [notification object] == [[_project buildSystem] debugger])
-    [self updateDebuggerViews];
+  [_debuggerPane debuggerDidChange: notification];
 }
 
 - (void) buildSystem: (id)buildSystem didReceiveDebuggerOutput: (NSString *)output
 {
-  NSTextStorage *storage = [_debuggerTextView textStorage];
-  [storage appendAttributedString: [self decodeOutput: output
-                                              stream: @"debugger"]];
-  [_debuggerTextView scrollRangeToVisible: NSMakeRange ([storage length], 0)];
+  [_debuggerPane buildSystem: buildSystem didReceiveDebuggerOutput: output];
 }
 
 - (BOOL) validateDebuggerAction: (SEL)action tag: (NSInteger)tag
 {
-  YCodeBuildSystem *build = [_project buildSystem];
-  if (action == @selector (debugProject:))
-    return _project && ![build isBusy];
-  YCodeDebugger *debugger = [build debugger];
-  if (action == @selector (toggleBreakpoint:))
-    return [debugger
-        canSetBreakpointAtFile: [[_editorController currentDocument] filePath]];
-  if (![build isDebugging] || ![debugger isReady])
-    return NO;
-  return [debugger canPerformAction: (YCodeDebuggerAction)tag];
+  return [_debuggerPane validateDebuggerAction: action tag: tag];
 }
 
 - (IBAction) debugProject: (id)sender
 {
-  if ([self prepareRun] && [self prepareBuild] &&
-      [[_project buildSystem] debug])
-    {
-      [_debuggerTextView setString: @""];
-      [_bottomTabView selectTabViewItemWithIdentifier: @"debugger"];
-    }
+  [_debuggerPane debugProject: sender];
 }
 
 - (IBAction) debugAction: (id)sender
 {
-  if (![[_project buildSystem] isDebugging])
-    return;
-  NSInteger index = [sender tag];
-  if (index >= YCodeDebuggerRun && index <= YCodeDebuggerFrameDown)
-    [[[_project buildSystem] debugger]
-        performAction: (YCodeDebuggerAction)index];
+  [_debuggerPane debugAction: sender];
 }
 
 - (IBAction) debugConsoleCommand: (id)sender
 {
-  if (![[[_project buildSystem] debugger] isReady])
-    return;
-  [self buildSystem: [_project buildSystem]
-      didReceiveDebuggerOutput: [NSString
-                                   stringWithFormat: @"(%@) %@\n",
-                                                    [[[_project buildSystem]
-                                                        debugger] displayName],
-                                                    [sender stringValue]]];
-  [[[_project buildSystem] debugger] consoleCommand: [sender stringValue]];
-  [sender setStringValue: @""];
+  [_debuggerPane debugConsoleCommand: sender];
 }
 
 - (IBAction) toggleBreakpoint: (id)sender
 {
-  YCodeEditorDocument *document = [_editorController currentDocument];
-  if (![self validateDebuggerAction: @selector (toggleBreakpoint:) tag: 0])
-    return;
-  NSString *text = [document content];
-  NSUInteger position = [[document textView] selectedRange].location;
-  NSUInteger offset = 0, line = 1;
-  while (offset < position && offset < [text length])
-    {
-      NSUInteger end;
-      [text getLineStart: NULL
-                     end: &end
-             contentsEnd: NULL
-                forRange: NSMakeRange (offset, 0)];
-      if (end > position || end <= offset)
-        break;
-      offset = end;
-      line++;
-    }
-  [[[_project buildSystem] debugger] toggleBreakpointAtFile: [document filePath]
-                                                       line: line];
-  [self setBottomPanelVisible: YES];
-  [_bottomTabView selectTabViewItemWithIdentifier: @"debugger"];
+  [_debuggerPane toggleBreakpoint: sender];
 }
 
 - (void) buildSystem: (id)buildSystem
       stoppedAtFile: (NSString *)file
                line: (NSUInteger)line
 {
-  if (![_editorController openFile: file])
-    return;
-  YCodeEditorDocument *document = [_editorController currentDocument];
-  NSString *text = [document content];
-  NSUInteger offset = 0, current = 1, end = 0;
-  while (offset < [text length] && current < line)
-    {
-      [text getLineStart: NULL
-                     end: &end
-             contentsEnd: NULL
-                forRange: NSMakeRange (offset, 0)];
-      if (end <= offset)
-        break;
-      offset = end;
-      current++;
-    }
-  [text getLineStart: NULL
-                 end: NULL
-         contentsEnd: &end
-            forRange: NSMakeRange (offset, 0)];
-  [document setSelectedRange: NSMakeRange (offset, end - offset)];
-  [self setBottomPanelVisible: YES];
-  [_bottomTabView selectTabViewItemWithIdentifier: @"debugger"];
-  [self updateDebuggerViews];
+  [_debuggerPane buildSystem: buildSystem stoppedAtFile: file line: line];
 }
 
 - (IBAction) runProject: (id)sender
@@ -2194,21 +1359,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (BOOL) validateToolbarItem: (NSToolbarItem *)item
 {
-  if ([item action] == @selector (selectArchitecture:))
-    return _project != nil && ![[_project buildSystem] isBusy];
-  if ([item action] == @selector (selectBuildTarget:))
-    return [[_project buildTargetNames] count] > 0
-           && ![[_project buildSystem] isBusy];
-  if ([item action] == @selector (debugProject:) ||
-      [item action] == @selector (debugAction:))
-    return [self validateDebuggerAction: [item action] tag: [item tag]];
-  if ([item action] == @selector (stopProject:))
-    return [[_project buildSystem] isBusy];
-  if ([item action] == @selector (runProject:) ||
-      [item action] == @selector (buildProject:) ||
-      [item action] == @selector (cleanProject:))
-    return _project != nil && ![[_project buildSystem] isBusy];
-  return YES;
+  return [_toolbarController validateToolbarItem: item];
 }
 
 - (void) buildSystemDidStartBuild: (id)buildSystem
@@ -2223,16 +1374,7 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
                              repeats: YES]);
   [self refreshTargetSelectors];
   [_ansiDecoders removeAllObjects];
-  [_issuesOutlineView deselectAll: nil];
-  [_buildIssues removeAllObjects];
-  [_issueGroups removeAllObjects];
-  [_issueGroupsByPath removeAllObjects];
-  [self reloadIssueOutline];
-  [_diagnosticOutput setString: @""];
-  [_diagnosticErrors setString: @""];
-  [_buildDirectories removeAllObjects];
-  _collectingBuildIssues = YES;
-  [[_bottomTabView tabViewItemAtIndex: 1] setLabel: @"Issues"];
+  [_issues beginBuild];
   [self appendConsoleOutput: @"Building project...\n"];
 }
 
@@ -2241,11 +1383,11 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   if (success)
     [_navigatorController refreshApplicationIcons];
   [self refreshTargetSelectors];
-  [self finishDiagnostics];
+  [_issues finishDiagnostics];
   [self appendConsoleOutput: success ? @"Build succeeded.\n"
                                     : @"Build failed.\n"];
   [self setBottomPanelVisible: YES];
-  if ([_buildIssues count] > 0)
+  if ([_issues hasIssues])
     [_bottomTabView selectTabViewItemWithIdentifier: @"issues"];
 }
 
@@ -2290,22 +1432,16 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 - (void) buildSystemDidCancel: (id)buildSystem
 {
   [self refreshTargetSelectors];
-  if (_collectingTests)
-    {
-      _collectingTests = NO;
-      [_testStatus setStringValue: @"Tests cancelled."];
-    }
-  [self finishDiagnostics];
+  [_tests cancel];
+  [_issues finishDiagnostics];
   [self appendConsoleOutput: @"Project stopped.\n"];
 }
 
 - (void) buildSystem: (id)buildSystem didReceiveOutput: (NSString *)output
 {
   [self appendConsoleOutput: output];
-  if (_collectingTests)
-    [self consumeTestOutput: output buffer: _testOutput];
-  if (_collectingBuildIssues)
-    [self consumeDiagnostics: output buffer: _diagnosticOutput];
+  [_tests receive: output error: NO];
+  [_issues receive: output error: NO];
 }
 
 - (void) buildSystem: (id)buildSystem didReceiveError: (NSString *)error
@@ -2320,10 +1456,8 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       [_consoleTextView
           scrollRangeToVisible: NSMakeRange ([storage length], 0)];
     }
-  if (_collectingTests)
-    [self consumeTestOutput: error buffer: _testErrors];
-  if (_collectingBuildIssues)
-    [self consumeDiagnostics: error buffer: _diagnosticErrors];
+  [_tests receive: error error: YES];
+  [_issues receive: error error: YES];
 }
 
 #pragma mark - Search and Tests
@@ -2358,12 +1492,8 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
 
 - (void) setupResultNavigators
 {
-  if (_searchResults)
+  if ([_search isInstalled])
     return;
-  _searchResults = [NSMutableArray new];
-  _testResults = [NSMutableArray new];
-  _testOutput = [NSMutableString new];
-  _testErrors = [NSMutableString new];
   NSUInteger index;
   for (index = 1; index <= 2; index++)
     {
@@ -2372,12 +1502,12 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       NSControl *control;
       if (index == 1)
         {
-          _projectSearchField = AUTORELEASE ([[NSSearchField alloc]
+          NSSearchField *field = AUTORELEASE ([[NSSearchField alloc]
               initWithFrame: NSMakeRect (4, NSHeight (bounds) - 30,
                                         MAX (0, NSWidth (bounds) - 8), 24)]);
-          [[_projectSearchField cell] setPlaceholderString: @"Search project"];
-          [[_projectSearchField cell] setSendsWholeSearchString: YES];
-          control = _projectSearchField;
+          [[field cell] setPlaceholderString: @"Search project"];
+          [[field cell] setSendsWholeSearchString: YES];
+          control = field;
           [control setAction: @selector (searchProject:)];
         }
       else
@@ -2416,510 +1546,61 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       [table setGridStyleMask: NSTableViewGridNone];
       [table setRowHeight: 38];
       [[column dataCell] setWraps: YES];
-      [table setDataSource: (id)self];
-      [table setDelegate: (id)self];
       NSScrollView *scrollView = YCodeScrollViewWithDocumentView (table);
       // An empty table shrinks to its rows; the viewport must retain the
       // full area below the search controls rather than the table's frame.
       [scrollView setFrame: resultsFrame];
       [view addSubview: scrollView];
       if (index == 1)
-        {
-          _searchResultsTable = table;
-          _searchStatus = status;
-        }
+        [_search installTable: table
+                       status: status
+                        field: (NSSearchField *)control];
       else
-        {
-          _testResultsTable = table;
-          _testStatus = status;
-          [table setTarget: self];
-          [table setAction: @selector (openTestResult:)];
-          [table setDoubleAction: @selector (openTestResult:)];
-        }
+        [_tests installTable: table status: status];
     }
 }
 
 - (NSArray *) projectSearchPaths
 {
-  [_navigatorController reloadProjectTree];
-  NSMutableArray *pending =
-      [NSMutableArray arrayWithArray: [_navigatorController rootItems]];
-  NSMutableSet *paths = [NSMutableSet set];
-  while ([pending count])
-    {
-      YCodeProjectNavigatorItem *item =
-          [[[pending lastObject] retain] autorelease];
-      [pending removeLastObject];
-      [pending addObjectsFromArray: [item children]];
-      NSString *path =
-          [_navigatorController resolvedFilePathForNavigatorItem: item];
-      if (path)
-        {
-          BOOL directory = NO;
-          if ([[NSFileManager defaultManager] fileExistsAtPath: path
-                                                   isDirectory: &directory]
-              && directory)
-            {
-              NSDirectoryEnumerator *files =
-                  [[NSFileManager defaultManager] enumeratorAtPath: path];
-              NSString *relative;
-              while ((relative = [files nextObject]) != nil)
-                {
-                  NSString *child =
-                      [path stringByAppendingPathComponent: relative];
-                  BOOL childDirectory = NO;
-                  if ([[NSFileManager defaultManager]
-                          fileExistsAtPath: child
-                               isDirectory: &childDirectory]
-                      && !childDirectory)
-                    [paths addObject: child];
-                }
-            }
-          else
-            [paths addObject: path];
-        }
-    }
-  return [[paths allObjects] sortedArrayUsingSelector: @selector (compare:)];
+  return [_search projectSearchPaths];
 }
 
 - (IBAction) searchProject: (id)sender
 {
-  [_searchResultsTable deselectAll: nil];
-  [_searchResults removeAllObjects];
-  NSString *query = [_projectSearchField stringValue];
-  if ([query length] && _project)
-    {
-      NSEnumerator *enumerator = [[self projectSearchPaths] objectEnumerator];
-      NSString *path;
-      while ((path = [enumerator nextObject]) != nil)
-        {
-          NSString *text = nil;
-          NSEnumerator *documents =
-              [[_editorController openDocuments] objectEnumerator];
-          YCodeEditorDocument *document;
-          while ((document = [documents nextObject]) != nil)
-            if ([[document filePath] isEqual: path]
-                && ![document isImageDocument])
-              text = [document content];
-          NSStringEncoding encoding;
-          if (!text)
-            text = [NSString stringWithContentsOfFile: path
-                                         usedEncoding: &encoding
-                                                error: NULL];
-          if (!text ||
-              [text
-                  rangeOfString: [NSString stringWithFormat: @"%C", (unichar)0]]
-                      .location
-                  != NSNotFound)
-            continue;
-          NSString *displayPath = path;
-          NSString *prefix =
-              [[_project projectDirectoryPath] stringByAppendingString: @"/"];
-          if ([path hasPrefix: prefix])
-            displayPath = [path substringFromIndex: [prefix length]];
-          NSUInteger offset = 0, line = 1;
-          while (offset < [text length])
-            {
-              NSUInteger end, contentsEnd;
-              [text getLineStart: NULL
-                             end: &end
-                     contentsEnd: &contentsEnd
-                        forRange: NSMakeRange (offset, 0)];
-              NSRange remaining = NSMakeRange (offset, contentsEnd - offset);
-              while (remaining.length)
-                {
-                  NSRange match = [text rangeOfString: query
-                                              options: NSCaseInsensitiveSearch
-                                                range: remaining];
-                  if (match.location == NSNotFound)
-                    break;
-                  [_searchResults
-                      addObject: [NSDictionary
-                                    dictionaryWithObjectsAndKeys:
-                                        path, @"path",
-                                        [NSValue valueWithRange: match],
-                                        @"range",
-                                        [NSString
-                                            stringWithFormat:
-                                                @"%@:%lu\n%@", displayPath,
-                                                (unsigned long)line,
-                                                [text substringWithRange:
-                                                          NSMakeRange (
-                                                              offset,
-                                                              contentsEnd
-                                                                  - offset)]],
-                                        @"display", nil]];
-                  remaining = NSMakeRange (NSMaxRange (match),
-                                           contentsEnd - NSMaxRange (match));
-                }
-              offset = end;
-              line++;
-            }
-        }
-    }
-  [_searchResultsTable reloadData];
-  [_searchStatus
-      setStringValue: [NSString stringWithFormat: @"%lu matches",
-                                                (unsigned long)
-                                                    [_searchResults count]]];
+  [_search searchProject: sender];
 }
 
 - (void) openSearchResult: (id)sender
 {
-  NSInteger row = [_searchResultsTable selectedRow];
-  if (row < 0 || row >= (NSInteger)[_searchResults count])
-    return;
-  NSDictionary *result = [_searchResults objectAtIndex: row];
-  if (![_editorController openFile: [result objectForKey: @"path"]])
-    return;
-  YCodeEditorDocument *document = [_editorController currentDocument];
-  NSRange range = [[result objectForKey: @"range"] rangeValue];
-  if (NSMaxRange (range) <= [[document content] length])
-    [document setSelectedRange: range];
-  [[self window] makeFirstResponder: [document textView]];
+  [_search openSearchResult: sender];
 }
 
 - (void) openTestResult: (id)sender
 {
-  NSInteger row = [_testResultsTable selectedRow];
-  if (!_project || row < 0 || row >= (NSInteger)[_testResults count])
-    return;
-  NSString *name = [[_testResults objectAtIndex: row] objectForKey: @"name"];
-  NSString *className = nil, *methodName = nil;
-  NSRegularExpression *identifier = [NSRegularExpression
-      regularExpressionWithPattern: @"\\[([^ ]+) +([^] ]+)\\]"
-                           options: 0
-                             error: NULL];
-  NSTextCheckingResult *identity =
-      [identifier firstMatchInString: name
-                             options: 0
-                               range: NSMakeRange (0, [name length])];
-  if (identity)
-    {
-      className = [name substringWithRange: [identity rangeAtIndex: 1]];
-      methodName = [name substringWithRange: [identity rangeAtIndex: 2]];
-    }
-  else
-    {
-      NSArray *parts = [name componentsSeparatedByString: @"."];
-      if ([parts count] >= 2)
-        {
-          className = [parts objectAtIndex: [parts count] - 2];
-          methodName = [parts lastObject];
-          if ([methodName hasSuffix: @"()"])
-            methodName = [methodName substringToIndex: [methodName length] - 2];
-        }
-    }
-  if (![className length] || ![methodName length])
-    return;
-  NSString *escapedClass =
-      [NSRegularExpression escapedPatternForString: className];
-  NSString *escapedMethod =
-      [NSRegularExpression escapedPatternForString: methodName];
-  NSRegularExpression *ignored = [NSRegularExpression
-      regularExpressionWithPattern:
-          @"//[^\\r\\n]*|/\\*[\\s\\S]*?\\*/|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'"
-                           options: 0
-                             error: NULL];
-  NSMutableArray *locations = [NSMutableArray array];
-  NSEnumerator *paths = [[self projectSearchPaths] objectEnumerator];
-  NSString *path;
-  while ((path = [paths nextObject]) != nil)
-    {
-      NSString *extension = [[path pathExtension] lowercaseString];
-      BOOL swift = [extension isEqual: @"swift"];
-      if (!swift && ![extension isEqual: @"m"] && ![extension isEqual: @"mm"])
-        continue;
-      NSString *text = nil;
-      NSEnumerator *documents =
-          [[_editorController openDocuments] objectEnumerator];
-      YCodeEditorDocument *document;
-      while ((document = [documents nextObject]) != nil)
-        if ([[document filePath] isEqual: path])
-          text = [document content];
-      NSStringEncoding encoding;
-      if (!text)
-        text = [NSString stringWithContentsOfFile: path
-                                     usedEncoding: &encoding
-                                            error: NULL];
-      if (!text)
-        continue;
-      // Mask comments and strings without changing source offsets.
-      NSMutableString *source = [[text mutableCopy] autorelease];
-      NSEnumerator *comments = [[ignored
-          matchesInString: text
-                  options: 0
-                    range: NSMakeRange (0, [text length])] objectEnumerator];
-      NSTextCheckingResult *match;
-      while ((match = [comments nextObject]) != nil)
-        {
-          NSRange range = [match range];
-          NSMutableString *spaces = [NSMutableString string];
-          NSUInteger i;
-          for (i = range.location; i < NSMaxRange (range); i++)
-            {
-              unichar c = [text characterAtIndex: i];
-              [spaces
-                  appendFormat: @"%C",
-                               (unichar)((c == '\n' || c == '\r') ? c : ' ')];
-            }
-          [source replaceCharactersInRange: range withString: spaces];
-        }
-      NSString *classPattern
-          = swift ? [NSString stringWithFormat:
-                                  @"\\b(?:class|extension)\\s+%@\\b[^{}]*\\{",
-                                  escapedClass]
-                  : [NSString stringWithFormat: @"@implementation\\s+%@\\b",
-                                               escapedClass];
-      NSString *methodPattern
-          = swift ? [NSString stringWithFormat: @"\\bfunc\\s+(%@)\\s*\\(",
-                                               escapedMethod]
-                  : [NSString stringWithFormat:
-                                  @"-\\s*\\(\\s*void\\s*\\)\\s*(%@)\\s*\\{",
-                                  escapedMethod];
-      NSRegularExpression *classes =
-          [NSRegularExpression regularExpressionWithPattern: classPattern
-                                                    options: 0
-                                                      error: NULL];
-      NSRegularExpression *methods =
-          [NSRegularExpression regularExpressionWithPattern: methodPattern
-                                                    options: 0
-                                                      error: NULL];
-      NSEnumerator *implementations = [[classes
-          matchesInString: source
-                  options: 0
-                    range: NSMakeRange (0, [source length])] objectEnumerator];
-      while ((match = [implementations nextObject]) != nil)
-        {
-          NSUInteger start = NSMaxRange ([match range]), end = [source length];
-          if (swift)
-            {
-              NSUInteger i, depth = 1;
-              for (i = start; i < [source length]; i++)
-                {
-                  unichar c = [source characterAtIndex: i];
-                  if (c == '{')
-                    depth++;
-                  else if (c == '}' && --depth == 0)
-                    {
-                      end = i;
-                      break;
-                    }
-                }
-            }
-          else
-            {
-              NSRange close =
-                  [source rangeOfString: @"@end"
-                                options: 0
-                                  range: NSMakeRange (start, end - start)];
-              if (close.location == NSNotFound)
-                continue;
-              end = close.location;
-            }
-          NSTextCheckingResult *method =
-              [methods firstMatchInString: source
-                                  options: 0
-                                    range: NSMakeRange (start, end - start)];
-          if (method)
-            [locations
-                addObject: [NSDictionary
-                              dictionaryWithObjectsAndKeys:
-                                  path, @"path",
-                                  [NSValue
-                                      valueWithRange: [method rangeAtIndex: 1]],
-                                  @"range", nil]];
-        }
-    }
-  if ([locations count] != 1)
-    {
-      [_testStatus setStringValue: [locations count]
-                                      ? @"Multiple test definitions found."
-                                      : @"Test source could not be found."];
-      return;
-    }
-  NSDictionary *location = [locations objectAtIndex: 0];
-  if ([_editorController openFile: [location objectForKey: @"path"]])
-    {
-      YCodeEditorDocument *document = [_editorController currentDocument];
-      NSRange range = [[location objectForKey: @"range"] rangeValue];
-      [document setSelectedRange: range];
-      NSTextView *textView = [document textView];
-      [[self window] makeFirstResponder: textView];
-      NSLayoutManager *layout = [textView layoutManager];
-      NSRange glyphs = [layout glyphRangeForCharacterRange: range
-                                      actualCharacterRange: NULL];
-      NSRect methodRect =
-          [layout boundingRectForGlyphRange: glyphs
-                            inTextContainer: [textView textContainer]];
-      methodRect.origin.y += [textView textContainerOrigin].y;
-      NSRect visible = [textView visibleRect];
-      CGFloat y = NSMidY (methodRect) - NSHeight (visible) / 2;
-      y = MAX (NSMinY ([textView bounds]),
-               MIN (y, NSMaxY ([textView bounds]) - NSHeight (visible)));
-      [textView scrollPoint: NSMakePoint (NSMinX (visible), y)];
-    }
+  [_tests openTestResult: sender];
 }
 
 - (IBAction) testProject: (id)sender
 {
-  if (!_project)
-    {
-      [_testStatus setStringValue: @"Open a project to run tests."];
-      return;
-    }
-  if ([[_project buildSystem] isBusy])
-    {
-      [_testStatus setStringValue: @"Project is busy. Stop it first."];
-      return;
-    }
-  if ([self prepareBuild])
-    [[_project buildSystem] test];
-  else
-    [_testStatus setStringValue: @"Tests cancelled. See console."];
+  [_tests testProject: sender];
 }
 
 - (void) buildSystemDidStartTests: (id)buildSystem
 {
-  [self refreshTargetSelectors];
-  [_testResults removeAllObjects];
-  [_testOutput setString: @""];
-  [_testErrors setString: @""];
-  [_testResultsTable reloadData];
-  _collectingTests = YES;
-  [_testStatus setStringValue: @"Running tests…"];
-  [_navigatorTabView selectTabViewItemWithIdentifier: @"test"];
-  [self setBottomPanelVisible: YES];
-}
-
-- (void) consumeTestOutput: (NSString *)output buffer: (NSMutableString *)buffer
-{
-  [buffer appendString: output];
-  NSRange newline;
-  while ((newline = [buffer rangeOfString: @"\n"]).location != NSNotFound)
-    {
-      NSString *line = [buffer substringToIndex: newline.location];
-      [buffer deleteCharactersInRange: NSMakeRange (0, NSMaxRange (newline))];
-      NSString *name = nil;
-      NSString *status = nil;
-      NSRange start = [line rangeOfString: @"Test Case '"];
-      if (start.location != NSNotFound)
-        {
-          NSString *tail = [line substringFromIndex: NSMaxRange (start)];
-          NSRange quote = [tail rangeOfString: @"'"];
-          if (quote.location == NSNotFound)
-            continue;
-          name = [tail substringToIndex: quote.location];
-          NSString *state = [tail substringFromIndex: NSMaxRange (quote)];
-          if ([state rangeOfString: @"passed"].location != NSNotFound)
-            status = @"Passed";
-          else if ([state rangeOfString: @"failed"].location != NSNotFound)
-            status = @"Failed";
-          else if ([state rangeOfString: @"skipped"].location != NSNotFound)
-            status = @"Skipped";
-          else if ([state rangeOfString: @"started"].location != NSNotFound)
-            status = @"Running";
-        }
-      else
-        {
-          start = [line rangeOfString: @"XCTest:"];
-          if (start.location == NSNotFound)
-            continue;
-          NSString *tail = [[line substringFromIndex: NSMaxRange (start)]
-              stringByTrimmingCharactersInSet:
-                  [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-          if ([tail hasSuffix: @" PASSED"])
-            status = @"Passed";
-          else if ([tail hasSuffix: @" FAILED"])
-            status = @"Failed";
-          if (status)
-            name = [tail substringToIndex: [tail length] - 7];
-        }
-      if (!status)
-        continue;
-      NSDictionary *result = [NSDictionary
-          dictionaryWithObjectsAndKeys: name, @"name", status, @"status",
-                                       [NSString stringWithFormat: @"%@: %@",
-                                                                  status,
-                                                                  name],
-                                       @"display", nil];
-      NSUInteger index;
-      for (index = 0; index < [_testResults count]; index++)
-        if ([[[_testResults objectAtIndex: index] objectForKey: @"name"]
-                isEqual: name])
-          break;
-      if (index == [_testResults count])
-        [_testResults addObject: result];
-      else
-        [_testResults replaceObjectAtIndex: index withObject: result];
-    }
-  [_testResultsTable reloadData];
+  [_tests buildSystemDidStartTests: buildSystem];
 }
 
 - (void) buildSystemDidFinishTests: (id)buildSystem success: (BOOL)success
 {
-  [self refreshTargetSelectors];
-  [self consumeTestOutput: @"\n" buffer: _testOutput];
-  [self consumeTestOutput: @"\n" buffer: _testErrors];
-  _collectingTests = NO;
-  NSUInteger passed = 0, failed = 0, skipped = 0;
-  NSEnumerator *enumerator = [_testResults objectEnumerator];
-  NSDictionary *result;
-  while ((result = [enumerator nextObject]) != nil)
-    {
-      NSString *status = [result objectForKey: @"status"];
-      if ([status isEqual: @"Passed"])
-        passed++;
-      else if ([status isEqual: @"Failed"])
-        failed++;
-      else if ([status isEqual: @"Skipped"])
-        skipped++;
-    }
-  NSString *summary
-      = success ? [NSString
-                      stringWithFormat: @"%lu passed, %lu failed, %lu skipped",
-                                       (unsigned long)passed,
-                                       (unsigned long)failed,
-                                       (unsigned long)skipped]
-                : @"Tests failed. See console.";
-  if (success && ![_testResults count])
-    summary = @"No XCTest results. See console.";
-  if (!success && ![_testResults count])
-    {
-      NSString *details = [[buildSystem buildErrors]
-          stringByTrimmingCharactersInSet:
-              [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-      if (![details length])
-        details = @"Build or test runner failed. See console for details.";
-      [_testResults
-          addObject: [NSDictionary dictionaryWithObjectsAndKeys:
-                                      @"Test run", @"name", @"Failed",
-                                      @"status",
-                                      [@"Unable to run tests: "
-                                          stringByAppendingString: details],
-                                      @"display", nil]];
-      [_testResultsTable reloadData];
-    }
-  [_testStatus setStringValue: summary];
-  [_testStatus setToolTip: summary];
+  [_tests buildSystemDidFinishTests: buildSystem success: success];
 }
 
 #pragma mark - Build Issues
 
-- (void) sizeIssuesColumn: (NSNotification *)notification
-{
-  CGFloat width = [[_issuesOutlineView enclosingScrollView] contentSize].width;
-  if (width <= 0)
-    return;
-  NSTableColumn *column = [[_issuesOutlineView tableColumns] objectAtIndex: 0];
-  if (fabs ([column width] - MAX (80, width - 3)) > 0.5)
-    [column setWidth: MAX (80, width - 3)];
-}
-
 - (void) tabView: (NSTabView *)tabView didSelectTabViewItem: (NSTabViewItem *)item
 {
   if (tabView == _bottomTabView)
-    [self sizeIssuesColumn: nil];
+    [_issues sizeIssuesColumn: nil];
   if (tabView == _bottomTabView && [[item identifier] isEqual: @"terminal"]
       && _project)
     {
@@ -2956,462 +1637,9 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
       didSelectTabViewItem: [_bottomTabView selectedTabViewItem]];
 }
 
-- (void) consumeDiagnostics: (NSString *)output buffer: (NSMutableString *)buffer
-{
-  NSUInteger previousCount = [_buildIssues count];
-  [buffer appendString: output];
-  NSRange newline;
-  while ((newline = [buffer rangeOfString: @"\n"]).location != NSNotFound)
-    {
-      NSString *line = [buffer substringToIndex: newline.location];
-      NSAttributedString *styled =
-          [self decodeOutput: line
-                      stream: buffer == _diagnosticOutput ? @"issueOutput"
-                                                         : @"issueErrors"];
-      NSString *plain = [styled string];
-      NSCharacterSet *space =
-          [NSCharacterSet whitespaceAndNewlineCharacterSet];
-      NSUInteger first = 0, last = [plain length];
-      while (first < last &&
-             [space characterIsMember: [plain characterAtIndex: first]])
-        first++;
-      while (last > first &&
-             [space characterIsMember: [plain characterAtIndex: last - 1]])
-        last--;
-      styled = [styled
-          attributedSubstringFromRange: NSMakeRange (first, last - first)];
-      plain = [styled string];
-      NSUInteger count = [_buildIssues count];
-      [self parseDiagnosticLine: plain];
-      if ([_buildIssues count] > count)
-        {
-          NSMutableDictionary *issue =
-              [[[_buildIssues lastObject] mutableCopy] autorelease];
-          NSTextCheckingResult *match = [_diagnosticPattern
-              firstMatchInString: plain
-                         options: 0
-                           range: NSMakeRange (0, [plain length])];
-          NSUInteger severity = 4, message = 5;
-          if (!match)
-            {
-              match = [_toolDiagnosticPattern
-                  firstMatchInString: plain
-                             options: 0
-                               range: NSMakeRange (0, [plain length])];
-              severity = 2;
-              message = 3;
-            }
-          NSMutableAttributedString *display
-              = AUTORELEASE ([[NSMutableAttributedString alloc]
-                  initWithAttributedString:
-                      [styled attributedSubstringFromRange:
-                                  [match rangeAtIndex: severity]]]);
-          [display
-              appendAttributedString:
-                  AUTORELEASE ([[NSAttributedString alloc]
-                      initWithString:
-                          [@": " stringByAppendingString:
-                                     [[issue objectForKey: @"location"]
-                                         stringByAppendingString: @"\n"]]])];
-          [display
-              appendAttributedString: [styled
-                                         attributedSubstringFromRange:
-                                             [match rangeAtIndex: message]]];
-          [YCodePreferences applyFont: [YCodePreferences fontForPane: @"Issues"]
-                               toText: display];
-          [issue setObject: display forKey: @"display"];
-          [self applyColorToIssue: issue];
-          [_buildIssues replaceObjectAtIndex: count withObject: issue];
-          NSString *path = [issue objectForKey: @"path"];
-          NSString *key = path ?: @"";
-          YCodeBuildIssueItem *group = [_issueGroupsByPath objectForKey: key];
-          if (!group)
-            {
-              group = AUTORELEASE (
-                  [[YCodeBuildIssueItem alloc] initWithPath: path]);
-              [_issueGroupsByPath setObject: group forKey: key];
-              [_issueGroups addObject: group];
-            }
-          [group addIssue: issue];
-        }
-      [buffer deleteCharactersInRange: NSMakeRange (0, NSMaxRange (newline))];
-    }
-  if (previousCount == [_buildIssues count])
-    return;
-  [self reloadIssueOutline];
-  [[_bottomTabView tabViewItemAtIndex: 1]
-      setLabel: [NSString
-                   stringWithFormat: @"Issues (%lu)",
-                                    (unsigned long)[_buildIssues count]]];
-}
-
-- (void) finishDiagnostics
-{
-  if (!_collectingBuildIssues)
-    return;
-  // stdout and stderr can each end with an unterminated diagnostic.
-  [self consumeDiagnostics: @"\n" buffer: _diagnosticOutput];
-  [self consumeDiagnostics: @"\n" buffer: _diagnosticErrors];
-  _collectingBuildIssues = NO;
-}
-
-- (void) parseDiagnosticLine: (NSString *)line
-{
-  line = [line
-      stringByTrimmingCharactersInSet: [NSCharacterSet
-                                          whitespaceAndNewlineCharacterSet]];
-  NSTextCheckingResult *directory =
-      [_directoryPattern firstMatchInString: line
-                                    options: 0
-                                      range: NSMakeRange (0, [line length])];
-  if (directory)
-    {
-      NSString *path = [line substringWithRange: [directory rangeAtIndex: 2]];
-      if ([[line substringWithRange: [directory rangeAtIndex: 1]]
-              isEqualToString: @"Entering"])
-        {
-          if (![path isAbsolutePath])
-            {
-              NSString *base = [_buildDirectories lastObject]
-                                   ?: [_project projectDirectoryPath];
-              path = [base stringByAppendingPathComponent: path];
-            }
-          [_buildDirectories addObject: [path stringByStandardizingPath]];
-        }
-      else if ([_buildDirectories count])
-        {
-          [_buildDirectories removeLastObject];
-        }
-      return;
-    }
-  NSTextCheckingResult *match =
-      [_diagnosticPattern firstMatchInString: line
-                                     options: 0
-                                       range: NSMakeRange (0, [line length])];
-  if (!match)
-    {
-      NSTextCheckingResult *tool = [_toolDiagnosticPattern
-          firstMatchInString: line
-                     options: 0
-                       range: NSMakeRange (0, [line length])];
-      if (tool)
-        {
-          NSRange name = [tool rangeAtIndex: 1];
-          [_buildIssues
-              addObject: [NSDictionary
-                            dictionaryWithObjectsAndKeys:
-                                [line
-                                    substringWithRange: [tool rangeAtIndex: 2]],
-                                @"severity",
-                                [line
-                                    substringWithRange: [tool rangeAtIndex: 3]],
-                                @"message",
-                                name.location == NSNotFound
-                                    ? @"Build"
-                                    : [line substringWithRange: name],
-                                @"location", nil]];
-        }
-      return;
-    }
-  NSString *path = [line substringWithRange: [match rangeAtIndex: 1]];
-  if (![path isAbsolutePath])
-    {
-      NSString *base =
-          [_buildDirectories lastObject] ?: [_project projectDirectoryPath];
-      path = [base stringByAppendingPathComponent: path];
-    }
-  if (!path)
-    return;
-  path = [path stringByStandardizingPath];
-  NSInteger lineNumber =
-      [[line substringWithRange: [match rangeAtIndex: 2]] integerValue];
-  NSRange columnRange = [match rangeAtIndex: 3];
-  NSInteger column
-      = columnRange.location == NSNotFound
-            ? 0
-            : [[line substringWithRange: columnRange] integerValue];
-  NSString *location = [NSString
-      stringWithFormat: @"%@:%ld", [path lastPathComponent], (long)lineNumber];
-  if (column > 0)
-    location = [location stringByAppendingFormat: @":%ld", (long)column];
-  NSDictionary *issue = [NSDictionary
-      dictionaryWithObjectsAndKeys: path, @"path",
-                                   [NSNumber numberWithInteger: lineNumber],
-                                   @"line",
-                                   [NSNumber numberWithInteger: column],
-                                   @"column", location, @"location",
-                                   [line
-                                       substringWithRange: [match
-                                                              rangeAtIndex: 4]],
-                                   @"severity",
-                                   [line
-                                       substringWithRange: [match
-                                                              rangeAtIndex: 5]],
-                                   @"message", nil];
-  [_buildIssues addObject: issue];
-}
-
-- (void) reloadIssueOutline
-{
-  NSEnumerator *enumerator;
-  YCodeBuildIssueItem *group;
-  NSInteger row = [_issuesOutlineView selectedRow];
-  id selected = row >= 0 ? [[_issuesOutlineView itemAtRow: row] retain] : nil;
-  _updatingIssueOutline = YES;
-  [_issuesOutlineView reloadData];
-  enumerator = [_issueGroups objectEnumerator];
-  while ((group = [enumerator nextObject]) != nil)
-    if ([group isExpanded])
-      {
-        [_issuesOutlineView expandItem: group];
-        NSEnumerator *children = [[group children] objectEnumerator];
-        YCodeBuildIssueItem *severity;
-        while ((severity = [children nextObject]) != nil)
-          if ([severity isExpanded])
-            [_issuesOutlineView expandItem: severity];
-      }
-  row = selected ? [_issuesOutlineView rowForItem: selected] : -1;
-  if (row >= 0)
-    [_issuesOutlineView selectRowIndexes: [NSIndexSet indexSetWithIndex: row]
-                    byExtendingSelection: NO];
-  else
-    [_issuesOutlineView deselectAll: nil];
-  _updatingIssueOutline = NO;
-  RELEASE (selected);
-}
-
-- (NSInteger) outlineView: (NSOutlineView *)outlineView
-    numberOfChildrenOfItem: (id)item
-{
-  return item ? [[item children] count] : [_issueGroups count];
-}
-
-- (id) outlineView: (NSOutlineView *)outlineView
-            child: (NSInteger)index
-           ofItem: (id)item
-{
-  return [(item ? [item children] : _issueGroups) objectAtIndex: index];
-}
-
-- (BOOL) outlineView: (NSOutlineView *)outlineView isItemExpandable: (id)item
-{
-  return [item isGroup];
-}
-
-- (id) outlineView: (NSOutlineView *)outlineView
-    objectValueForTableColumn: (NSTableColumn *)column
-                       byItem: (id)item
-{
-  if (![item isGroup])
-    return [[item issue] objectForKey: @"display"];
-  NSString *label = [item path];
-  NSString *prefix =
-      [[_project projectDirectoryPath] stringByAppendingString: @"/"];
-  if ([prefix length] && [label hasPrefix: prefix])
-    label = [label substringFromIndex: [prefix length]];
-  NSString *severity = [item severity];
-  if (severity)
-    label = [severity isEqual: @"error"]     ? @"Errors"
-            : [severity isEqual: @"warning"] ? @"Warnings"
-                                            : @"Notes";
-  NSUInteger count = [item issueCount];
-  NSString *title =
-      [NSString stringWithFormat: @"%@ (%lu %@)", label ?: @"Build tools",
-                                 (unsigned long)count,
-                                 count == 1 ? @"issue" : @"issues"];
-  NSDictionary *attributes = [NSDictionary
-      dictionaryWithObjectsAndKeys: severity
-                                       ? [YCodePreferences
-                                             issueColorForSeverity: severity]
-                                       : [NSColor whiteColor],
-                                   NSForegroundColorAttributeName,
-                                   [YCodePreferences fontForPane: @"Issues"],
-                                   NSFontAttributeName, nil];
-  return AUTORELEASE ([[NSAttributedString alloc] initWithString: title
-                                                      attributes: attributes]);
-}
-
-- (CGFloat) outlineView: (NSOutlineView *)outlineView heightOfRowByItem: (id)item
-{
-  if (![item isGroup])
-    return [outlineView rowHeight];
-  NSFont *font = [YCodePreferences fontForPane: @"Issues"];
-  return MAX (24,
-              ceil ([font ascender] - [font descender] + [font leading] + 8));
-}
-
-- (void) outlineViewItemDidExpand: (NSNotification *)notification
-{
-  if (_updatingIssueOutline || [notification object] != _issuesOutlineView)
-    return;
-  YCodeBuildIssueItem *item =
-      [[notification userInfo] objectForKey: @"NSObject"];
-  [item setExpanded: YES];
-  if (![item severity])
-    {
-      NSEnumerator *children = [[item children] objectEnumerator];
-      YCodeBuildIssueItem *child;
-      while ((child = [children nextObject]) != nil)
-        if ([child isExpanded])
-          [_issuesOutlineView expandItem: child];
-    }
-}
-
-- (void) outlineViewItemDidCollapse: (NSNotification *)notification
-{
-  if (!_updatingIssueOutline && [notification object] == _issuesOutlineView)
-    [[[notification userInfo] objectForKey: @"NSObject"] setExpanded: NO];
-}
-
-- (void) outlineViewSelectionDidChange: (NSNotification *)notification
-{
-  if ([notification object] == _issuesOutlineView && !_updatingIssueOutline)
-    [self openBuildIssue: nil];
-}
-
-- (NSString *) outlineView: (NSOutlineView *)outlineView
-           toolTipForCell: (NSCell *)cell
-                     rect: (NSRectPointer)rect
-              tableColumn: (NSTableColumn *)column
-                     item: (id)item
-            mouseLocation: (NSPoint)point
-{
-  return [self tableView: outlineView
-          toolTipForCell: cell
-                    rect: rect
-             tableColumn: column
-                     row: [outlineView rowForItem: item]
-           mouseLocation: point];
-}
-
-- (NSInteger) numberOfRowsInTableView: (NSTableView *)tableView
-{
-  if (tableView == _searchResultsTable)
-    return [_searchResults count];
-  if (tableView == _testResultsTable)
-    return [_testResults count];
-  return 0;
-}
-
-- (id) tableView: (NSTableView *)tableView
-    objectValueForTableColumn: (NSTableColumn *)column
-                          row: (NSInteger)row
-{
-  if (tableView == _searchResultsTable || tableView == _testResultsTable)
-    {
-      NSArray *results
-          = tableView == _searchResultsTable ? _searchResults : _testResults;
-      if (row < 0 || row >= (NSInteger)[results count])
-        return nil;
-      return [[results objectAtIndex: row] objectForKey: @"display"];
-    }
-  return nil;
-}
-
-- (void) tableView: (NSTableView *)tableView
-    willDisplayCell: (id)cell
-     forTableColumn: (NSTableColumn *)column
-                row: (NSInteger)row
-{
-  if (tableView != _testResultsTable)
-    return;
-  NSString *status = nil;
-  if (row >= 0 && row < (NSInteger)[_testResults count])
-    status = [[_testResults objectAtIndex: row] objectForKey: @"status"];
-  NSColor *color = [NSColor controlTextColor];
-  if ([status isEqualToString: @"Failed"])
-    color = [NSColor redColor];
-  else if ([status isEqualToString: @"Passed"])
-    color = [NSColor greenColor];
-  [cell setTextColor: color];
-}
-
-- (NSString *) tableView: (NSTableView *)tableView
-         toolTipForCell: (NSCell *)cell
-                   rect: (NSRectPointer)rect
-            tableColumn: (NSTableColumn *)column
-                    row: (NSInteger)row
-          mouseLocation: (NSPoint)point
-{
-  if (tableView == _searchResultsTable || tableView == _testResultsTable)
-    {
-      NSArray *results
-          = tableView == _searchResultsTable ? _searchResults : _testResults;
-      if (row < 0 || row >= (NSInteger)[results count])
-        return nil;
-      return [[results objectAtIndex: row] objectForKey: @"display"];
-    }
-  if (tableView != _issuesOutlineView || row < 0
-      || row >= [_issuesOutlineView numberOfRows])
-    return nil;
-  YCodeBuildIssueItem *item = [_issuesOutlineView itemAtRow: row];
-  if ([item isGroup])
-    return [item path] ?: @"Build-tool diagnostics without a source location";
-  NSDictionary *issue = [item issue];
-  if (![issue objectForKey: @"path"])
-    return [issue objectForKey: @"message"];
-  return
-      [NSString stringWithFormat: @"%@:%@:%@\n%@", [issue objectForKey: @"path"],
-                                 [issue objectForKey: @"line"],
-                                 [issue objectForKey: @"column"],
-                                 [issue objectForKey: @"message"]];
-}
-
-- (void) tableViewSelectionDidChange: (NSNotification *)notification
-{
-  if ([notification object] == _searchResultsTable)
-    [self openSearchResult: nil];
-  if ([notification object] == _testResultsTable)
-    [self openTestResult: nil];
-}
-
 - (void) openBuildIssue: (id)sender
 {
-  NSInteger row = [_issuesOutlineView selectedRow];
-  if (_updatingIssueOutline || row < 0
-      || row >= [_issuesOutlineView numberOfRows])
-    return;
-  NSDictionary *issue = [[_issuesOutlineView itemAtRow: row] issue];
-  NSString *path = [issue objectForKey: @"path"];
-  if (!path)
-    return;
-  if (![_editorController openFile: path])
-    {
-      [self
-          appendConsoleOutput:
-              [NSString stringWithFormat: @"Unable to open issue source: %@\n",
-                                         path]];
-      return;
-    }
-  YCodeEditorDocument *document = [_editorController currentDocument];
-  NSString *text = [document content];
-  NSUInteger index = 0, lineNumber = 1, end = 0, contentsEnd = 0;
-  NSUInteger requestedLine
-      = MAX (1, [[issue objectForKey: @"line"] integerValue]);
-  while (index < [text length] && lineNumber < requestedLine)
-    {
-      [text getLineStart: NULL
-                     end: &end
-             contentsEnd: NULL
-                forRange: NSMakeRange (index, 0)];
-      if (end <= index)
-        break;
-      index = end;
-      lineNumber++;
-    }
-  [text getLineStart: NULL
-                 end: &end
-         contentsEnd: &contentsEnd
-            forRange: NSMakeRange (index, 0)];
-  NSUInteger column = [[issue objectForKey: @"column"] unsignedIntegerValue];
-  NSRange selection = NSMakeRange (index, contentsEnd - index);
-  if (column > 0)
-    {
-      selection.location += MIN (column - 1, contentsEnd - index);
-      selection.length = selection.location < contentsEnd ? 1 : 0;
-    }
-  [document setSelectedRange: selection];
-  [[self window] makeFirstResponder: [document textView]];
+  [_issues openBuildIssue: sender];
 }
 
 #pragma mark - Controllers
@@ -3426,191 +1654,24 @@ YCodeScrollViewWithDocumentView (NSView *documentView)
   return _editorController;
 }
 
-#pragma mark - NSToolbarDelegate
-
-- (NSArray *) toolbarAllowedItemIdentifiers: (NSToolbar *)toolbar
+- (NSTabView *) bottomTabView
 {
-  return
-      [NSArray arrayWithObjects: @"clean", @"build", @"run", @"debug", @"stop",
-                                @"pause", @"continue", @"next", @"stepInto",
-                                @"stepOut", @"restart", @"go", @"up", @"down",
-                                YCodeToolbarSeparatorItemIdentifier, @"scheme",
-                                @"architecture", @"buildStatus", @"navigator",
-                                @"bottom", @"inspector",
-                                NSToolbarFlexibleSpaceItemIdentifier, nil];
+  return _bottomTabView;
 }
 
-- (NSArray *) toolbarDefaultItemIdentifiers: (NSToolbar *)toolbar
+- (NSTabView *) navigatorTabView
 {
-  return [NSArray arrayWithObjects: @"clean", @"build", @"run", @"debug",
-                                   @"stop", @"pause", @"continue", @"next",
-                                   @"stepInto", @"stepOut",
-                                   YCodeToolbarSeparatorItemIdentifier,
-                                   @"scheme", @"architecture", @"buildStatus",
-                                   YCodeToolbarSeparatorItemIdentifier,
-                                   NSToolbarFlexibleSpaceItemIdentifier,
-                                   @"navigator", @"bottom", @"inspector", nil];
+  return _navigatorTabView;
 }
 
-- (NSToolbarItem *) toolbar: (NSToolbar *)toolbar
-        itemForItemIdentifier: (NSString *)itemIdentifier
-    willBeInsertedIntoToolbar: (BOOL)flag
+- (NSView *) inspectorView
 {
-  Class itemClass = ([itemIdentifier isEqual: @"scheme"] ||
-                     [itemIdentifier isEqual: @"architecture"])
-                        ? [YCodeTargetToolbarItem class]
-                        : [NSToolbarItem class];
-  NSToolbarItem *item =
-      [[itemClass alloc] initWithItemIdentifier: itemIdentifier];
+  return _inspectorView;
+}
 
-  NSArray *debugIdentifiers = [NSArray
-      arrayWithObjects: @"go", @"pause", @"continue", @"restart", @"next",
-                       @"stepInto", @"stepOut", @"up", @"down", nil];
-  NSUInteger debugIndex = [debugIdentifiers indexOfObject: itemIdentifier];
-  if ([itemIdentifier isEqualToString: @"buildStatus"])
-    {
-      NSTextField *field = AUTORELEASE (
-          [[NSTextField alloc] initWithFrame: NSMakeRect (0, 0, 400, 26)]);
-      [field setEditable: NO];
-      [field setSelectable: NO];
-      [field setFont: [NSFont systemFontOfSize: 12]];
-      [field
-          setTextColor: [YCodeSyntaxHighlighter
-                           plainTextColorForBackground: [field
-                                                           backgroundColor]]];
-      [field setStringValue: [self buildStatusText]];
-      [field setToolTip: [self buildStatusText]];
-      [item setLabel: @"Status"];
-      [item setPaletteLabel: @"Project Status"];
-      [item setView: field];
-      [item setMinSize: NSMakeSize (320, 26)];
-      [item setMaxSize: NSMakeSize (540, 26)];
-      [item setVisibilityPriority: NSToolbarItemVisibilityPriorityHigh];
-    }
-  else if ([itemIdentifier isEqualToString: @"architecture"])
-    {
-      NSPopUpButton *selector = AUTORELEASE ([[NSPopUpButton alloc]
-          initWithFrame: NSMakeRect (0, 0, 155, 26)
-              pullsDown: NO]);
-      [selector setTarget: self];
-      [selector setAction: @selector (selectArchitecture:)];
-      [selector
-          setToolTip:
-              @"Build architecture; cross-builds require a configured toolchain"];
-      [self populateArchitectureSelector: selector];
-      [item setTarget: self];
-      [item setAction: @selector (selectArchitecture:)];
-      [item setLabel: @"Architecture"];
-      [item setPaletteLabel: @"Architecture"];
-      [item setView: selector];
-      [item setMinSize: NSMakeSize (130, 26)];
-      [item setMaxSize: NSMakeSize (190, 26)];
-    }
-  else if ([itemIdentifier isEqualToString: @"scheme"])
-    {
-      NSPopUpButton *selector = AUTORELEASE ([[NSPopUpButton alloc]
-          initWithFrame: NSMakeRect (0, 0, 190, 26)
-              pullsDown: NO]);
-      [selector setTarget: self];
-      [selector setAction: @selector (selectBuildTarget:)];
-      [selector setToolTip: @"Target for Build, Run, Debug, and Tests"];
-      [self populateTargetSelector: selector];
-      [item setTarget: self];
-      [item setAction: @selector (selectBuildTarget:)];
-      [item setLabel: @"Target"];
-      [item setPaletteLabel: @"Target"];
-      [item setView: selector];
-      [item setMinSize: NSMakeSize (140, 26)];
-      [item setMaxSize: NSMakeSize (260, 26)];
-    }
-  else if (debugIndex != NSNotFound)
-    {
-      NSArray *labels = [NSArray
-          arrayWithObjects: @"Go", @"Pause", @"Continue", @"Restart", @"Next",
-                           @"Step Into", @"Step Out", @"Up", @"Down", nil];
-      [item setLabel: [labels objectAtIndex: debugIndex]];
-      [item setPaletteLabel: [labels objectAtIndex: debugIndex]];
-      [item setToolTip: [@"Debugger: " stringByAppendingString:
-                                          [labels objectAtIndex: debugIndex]]];
-      [item setTarget: self];
-      [item setAction: @selector (debugAction:)];
-      [item setTag: debugIndex];
-      [item setImage: YCodeControlIcon (itemIdentifier, 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"debug"])
-    {
-      [item setLabel: @"Debug"];
-      [item setPaletteLabel: @"Debug"];
-      [item setToolTip: @"Build and open the debugger"];
-      [item setTarget: self];
-      [item setAction: @selector (debugProject:)];
-      [item setImage: YCodeControlIcon (@"debug", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"clean"])
-    {
-      [item setLabel: @"Clean"];
-      [item setPaletteLabel: @"Clean"];
-      [item setToolTip: @"Clean the current project's build products"];
-      [item setTarget: self];
-      [item setAction: @selector (cleanProject:)];
-      [item setImage: YCodeControlIcon (@"clean", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"build"])
-    {
-      [item setLabel: @"Build"];
-      [item setPaletteLabel: @"Build"];
-      [item setToolTip: @"Build the current project without running it"];
-      [item setTarget: self];
-      [item setAction: @selector (buildProject:)];
-      [item setImage: YCodeControlIcon (@"build", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"run"])
-    {
-      [item setLabel: @"Run"];
-      [item setPaletteLabel: @"Run"];
-      [item setToolTip: @"Build and run the current project"];
-      [item setTarget: self];
-      [item setAction: @selector (runProject:)];
-      [item setImage: YCodeControlIcon (@"run", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"stop"])
-    {
-      [item setLabel: @"Stop"];
-      [item setPaletteLabel: @"Stop"];
-      [item setToolTip: @"Stop the running project"];
-      [item setTarget: self];
-      [item setAction: @selector (stopProject:)];
-      [item setImage: YCodeControlIcon (@"stop", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"navigator"])
-    {
-      [item setLabel: @"Navigator"];
-      [item setPaletteLabel: @"Navigator"];
-      [item setToolTip: @"Toggle navigator visibility"];
-      [item setTarget: self];
-      [item setAction: @selector (toggleNavigator:)];
-      [item setImage: YCodeControlIcon (@"navigator", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"bottom"])
-    {
-      [item setLabel: @"Bottom Pane"];
-      [item setPaletteLabel: @"Bottom Pane"];
-      [item setToolTip: @"Show or hide the console, issues, and debugger pane"];
-      [item setTarget: self];
-      [item setAction: @selector (toggleBottomPanel:)];
-      [item setImage: YCodeControlIcon (@"bottom", 24)];
-    }
-  else if ([itemIdentifier isEqualToString: @"inspector"])
-    {
-      [item setLabel: @"Inspector"];
-      [item setPaletteLabel: @"Inspector"];
-      [item setToolTip: @"Toggle inspector visibility"];
-      [item setTarget: self];
-      [item setAction: @selector (toggleInspector:)];
-      [item setImage: YCodeControlIcon (@"inspector", 24)];
-    }
-
-  return AUTORELEASE (item);
+- (NSView *) bottomView
+{
+  return _bottomView;
 }
 
 @end

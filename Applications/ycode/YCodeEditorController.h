@@ -49,6 +49,11 @@
 
 @end
 
+@class YCodeEditorFileMonitor;
+@class YCodeEditorSession;
+@class YCodeCodeIntelligenceController;
+@class YCodeFindController;
+
 /**
  * Manages editor tabs, file watching, find and replace, and optional
  * language-server navigation for one project.
@@ -56,21 +61,16 @@
 @interface YCodeEditorController
     : NSObject <NSTabViewDelegate, YCodeLanguageServerDelegate>
 {
+  YCodeFindController *_findController;
+  YCodeCodeIntelligenceController *_intelligence;
+  YCodeEditorSession *_session;
+  YCodeEditorFileMonitor *_monitor;
   BOOL _fileWatchingStopped;
-  YCodeLanguageServer *_languageServer;
-  YCodeProjectReplace *_renamePreview;
-  NSDictionary *_compilerConfiguration;
-  YCodeCodeBrowser *_codeBrowser;
-  NSMutableDictionary *_codeDiagnostics;
-  NSMutableArray *_definitionHistory;
-  NSUInteger _definitionRequest;
   YCodeProject *_project;
 
   NSTabView *_tabView;
   NSMutableArray *_openDocuments;
   NSMutableDictionary *_documentTabs;
-  NSMutableDictionary *_fileWatchers;
-  NSMutableSet *_changedDirectories;
 
   YCodeEditorDocument *_currentDocument;
 
@@ -80,13 +80,6 @@
   NSColor *_textColor;
   BOOL _showLineNumbers;
   BOOL _syntaxHighlighting;
-  NSPanel *_findPanel;
-  NSTextField *_findField;
-  NSTextField *_replaceField;
-  NSTextField *_findStatus;
-  NSButton *_findCaseSensitive;
-  NSButton *_findWrap;
-  NSMutableArray *_findButtons;
 }
 
 /* Project association */

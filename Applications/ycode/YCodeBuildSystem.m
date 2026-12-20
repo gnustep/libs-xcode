@@ -28,6 +28,10 @@
 #import "YCodeDependencyEditor.h"
 #import "YCodePreferences.h"
 #import <XCode/XCode.h>
+#import "YCodeXcodeBackend.h"
+#import "YCodeMakeBackend.h"
+#import "YCodeCMakeBackend.h"
+#import "YCodeBuildTask.h"
 #include <signal.h>
 
 @interface YCodeBuildSystem (Private)
@@ -43,7 +47,7 @@
 - (PBXNativeTarget *) runnableTarget;
 - (void) releaseTask;
 - (BOOL) buildWorkspace: (BOOL)clean;
-- (void) finishTaskIfReady;
+
 - (void) reportError: (NSString *)message;
 @end
 
@@ -54,6 +58,10 @@
   self = [super init];
   if (self)
     {
+      _command = [[YCodeBuildTask alloc] initWithOwner: self];
+      _cmake = [[YCodeCMakeBackend alloc] initWithOwner: self];
+      _make = [[YCodeMakeBackend alloc] initWithOwner: self];
+      _xcode = [[YCodeXcodeBackend alloc] initWithOwner: self];
       _project = project; // Owned by the project.
       _status = YCodeBuildStatusIdle;
       _buildOutput = [[NSMutableString alloc] init];
@@ -82,6 +90,10 @@
   RELEASE (_buildEnvironment);
   [_debugger setDelegate: nil];
   RELEASE (_debugger);
+  RELEASE (_xcode);
+  RELEASE (_make);
+  RELEASE (_cmake);
+  RELEASE (_command);
   [super dealloc];
 }
 
@@ -171,7 +183,7 @@
 
 - (BOOL) isBusy
 {
-  return _currentTask != nil || _status == YCodeBuildStatusBuilding
+  return [_command task] != nil || _status == YCodeBuildStatusBuilding
          || _status == YCodeBuildStatusRunning
          || _status == YCodeBuildStatusCleaning
          || _status == YCodeBuildStatusTesting;
@@ -207,7 +219,7 @@
 
 - (void) mergeCompilationDatabase
 {
-  NSString *directory = [[[_currentTask environment]
+  NSString *directory = [[[[_command task] environment]
       objectForKey: @"YCODE_CDB_FRAGMENTS"] stringByDeletingLastPathComponent];
   if (!directory)
     return;
@@ -484,15 +496,15 @@
     success = [self buildWorkspace: NO];
   else if ([buildSystem isEqualToString: @"xcode"])
     {
-      success = [self buildWithXcode];
+      success = [_xcode buildWithXcode];
     }
   else if ([buildSystem isEqualToString: @"make"])
     {
-      success = [self buildWithMake];
+      success = [_make buildWithMake];
     }
   else if ([buildSystem isEqualToString: @"gnumake"])
     {
-      success = [self buildWithGNUMake];
+      success = [_make buildWithGNUMake];
     }
   else if ([buildSystem isEqualToString: @"cmake"])
     {
@@ -501,7 +513,7 @@
   else
     {
       // Default to make if available
-      success = [self buildWithMake];
+      success = [_make buildWithMake];
     }
 
   return success;
@@ -535,23 +547,23 @@
     success = [self buildWorkspace: YES];
   else if ([buildSystem isEqualToString: @"xcode"])
     {
-      success = [self cleanWithXcode];
+      success = [_xcode cleanWithXcode];
     }
   else if ([buildSystem isEqualToString: @"make"])
     {
-      success = [self cleanWithMake];
+      success = [_make cleanWithMake];
     }
   else if ([buildSystem isEqualToString: @"gnumake"])
     {
-      success = [self cleanWithGNUMake];
+      success = [_make cleanWithGNUMake];
     }
   else if ([buildSystem isEqualToString: @"cmake"])
     {
-      success = [self cleanWithCMake];
+      success = [_cmake cleanWithCMake];
     }
   else
     {
-      success = [self cleanWithMake];
+      success = [_make cleanWithMake];
     }
 
   return success;
@@ -621,17 +633,17 @@
 
 - (void) debuggerInterruptInspection: (YCodeDebugger *)debugger
 {
-  if (_debugging && [_currentTask isRunning])
-    [_currentTask interrupt];
+  if (_debugging && [[_command task] isRunning])
+    [[_command task] interrupt];
 }
 
 - (void) debugger: (YCodeDebugger *)debugger sendCommand: (NSString *)command
 {
-  if (!_debugging || !_inputPipe || ![_currentTask isRunning])
+  if (!_debugging || ![_command input] || ![[_command task] isRunning])
     return;
   @try
     {
-      [[_inputPipe fileHandleForWriting]
+      [[[_command input] fileHandleForWriting]
           writeData: [command dataUsingEncoding: NSUTF8StringEncoding]];
     }
   @catch (NSException *exception)
@@ -836,12 +848,12 @@
           return NO;
         }
       _testAfterBuild = YES;
-      return [self buildWithXcode];
+      return [_xcode buildWithXcode];
 #else
-      return [self testWithXcode];
+      return [_xcode testWithXcode];
 #endif
     }
-  return [self testWithMake];
+  return [_make testWithMake];
 }
 
 - (NSString *) testHostProductForTarget: (PBXTarget *)target
@@ -943,11 +955,11 @@
 
   if ([buildSystem isEqualToString: @"xcode"])
     {
-      return [self archiveWithXcode];
+      return [_xcode archiveWithXcode];
     }
   else
     {
-      return [self archiveWithMake];
+      return [_make archiveWithMake];
     }
 }
 
@@ -955,7 +967,7 @@
 {
   if (_runStopped)
     return;
-  _runStopped = _currentTask && _status == YCodeBuildStatusRunning;
+  _runStopped = [_command task] && _status == YCodeBuildStatusRunning;
   _testAfterBuild = NO;
   [_testBundles removeAllObjects];
   _debugAfterBuild = NO;
@@ -966,7 +978,7 @@
     }
   _runAfterBuild = NO;
   _configureBeforeBuild = NO;
-  if (_currentTask && _status != YCodeBuildStatusCancelled)
+  if ([_command task] && _status != YCodeBuildStatusCancelled)
     {
       if (!_runStopped)
         {
@@ -975,21 +987,15 @@
               postNotificationName: @"YCodeBuildStatusChanged"
                             object: self];
         }
-      if ([_currentTask isRunning])
-        [_currentTask terminate];
+      if ([[_command task] isRunning])
+        [[_command task] terminate];
     }
 }
 
-- (NSString *) xcodeCommand
+- (BOOL) runAfterBuild
 {
-#ifdef GNUSTEP
-  return @"buildtool";
-#else
-  return @"xcodebuild";
-#endif
+  return _runAfterBuild;
 }
-
-#pragma mark - Build System Specific Methods
 
 - (BOOL) buildWorkspace: (BOOL)clean
 {
@@ -1035,207 +1041,10 @@
   return launched;
 }
 
-- (BOOL) buildWithXcode
-{
-  NSString *projectPath = [_project projectPath];
-  if (!projectPath)
-    {
-      return NO;
-    }
-
-  NSMutableArray *arguments = [NSMutableArray array];
-  [arguments addObject: @"-project"];
-  [arguments addObject: projectPath];
-  [arguments addObject: @"-configuration"];
-  [arguments addObject: _buildConfiguration];
-
-  NSString *target = _targetName;
-  if (_runAfterBuild && !target && !_scheme)
-    target = [[self runnableTarget] name];
-  if (target)
-    {
-      [arguments addObject: @"-target"];
-      [arguments addObject: target];
-    }
-  if (_scheme)
-    {
-      [arguments addObject: @"-scheme"];
-      [arguments addObject: _scheme];
-    }
-
-  [arguments addObject: @"build"];
-
-  return [self runCommand: [self xcodeCommand] withArguments: arguments];
-}
-
-- (NSArray *) makeArgumentsForSetting: (NSString *)key
-                       defaultTarget: (NSString *)fallback
-{
-  NSMutableArray *arguments = [NSMutableArray array];
-  BOOL makeProject =
-      [_project isDirectoryProject] || [_project isProjectCenterProject];
-  id target = makeProject ? [[_project settings] objectForKey: key] : nil;
-  if (makeProject && [key isEqual: @"BuildTarget"] && [_targetName length]
-      && ([_project isDirectoryProject] ||
-          [[_project buildTargetNames] containsObject: _targetName]))
-    target = _targetName;
-  if (![target isKindOfClass: [NSString class]] || ![target length])
-    target = fallback;
-  if (target)
-    {
-      [arguments addObject: @"--"];
-      [arguments addObject: target];
-    }
-  return arguments;
-}
-
-- (BOOL) buildWithMake
-{
-  return [self runCommand: @"make"
-            withArguments: [self makeArgumentsForSetting: @"BuildTarget"
-                                          defaultTarget: nil]];
-}
-
-- (BOOL) buildWithGNUMake
-{
-  NSMutableArray *arguments = [NSMutableArray array];
-  NSUInteger jobs = [[NSProcessInfo processInfo] activeProcessorCount];
-  if (jobs < 1)
-    jobs = 1;
-  [arguments
-      addObject: [NSString stringWithFormat: @"-j%lu", (unsigned long)jobs]];
-  if ([_buildConfiguration isEqual: @"Debug"])
-    [arguments addObject: @"debug=yes"];
-  else if ([_buildConfiguration isEqual: @"Release"])
-    [arguments addObject: @"debug=no"];
-  [arguments addObjectsFromArray: [self makeArgumentsForSetting: @"BuildTarget"
-                                                 defaultTarget: nil]];
-  return [self runCommand: @"make" withArguments: arguments];
-}
-
-- (NSArray *) cmakeBuildArguments
-{
-  NSMutableArray *arguments =
-      [NSMutableArray arrayWithObjects: @"--build", @"build", @"--config",
-                                       _buildConfiguration ?: @"Debug", nil];
-  if ([_targetName length])
-    [arguments
-        addObjectsFromArray: [NSArray arrayWithObjects: @"--target", _targetName,
-                                                      nil]];
-  return arguments;
-}
-
 - (BOOL) buildWithCMake
 {
   _configureBeforeBuild = YES;
-  return [self
-         runCommand: @"cmake"
-      withArguments:
-          [NSArray
-              arrayWithObjects: @"-S", @".", @"-B", @"build",
-                               @"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-                               [@"-DCMAKE_BUILD_TYPE="
-                                   stringByAppendingString: _buildConfiguration
-                                                               ?: @"Debug"],
-                               nil]];
-}
-
-- (BOOL) cleanWithXcode
-{
-  NSString *projectPath = [_project projectPath];
-  if (!projectPath)
-    {
-      return NO;
-    }
-
-  NSMutableArray *arguments = [NSMutableArray array];
-  [arguments addObject: @"-project"];
-  [arguments addObject: projectPath];
-  [arguments addObject: @"-configuration"];
-  [arguments addObject: _buildConfiguration];
-  [arguments addObject: @"clean"];
-
-  return [self runCommand: [self xcodeCommand] withArguments: arguments];
-}
-
-- (BOOL) cleanWithMake
-{
-  return [self runCommand: @"make"
-            withArguments: [self makeArgumentsForSetting: @"CleanTarget"
-                                          defaultTarget: @"clean"]];
-}
-
-- (BOOL) cleanWithGNUMake
-{
-  return [self runCommand: @"make"
-            withArguments: [self makeArgumentsForSetting: @"CleanTarget"
-                                          defaultTarget: @"clean"]];
-}
-
-- (BOOL) cleanWithCMake
-{
-  return
-      [self runCommand: @"cmake"
-          withArguments: [NSArray arrayWithObjects: @"--build", @"build",
-                                                  @"--target", @"clean", nil]];
-}
-
-- (BOOL) testWithXcode
-{
-  NSString *projectPath = [_project projectPath];
-  if (!projectPath)
-    {
-      return NO;
-    }
-
-  NSMutableArray *arguments = [NSMutableArray array];
-  [arguments addObject: @"-project"];
-  [arguments addObject: projectPath];
-  [arguments addObject: @"-configuration"];
-  [arguments addObject: _buildConfiguration];
-  if (_scheme)
-    [arguments addObjectsFromArray: [NSArray arrayWithObjects: @"-scheme",
-                                                             _scheme, nil]];
-  if (_targetName)
-    [arguments
-        addObjectsFromArray: [NSArray arrayWithObjects: @"-target", _targetName,
-                                                      nil]];
-  [arguments addObject: @"test"];
-
-  return [self runCommand: [self xcodeCommand] withArguments: arguments];
-}
-
-- (BOOL) testWithMake
-{
-  return [self runCommand: @"make"
-            withArguments: [self makeArgumentsForSetting: @"TestTarget"
-                                          defaultTarget: [self hasGNUmakefile]
-                                                            ? @"check"
-                                                            : @"test"]];
-}
-
-- (BOOL) archiveWithXcode
-{
-  NSString *projectPath = [_project projectPath];
-  if (!projectPath)
-    {
-      return NO;
-    }
-
-  NSMutableArray *arguments = [NSMutableArray array];
-  [arguments addObject: @"-project"];
-  [arguments addObject: projectPath];
-  [arguments addObject: @"-configuration"];
-  [arguments addObject: @"Release"];
-  [arguments addObject: @"archive"];
-
-  return [self runCommand: [self xcodeCommand] withArguments: arguments];
-}
-
-- (BOOL) archiveWithMake
-{
-  return [self runCommand: @"make"
-            withArguments: [NSArray arrayWithObject: @"install"]];
+  return [_cmake buildWithCMake];
 }
 
 #pragma mark - Command Execution
@@ -1247,7 +1056,7 @@
       return NO;
     }
 
-  if (_currentTask)
+  if ([_command task])
     return NO;
   NSDictionary *environment = [self environmentForArchitecture];
   if (!environment)
@@ -1379,93 +1188,15 @@
 #endif
       arguments = selectedArguments;
     }
-  _taskTerminated = _outputClosed = _errorClosed = NO;
   _runStopped = NO;
-
-  _currentTask = [[NSTask alloc] init];
-#ifdef _WIN32
-  [_currentTask setLaunchPath: command];
-  [_currentTask setArguments: arguments];
-#else
-  // env resolves tool names using the same PATH as the child environment.
-  if ([command isAbsolutePath])
-    {
-      [_currentTask setLaunchPath: command];
-      [_currentTask setArguments: arguments];
-    }
-  else
-    {
-#ifdef __HAIKU__
-      [_currentTask setLaunchPath: @"/bin/env"];
-#else
-      [_currentTask setLaunchPath: @"/usr/bin/env"];
-#endif
-      NSMutableArray *resolvedArguments =
-          [NSMutableArray arrayWithObject: command];
-      [resolvedArguments addObjectsFromArray: arguments];
-      [_currentTask setArguments: resolvedArguments];
-    }
-#endif
-  [_currentTask setEnvironment: environment];
-
-  if (_project)
-    {
-      [_currentTask setCurrentDirectoryPath: [_project projectDirectoryPath]];
-    }
-
-  if (_debugging)
-    {
-      _inputPipe = [NSPipe new];
-      [_currentTask setStandardInput: _inputPipe];
-    }
-
-  // Set up pipes for output
-  _outputPipe = [[NSPipe alloc] init];
-  _errorPipe = [[NSPipe alloc] init];
-  [_currentTask setStandardOutput: _outputPipe];
-  [_currentTask setStandardError: _errorPipe];
-
-  // Set up output monitoring
-  [[NSNotificationCenter defaultCenter]
-      addObserver: self
-         selector: @selector (taskDidTerminate:)
-             name: NSTaskDidTerminateNotification
-           object: _currentTask];
-
-  NSFileHandle *outputHandle = [_outputPipe fileHandleForReading];
-  NSFileHandle *errorHandle = [_errorPipe fileHandleForReading];
-
-  [[NSNotificationCenter defaultCenter]
-      addObserver: self
-         selector: @selector (outputDataAvailable:)
-             name: NSFileHandleReadCompletionNotification
-           object: outputHandle];
-
-  [[NSNotificationCenter defaultCenter]
-      addObserver: self
-         selector: @selector (errorDataAvailable:)
-             name: NSFileHandleReadCompletionNotification
-           object: errorHandle];
-
-  @try
-    {
-      [_currentTask launch];
-      [outputHandle readInBackgroundAndNotify];
-      [errorHandle readInBackgroundAndNotify];
-      if (_debugging)
-        [_debugger debuggerDidLaunch];
-      return YES;
-    }
-  @catch (NSException *exception)
-    {
-      [self
-          reportError: [NSString stringWithFormat: @"Failed to launch %@: %@\n",
-                                                 command, [exception reason]]];
-      _taskTerminated = _outputClosed = _errorClosed = YES;
-      _terminationStatus = 1;
-      [self finishTaskIfReady];
-      return NO;
-    }
+  BOOL launched = [_command launch: command
+                         arguments: arguments
+                       environment: environment
+                         directory: [_project projectDirectoryPath]
+                       interactive: _debugging];
+  if (launched && _debugging)
+    [_debugger debuggerDidLaunch];
+  return launched;
 }
 
 - (PBXNativeTarget *) runnableTarget
@@ -1587,47 +1318,15 @@
                                                  error: NULL];
       DESTROY (_workspaceRules);
     }
-  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-  if (_currentTask)
-    [center removeObserver: self name: nil object: _currentTask];
-  if (_outputPipe)
-    [center removeObserver: self
-                      name: nil
-                    object: [_outputPipe fileHandleForReading]];
-  if (_errorPipe)
-    [center removeObserver: self
-                      name: nil
-                    object: [_errorPipe fileHandleForReading]];
-  RELEASE (_inputPipe);
-  _inputPipe = nil;
+  [_command reset];
   _debugging = NO;
   [_debugger reset];
-  RELEASE (_currentTask);
-  _currentTask = nil;
-  RELEASE (_outputPipe);
-  _outputPipe = nil;
-  RELEASE (_errorPipe);
-  _errorPipe = nil;
 }
 
-- (void) taskDidTerminate: (NSNotification *)notification
+- (void) commandFinished: (int)status interrupted: (BOOL)interrupted
 {
-  if ([notification object] != _currentTask)
-    return;
-  _terminationStatus = [_currentTask terminationStatus];
-  if (_status == YCodeBuildStatusRunning &&
-      [_currentTask terminationReason] == NSTaskTerminationReasonUncaughtSignal
-      && _terminationStatus == SIGINT)
-    _runStopped = YES;
-  _taskTerminated = YES;
-  [self finishTaskIfReady];
-}
-
-- (void) finishTaskIfReady
-{
-  if (!_taskTerminated || !_outputClosed || !_errorClosed)
-    return;
-  BOOL success = (_terminationStatus == 0 || _runStopped);
+  BOOL success = status == 0 || _runStopped
+                 || (_status == YCodeBuildStatusRunning && interrupted);
   YCodeBuildStatus operation = _status;
   [self mergeCompilationDatabase];
   if (operation == YCodeBuildStatusBuilding)
@@ -1642,7 +1341,7 @@
       && operation == YCodeBuildStatusBuilding)
     {
       _configureBeforeBuild = NO;
-      [self runCommand: @"cmake" withArguments: [self cmakeBuildArguments]];
+      [self runCommand: @"cmake" withArguments: [_cmake cmakeBuildArguments]];
       return;
     }
   _configureBeforeBuild = NO;
@@ -1707,28 +1406,12 @@
     [(id)_delegate buildSystem: self didReceiveError: message];
 }
 
-- (void) receiveData: (NSNotification *)notification error: (BOOL)isError
+- (void) receivedData: (NSData *)data error: (BOOL)isError
 {
-  NSFileHandle *handle = [notification object];
-  NSFileHandle *expected = isError ? [_errorPipe fileHandleForReading]
-                                   : [_outputPipe fileHandleForReading];
-  if (handle != expected)
-    return;
-  NSData *data =
-      [[notification userInfo] objectForKey: NSFileHandleNotificationDataItem];
-  if ([data length] == 0)
-    {
-      if (isError)
-        _errorClosed = YES;
-      else
-        _outputClosed = YES;
-      [self finishTaskIfReady];
-      return;
-    }
   if (_debugging && !isError)
     {
       [_debugger receiveData: data];
-      [handle readInBackgroundAndNotify];
+
       return;
     }
   NSString *output
@@ -1752,7 +1435,6 @@
   if (_status == YCodeBuildStatusBuilding && !isError)
     [[_project dependencyEditor] buildOutput: output];
   [self openGSWebBrowserFromOutput: isError ? _buildErrors : _buildOutput];
-  [handle readInBackgroundAndNotify];
 }
 
 - (void) openGSWebBrowserFromOutput: (NSString *)output
@@ -1838,16 +1520,6 @@
     {
       return NO;
     }
-}
-
-- (void) outputDataAvailable: (NSNotification *)notification
-{
-  [self receiveData: notification error: NO];
-}
-
-- (void) errorDataAvailable: (NSNotification *)notification
-{
-  [self receiveData: notification error: YES];
 }
 
 #pragma mark - Build Output

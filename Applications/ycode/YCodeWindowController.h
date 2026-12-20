@@ -40,6 +40,13 @@
 @class YCodeGitController;
 @class YCodeProjectReplace;
 
+@class YCodeToolbarController;
+@class YCodeInspectorController;
+@class YCodeDebugController;
+@class YCodeBuildIssueController;
+@class YCodeSearchController;
+@class YCodeTestController;
+
 /**
  * Coordinates one project window, its editor and navigator, build output,
  * debugger, terminal, and source-control panels.
@@ -47,6 +54,12 @@
 @interface YCodeWindowController
     : NSWindowController <YCodeBuildSystemDelegate>
 {
+  YCodeTestController *_tests;
+  YCodeSearchController *_search;
+  YCodeBuildIssueController *_issues;
+  YCodeDebugController *_debuggerPane;
+  YCodeInspectorController *_inspectors;
+  YCodeToolbarController *_toolbarController;
   YCodeProject *_project;
   YCodeGitController *_gitController;
   YCodeProjectReplace *_projectReplace;
@@ -56,21 +69,10 @@
   BOOL _hasBuildDuration;
 
   // Main interface elements
-  IBOutlet NSToolbar *_toolbar;
   IBOutlet NSSplitView *_mainSplitView;
   IBOutlet NSSplitView *_contentSplitView;
 
   // Navigator area
-  NSSearchField *_projectSearchField;
-  NSTableView *_searchResultsTable;
-  NSTableView *_testResultsTable;
-  NSTextField *_searchStatus;
-  NSTextField *_testStatus;
-  NSMutableArray *_searchResults;
-  NSMutableArray *_testResults;
-  NSMutableString *_testOutput;
-  NSMutableString *_testErrors;
-  BOOL _collectingTests;
   IBOutlet NSView *_navigatorView;
   IBOutlet NSTabView *_navigatorTabView;
   IBOutlet YCTreeView *_treeView;
@@ -86,7 +88,6 @@
 
   // Inspector area
   IBOutlet NSView *_inspectorView;
-  IBOutlet NSTabView *_inspectorTabView;
   IBOutlet YCInspectorView *_inspectorContentView;
 
   // Build results pane (console and navigable diagnostics)
@@ -94,24 +95,7 @@
   IBOutlet NSTabView *_bottomTabView;
   IBOutlet NSTextView *_consoleTextView;
   YCodeTerminalView *_terminalView;
-  NSTextView *_debuggerTextView;
-  NSTextField *_debuggerCommandField;
-  NSString *_lastDebuggerActivity;
-  NSView *_debuggerControls;
-  YCodeVariablesView *_debuggerVariablesView;
-  NSOutlineView *_issuesOutlineView;
-  NSMutableArray *_issueGroups;
-  NSMutableDictionary *_issueGroupsByPath;
-  BOOL _updatingIssueOutline;
-  NSMutableArray *_buildIssues;
-  NSMutableString *_diagnosticOutput;
-  NSMutableString *_diagnosticErrors;
-  NSMutableArray *_buildDirectories;
-  NSRegularExpression *_diagnosticPattern;
   NSMutableDictionary *_ansiDecoders;
-  NSRegularExpression *_toolDiagnosticPattern;
-  NSRegularExpression *_directoryPattern;
-  BOOL _collectingBuildIssues;
 
   // Controllers
   YCodeProjectNavigatorController *_navigatorController;

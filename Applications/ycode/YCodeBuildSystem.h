@@ -136,35 +136,36 @@ typedef enum
 
 @end
 
+@class YCodeXcodeBackend;
+@class YCodeMakeBackend;
+@class YCodeCMakeBackend;
+@class YCodeBuildTask;
+
 /**
  * Coordinates asynchronous builds, cleaning, tests, execution, and debugger
  * transport for a project. Delegate callbacks report progress and output.
  */
 @interface YCodeBuildSystem : NSObject <YCodeDebuggerDelegate>
 {
+  YCodeBuildTask *_command;
+  YCodeCMakeBackend *_cmake;
+  YCodeMakeBackend *_make;
+  YCodeXcodeBackend *_xcode;
   YCodeProject *_project;
   YCodeBuildStatus _status;
 
-  NSTask *_currentTask;
   NSString *_workspaceRules;
-  NSPipe *_outputPipe;
-  NSPipe *_errorPipe;
   BOOL _runAfterBuild;
   BOOL _testAfterBuild;
   BOOL _testFailed;
   NSMutableArray *_testBundles;
   BOOL _debugAfterBuild;
   BOOL _debugging;
-  NSPipe *_inputPipe;
   YCodeDebugger *_debugger;
   BOOL _configureBeforeBuild;
-  BOOL _taskTerminated;
   BOOL _runStopped;
   BOOL _gsWebRun;
   BOOL _gsWebBrowserOpened;
-  BOOL _outputClosed;
-  BOOL _errorClosed;
-  int _terminationStatus;
 
   id<YCodeBuildSystemDelegate> _delegate;
 

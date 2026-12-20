@@ -23,6 +23,8 @@
 */
 
 #import "YCodeGitController.h"
+#import "YCodeGitParser.h"
+#import "YCodeGitRepository.h"
 #import "YCodeWindowController.h"
 #import "YCodeProject.h"
 #import "YCodeEditorController.h"
@@ -30,13 +32,17 @@
 #import "YCodePreferences.h"
 #import "YCodeANSITranscript.h"
 #import "YCodeTerminalView.h"
+#import "YCodeGitTask.h"
+#import "YCodeGitControllerPrivate.h"
+#import "YCodeGitConflictController.h"
+#import "YCodeGitHubController.h"
 
 #ifndef _WIN32
 #include <signal.h>
 #include <unistd.h>
 #endif
 
-static NSTextField *
+NSTextField *
 YCGitLabel (NSView *parent, NSRect frame, NSString *text)
 {
   NSTextField *label = AUTORELEASE ([[NSTextField alloc] initWithFrame: frame]);
@@ -49,7 +55,7 @@ YCGitLabel (NSView *parent, NSRect frame, NSString *text)
   return label;
 }
 
-static BOOL
+BOOL
 YCGitUnmerged (NSString *status)
 {
   return [status rangeOfString: @"U"].location != NSNotFound ||
@@ -155,16 +161,6 @@ YCGitUnmerged (NSString *status)
 
 @end
 
-static NSDictionary *
-YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
-{
-  return [NSDictionary
-      dictionaryWithObjectsAndKeys: [NSNumber numberWithUnsignedInteger: from],
-                                   @"from",
-                                   [NSNumber numberWithUnsignedInteger: to],
-                                   @"to", kind, @"kind", nil];
-}
-
 @interface YCodeGitController (Internal)
 - (void) setDetailsOutput: (NSString *)output;
 - (BOOL) readHistoryCount;
@@ -173,19 +169,61 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (NSArray *) repositoryDocuments;
 - (BOOL) finishExtendedOperation: (NSString *)operation
                          output: (NSString *)output;
-- (void) stopProcess: (BOOL)force;
 - (void) receivedConflictStage: (NSString *)output;
 @end
 
 @implementation YCodeGitController
+- (BOOL) closed
+{
+  return _closed;
+}
+
+- (YCodeEditorController *) editorController
+{
+  return [_owner editorController];
+}
+
+- (NSString *) root
+{
+  return [_repository root];
+}
+
+- (NSString *) directory
+{
+  return [_repository directory];
+}
+
+- (NSArray *) remotes
+{
+  return [_repository remotes];
+}
+
+- (NSArray *) entries
+{
+  return [_repository entries];
+}
+
+- (NSTableView *) table
+{
+  return _table;
+}
+
+- (NSTextField *) status
+{
+  return _status;
+}
+
 - (id) initWithWindowController: (YCodeWindowController *)owner
 {
   if ((self = [super init]))
     {
+      _github = [[YCodeGitHubController alloc] initWithOwner: self];
+      _conflicts = [[YCodeGitConflictController alloc] initWithOwner: self];
+      _command = [[YCodeGitTask alloc] initWithOwner: self];
       _owner = owner;
-      _directory = [[[owner project] projectDirectoryPath] copy];
+      _repository = [[YCodeGitRepository alloc]
+          initWithDirectory: [[owner project] projectDirectoryPath]];
       _buttons = [NSMutableArray new];
-      _entries = [NSArray new];
       _panel = [[NSPanel alloc]
           initWithContentRect: NSMakeRect (100, 80, 1000, 900)
                     styleMask: NSTitledWindowMask | NSClosableWindowMask
@@ -483,13 +521,10 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   [_message release];
   [_status release];
   [_buttons release];
-  [_entries release];
-  [_directory release];
-  [_root release];
+  [_repository release];
   [_operation release];
   [_pendingPaths release];
   [_commitMessage release];
-  [_output release];
   [_body release];
   [_summary release];
   [_scope release];
@@ -504,20 +539,13 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   [_historyScope release];
   [_historyCount release];
   [_historyRows release];
-  [_remotes release];
-  [_branchSummary release];
-  [_pushURL release];
-  [_githubArguments release];
-  [_githubRemote release];
   [_nextArguments release];
   [_nextOperation release];
   [_reviewPaths release];
   [_reviewOutput release];
-  [_conflictPanel release];
-  [_conflictViews release];
-  [_resolution release];
-  [_conflictPath release];
-  [_conflictSnapshot release];
+  RELEASE (_command);
+  RELEASE (_conflicts);
+  RELEASE (_github);
   [super dealloc];
 }
 
@@ -535,17 +563,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 {
   _closed = YES;
   [NSObject cancelPreviousPerformRequestsWithTarget: self];
-  [[NSNotificationCenter defaultCenter] removeObserver: self];
-  [self stopProcess: YES];
-  _processID = 0;
-  [_timer invalidate];
-  DESTROY (_timer);
-  [[_pipe fileHandleForReading] closeFile];
-  [_task release];
-  _task = nil;
-  [_pipe release];
-  _pipe = nil;
-  [_conflictPanel close];
+  [_command stop];
+  [_conflicts close];
   [_table setDataSource: nil];
   [_table setDelegate: nil];
   [_table setTarget: nil];
@@ -559,7 +578,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (BOOL) isBusy
 {
-  return _task != nil;
+  return [_command isBusy];
 }
 
 - (void) updateControls
@@ -569,11 +588,12 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   while ((button = [buttons nextObject]) != nil)
     {
       SEL action = [button action];
-      BOOL enabled = !_task
-                     && (_root != nil || action == @selector (refresh:)
-                         || action == @selector (shareOnGitHub:));
+      BOOL enabled
+          = ![_command isBusy]
+            && ([_repository root] != nil || action == @selector (refresh:)
+                || action == @selector (shareOnGitHub:));
       if (action == @selector (cancel:))
-        enabled = _task != nil;
+        enabled = [_command isBusy];
       if (action == @selector (stage:) || action == @selector (unstage:)
           || action == @selector (openFile:) || action == @selector (revert:))
         enabled = enabled && [_table numberOfSelectedRows] > 0;
@@ -585,112 +605,31 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
                       [_history selectedRow] >= 0);
       [button setEnabled: enabled];
     }
-  [_message setEnabled: _task == nil];
-  [_body setEditable: _task == nil];
-  [_remote setEnabled: _task == nil];
-  [_remoteURL setEnabled: _task == nil];
-  [_branch setEnabled: _task == nil];
-  [_upstream setEnabled: _task == nil];
-  [_historyView setEnabled: _task == nil];
-  [_historyCount
-      setEnabled: _task == nil && [_historyView indexOfSelectedItem] == 1];
-  [_historyScope
-      setEnabled: _task == nil && [_historyView indexOfSelectedItem] == 1];
+  [_message setEnabled: ![_command isBusy]];
+  [_body setEditable: ![_command isBusy]];
+  [_remote setEnabled: ![_command isBusy]];
+  [_remoteURL setEnabled: ![_command isBusy]];
+  [_branch setEnabled: ![_command isBusy]];
+  [_upstream setEnabled: ![_command isBusy]];
+  [_historyView setEnabled: ![_command isBusy]];
+  [_historyCount setEnabled: ![_command isBusy] &&
+                            [_historyView indexOfSelectedItem] == 1];
+  [_historyScope setEnabled: ![_command isBusy] &&
+                            [_historyView indexOfSelectedItem] == 1];
 }
 
 /* Read HEAD directly so cursor updates never launch a process or wait for Git.
    A gitfile is used by linked worktrees and submodules. */
 + (NSString *) branchForDirectory: (NSString *)directory
 {
-  if (![directory length])
-    return nil;
-  directory = [directory stringByResolvingSymlinksInPath];
-  NSFileManager *manager = [NSFileManager defaultManager];
-  NSCharacterSet *newlines = [NSCharacterSet newlineCharacterSet];
-  while ([directory length])
-    {
-      NSString *git = [directory stringByAppendingPathComponent: @".git"];
-      BOOL isDirectory = NO;
-      if ([manager fileExistsAtPath: git isDirectory: &isDirectory])
-        {
-          if (!isDirectory)
-            {
-              NSString *link =
-                  [NSString stringWithContentsOfFile: git
-                                            encoding: NSUTF8StringEncoding
-                                               error: NULL];
-              if (![link hasPrefix: @"gitdir: "])
-                return nil;
-              git = [[link substringFromIndex: 8]
-                  stringByTrimmingCharactersInSet: newlines];
-              if (![git isAbsolutePath])
-                git = [directory stringByAppendingPathComponent: git];
-            }
-          NSString *head =
-              [NSString stringWithContentsOfFile:
-                            [git stringByAppendingPathComponent: @"HEAD"]
-                                        encoding: NSUTF8StringEncoding
-                                           error: NULL];
-          NSString *prefix = @"ref: refs/heads/";
-          if (![head hasPrefix: prefix])
-            return nil;
-          NSString *branch = [[head substringFromIndex: [prefix length]]
-              stringByTrimmingCharactersInSet: newlines];
-          return [branch length] ? branch : nil;
-        }
-      NSString *parent = [directory stringByDeletingLastPathComponent];
-      if ([parent isEqual: directory])
-        break;
-      directory = parent;
-    }
-  return nil;
+  return [YCodeGitRepository branchForDirectory: directory];
 }
 
 + (NSArray *) entriesFromStatusData: (NSData *)data
 {
-  if ([data length]
-      && ((const unsigned char *)[data bytes])[[data length] - 1] != 0)
-    return nil;
-  NSString *text
-      = AUTORELEASE ([[NSString alloc] initWithData: data
-                                           encoding: NSUTF8StringEncoding]);
-  if (!text)
-    return nil;
-  NSString *zero = [NSString stringWithFormat: @"%C", (unichar)0];
-  NSArray *records = [text componentsSeparatedByString: zero];
-  NSMutableArray *entries = [NSMutableArray array];
-  NSUInteger i;
-  for (i = 0; i < [records count]; i++)
-    {
-      NSString *record = [records objectAtIndex: i];
-      if (![record length] && i == [records count] - 1)
-        break;
-      if ([record length] < 4 || [record characterAtIndex: 2] != ' ')
-        return nil;
-      NSString *status = [record substringToIndex: 2];
-      NSString *path = [record substringFromIndex: 3];
-      if ([path isAbsolutePath] ||
-          [[path pathComponents] containsObject: @".."])
-        return nil;
-      NSMutableDictionary *entry = [NSMutableDictionary
-          dictionaryWithObjectsAndKeys: status, @"status", path, @"path", nil];
-      if ([status rangeOfString: @"R"].location != NSNotFound ||
-          [status rangeOfString: @"C"].location != NSNotFound)
-        {
-          if (++i >= [records count])
-            return nil;
-          NSString *original = [records objectAtIndex: i];
-          if (![original length] || [original isAbsolutePath] ||
-              [[original pathComponents] containsObject: @".."])
-            return nil;
-          [entry setObject: original forKey: @"original"];
-        }
-      [entries addObject: entry];
-    }
-  return entries;
+  return [YCodeGitParser entriesFromStatusData: data];
 }
 
-/* All operations share the same editor scope, including windows for sibling projects. */
 - (NSArray *) repositoryDocuments
 {
   NSMutableSet *documents =
@@ -705,8 +644,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
             addObjectsFromArray: [[controller editorController] openDocuments]];
     }
   NSMutableArray *result = [NSMutableArray array];
-  NSString *prefix =
-      [[_root stringByResolvingSymlinksInPath] stringByAppendingString: @"/"];
+  NSString *prefix = [[[_repository root] stringByResolvingSymlinksInPath]
+      stringByAppendingString: @"/"];
   NSEnumerator *enumerator = [documents objectEnumerator];
   YCodeEditorDocument *document;
   while ((document = [enumerator nextObject]))
@@ -716,64 +655,11 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   return result;
 }
 
-- (void) stopProcess: (BOOL)force
-{
-  if (!_processID)
-    return;
-#ifndef _WIN32
-  /* The bundled runner becomes a group leader before it execs Git. A direct
-     signal covers cancellation in the short interval before setpgid. */
-  kill (-_processID, force ? SIGKILL : SIGTERM);
-  if (!_terminated)
-    kill (_processID, force ? SIGKILL : SIGTERM);
-#else
-  /* Terminating the runner closes its job handle and kills all descendants. */
-  if ([_task isRunning])
-    [_task terminate];
-#endif
-}
-
-- (void) checkDeadline: (NSTimer *)timer
-{
-  if (!_task)
-    return;
-  NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
-  double timeout = [[NSUserDefaults standardUserDefaults]
-      doubleForKey: @"YCodeGitCommandTimeout"];
-  if (timeout < 1)
-    timeout = 300;
-  if (!_cancelled
-      && (now - _started > timeout
-          || (_terminated && !_eof && now - _exitTime > 2)))
-    {
-      _timedOut = YES;
-      [self cancel: nil];
-    }
-  if (_cancelled && now - _cancelTime >= 1)
-    [self stopProcess: YES];
-  if (_cancelled && now - _cancelTime >= 2)
-    {
-      /* A detached descendant must not keep the UI busy through an inherited pipe. */
-      [[NSNotificationCenter defaultCenter]
-          removeObserver: self
-                    name: NSFileHandleReadCompletionNotification
-                  object: [_pipe fileHandleForReading]];
-      [[_pipe fileHandleForReading] closeFile];
-      _eof = YES;
-      if (![_task isRunning])
-        {
-          _terminated = YES;
-          _exitStatus = 1;
-        }
-      [self finishIfReady];
-    }
-}
-
 - (NSString *) selectedRemoteBranch
 {
   NSString *branch = [_upstream stringValue];
   if (![branch length])
-    branch = [[self class] branchForDirectory: _root];
+    branch = [[self class] branchForDirectory: [_repository root]];
   return branch;
 }
 
@@ -785,11 +671,12 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
           [NSString
               stringWithFormat:
                   @"%@\nPush destination: %@ → %@ (%@)",
-                  _branchSummary ? _branchSummary : @"Branch state not loaded",
+                  [_repository branchSummary] ? [_repository branchSummary]
+                                              : @"Branch state not loaded",
                   [_remote stringValue],
                   branch ? branch : @"detached HEAD — choose a branch",
-                  _pushURL
-                      ? _pushURL
+                  [_repository pushURL]
+                      ? [_repository pushURL]
                       : @"URL not loaded; select a configured remote and press Return"]];
 }
 
@@ -802,7 +689,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (void) controlTextDidChange: (NSNotification *)notification
 {
   if ([notification object] == _remote)
-    DESTROY (_pushURL);
+    [_repository setPushURL: nil];
   [self updateSummary];
 }
 
@@ -813,7 +700,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (void) comboBoxSelectionDidChange: (NSNotification *)notification
 {
-  if ([notification object] == _remote && !_task)
+  if ([notification object] == _remote && ![_command isBusy])
     [self performSelector: @selector (remoteChanged:)
                withObject: nil
                afterDelay: 0];
@@ -832,11 +719,11 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) remoteChanged: (id)sender
 {
-  if (_task || !_root || _closed)
+  if ([_command isBusy] || ![_repository root] || _closed)
     return;
-  DESTROY (_pushURL);
+  [_repository setPushURL: nil];
   [self updateSummary];
-  if (![_remotes containsObject: [_remote stringValue]])
+  if (![[_repository remotes] containsObject: [_remote stringValue]])
     {
       [_remoteURL setStringValue: @""];
       [_status
@@ -853,7 +740,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) saveRemote: (id)sender
 {
-  if (_task || !_root || _closed || ![self hasRemoteSelection])
+  if ([_command isBusy] || ![_repository root] || _closed
+      || ![self hasRemoteSelection])
     return;
   NSString *url = [_remoteURL stringValue];
   if (![url length] || [url hasPrefix: @"-"])
@@ -864,7 +752,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   [self
       runArguments: [NSArray
                        arrayWithObjects: @"remote",
-                                        [_remotes
+                                        [[_repository remotes]
                                             containsObject: [_remote
                                                                stringValue]]
                                             ? @"set-url"
@@ -875,7 +763,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) fetch: (id)sender
 {
-  if (_task || !_root || _closed || ![self hasRemoteSelection])
+  if ([_command isBusy] || ![_repository root] || _closed
+      || ![self hasRemoteSelection])
     return;
   [self runArguments: [NSArray arrayWithObjects: @"fetch", @"--progress", @"--",
                                                [_remote stringValue], nil]
@@ -911,11 +800,12 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) pull: (id)sender
 {
-  if (_task || !_root || _closed || ![self hasRemoteSelection])
+  if ([_command isBusy] || ![_repository root] || _closed
+      || ![self hasRemoteSelection])
     return;
   NSString *branch = [self selectedRemoteBranch];
-  if (![[self class] branchForDirectory: _root] || ![branch length] ||
-      [branch hasPrefix: @"-"])
+  if (![[self class] branchForDirectory: [_repository root]] || ![branch length]
+      || [branch hasPrefix: @"-"])
     {
       [_status
           setStringValue:
@@ -933,10 +823,12 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) setUpstream: (id)sender
 {
-  if (_task || !_root || _closed || ![self hasRemoteSelection])
+  if ([_command isBusy] || ![_repository root] || _closed
+      || ![self hasRemoteSelection])
     return;
   NSString *branch = [self selectedRemoteBranch];
-  if (![branch length] || ![[self class] branchForDirectory: _root])
+  if (![branch length]
+      || ![[self class] branchForDirectory: [_repository root]])
     {
       [_status setStringValue: @"Switch to a local branch first."];
       return;
@@ -957,7 +849,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (void) changeBranchCreating: (BOOL)create
 {
-  if (_task || !_root || _closed)
+  if ([_command isBusy] || ![_repository root] || _closed)
     return;
   NSString *branch = [_branch stringValue];
   if (![branch length] || [branch hasPrefix: @"-"])
@@ -984,12 +876,13 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) conflicts: (id)sender
 {
-  if (_task)
+  if ([_command isBusy])
     return;
   NSMutableIndexSet *selection = [NSMutableIndexSet indexSet];
   NSUInteger i;
-  for (i = 0; i < [_entries count]; i++)
-    if (YCGitUnmerged ([[_entries objectAtIndex: i] objectForKey: @"status"]))
+  for (i = 0; i < [[_repository entries] count]; i++)
+    if (YCGitUnmerged (
+            [[[_repository entries] objectAtIndex: i] objectForKey: @"status"]))
       [selection addIndex: i];
   [_table selectRowIndexes: selection byExtendingSelection: NO];
   if ([selection count])
@@ -1004,7 +897,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) showCommit: (id)sender
 {
-  if (_task || !_root || _closed)
+  if ([_command isBusy] || ![_repository root] || _closed)
     return;
   NSInteger row = [_history selectedRow];
   NSString *hash = row >= 0 && (NSUInteger)row < [_historyRows count]
@@ -1023,7 +916,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) moreHistory: (id)sender
 {
-  if (_task)
+  if ([_command isBusy])
     return;
   if (![self readHistoryCount])
     return;
@@ -1133,7 +1026,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"github clean"])
     {
-      if ([_output length] || _truncated || ![self editorsAreSaved])
+      if ([[_command output] length] || [_command truncated]
+          || ![self editorsAreSaved])
         {
           [_status
               setStringValue:
@@ -1146,9 +1040,9 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"github remotes"])
     {
-      if (_truncated ||
+      if ([_command truncated] ||
           [[output componentsSeparatedByString: @"\n"]
-              containsObject: _githubRemote])
+              containsObject: [_github remote]])
         {
           [_status
               setStringValue:
@@ -1163,7 +1057,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"github auth"])
     {
-      [self runArguments: _githubArguments operation: @"github create"];
+      [self runArguments: [_github arguments] operation: @"github create"];
       return YES;
     }
   if ([operation isEqual: @"github create"])
@@ -1171,7 +1065,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       [self setDetailsOutput:
                 [@"GitHub repository created and committed history uploaded.\n"
                     stringByAppendingString: output]];
-      [_remote setStringValue: _githubRemote];
+      [_remote setStringValue: [_github remote]];
       [self refresh: nil];
       return YES;
     }
@@ -1185,7 +1079,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"check clean"])
     {
-      if ([_output length] || _truncated || ![self editorsAreSaved])
+      if ([[_command output] length] || [_command truncated]
+          || ![self editorsAreSaved])
         {
           [_status
               setStringValue:
@@ -1197,10 +1092,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"push destination"])
     {
-      ASSIGN (
-          _pushURL,
-          [output stringByTrimmingCharactersInSet: [NSCharacterSet
-                                                      newlineCharacterSet]]);
+      [_repository setPushURL: output];
       [self updateSummary];
       NSString *ref = [[_nextArguments lastObject] substringFromIndex: 5];
       [self
@@ -1215,25 +1107,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"metadata"])
     {
-      NSString *head = @"unknown", *upstream = @"none",
-               *counts = @"no upstream";
-      NSEnumerator *lines =
-          [[output componentsSeparatedByString: @"\n"] objectEnumerator];
-      NSString *line;
-      while ((line = [lines nextObject]))
-        {
-          if ([line hasPrefix: @"# branch.head "])
-            head = [line substringFromIndex: 14];
-          if ([line hasPrefix: @"# branch.upstream "])
-            upstream = [line substringFromIndex: 18];
-          if ([line hasPrefix: @"# branch.ab "])
-            counts = [NSString
-                stringWithFormat: @"ahead/behind %@ (last fetched state)",
-                                 [line substringFromIndex: 12]];
-        }
-      ASSIGN (_branchSummary,
-              ([NSString stringWithFormat: @"Branch: %@   Upstream: %@   %@",
-                                          head, upstream, counts]));
+      [_repository updateMetadata: output];
       [self updateSummary];
       [self
           runArguments: [NSArray arrayWithObjects: @"for-each-ref",
@@ -1251,7 +1125,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       while ((line = [lines nextObject]))
         if ([line length])
           [_branch addItemWithObjectValue: line];
-      NSString *current = [[self class] branchForDirectory: _root];
+      NSString *current = [[self class] branchForDirectory: [_repository root]];
       [_branch setStringValue: current ? current : @""];
       [self runArguments: [NSArray arrayWithObject: @"remote"]
                operation: @"remotes"];
@@ -1260,14 +1134,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   if ([operation isEqual: @"remotes"])
     {
       NSString *selected = [[[_remote stringValue] copy] autorelease];
-      NSMutableArray *names = [NSMutableArray array];
-      NSEnumerator *lines =
-          [[output componentsSeparatedByString: @"\n"] objectEnumerator];
-      NSString *line;
-      while ((line = [lines nextObject]))
-        if ([line length])
-          [names addObject: line];
-      ASSIGN (_remotes, names);
+      [_repository updateRemotes: output];
+      NSArray *names = [_repository remotes];
       [_remote removeAllItems];
       [_remote addItemsWithObjectValues: names];
       if (![names containsObject: selected])
@@ -1291,17 +1159,14 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"push URL"])
     {
-      ASSIGN (
-          _pushURL,
-          [output stringByTrimmingCharactersInSet: [NSCharacterSet
-                                                      newlineCharacterSet]]);
+      [_repository setPushURL: output];
       [self updateSummary];
       [_status
           setStringValue:
               [NSString
                   stringWithFormat:
                       @"%lu changed paths. Ready. Fetch updates ahead/behind counts; Pull permits fast-forwards only.",
-                      (unsigned long)[_entries count]]];
+                      (unsigned long)[[_repository entries] count]]];
       if ([_historyView indexOfSelectedItem] == 1)
         [self history: nil];
       return YES;
@@ -1315,7 +1180,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
                       objectForKey: @"hash"] copy]
                 : nil;
       _loadingHistory = YES;
-      ASSIGN (_historyRows, _truncated
+      ASSIGN (_historyRows, [_command truncated]
                                 ? [NSArray array]
                                 : [[self class] historyRowsFromOutput: output]);
       [_history reloadData];
@@ -1344,7 +1209,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       [self setDetailsOutput: @""];
       [_status
           setStringValue:
-              _truncated
+              [_command truncated]
                   ? @"History exceeded the output limit. No partial graph is shown."
                   : [NSString
                         stringWithFormat:
@@ -1366,7 +1231,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       [operation isEqual: @"new file diff"])
     {
       [_reviewOutput appendString: output];
-      if (_truncated || [_reviewOutput length] > 8 * 1024 * 1024)
+      if ([_command truncated] || [_reviewOutput length] > 8 * 1024 * 1024)
         {
           [_reviewOutput appendString: @"\n[Review truncated]\n"];
           [_reviewPaths removeAllObjects];
@@ -1397,191 +1262,24 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) reviewConflict: (id)sender
 {
-  if (_task || !_root || _closed || [_table numberOfSelectedRows] != 1)
-    return;
-  NSInteger row = [_table selectedRow];
-  if (row < 0 || (NSUInteger)row >= [_entries count])
-    return;
-  NSDictionary *entry = [_entries objectAtIndex: row];
-  if (!YCGitUnmerged ([entry objectForKey: @"status"]))
-    {
-      [_status setStringValue: @"Select a conflicted file first."];
-      return;
-    }
-  NSArray *paths = [NSArray arrayWithObject: [entry objectForKey: @"path"]];
-  if (![self canRevertPaths: paths])
-    return;
-  ASSIGN (_conflictPath, [entry objectForKey: @"path"]);
-  NSString *absolute = [_root stringByAppendingPathComponent: _conflictPath];
-  NSDictionary *attributes =
-      [[NSFileManager defaultManager] attributesOfItemAtPath: absolute
-                                                       error: NULL];
-  NSString *text =
-      [[attributes objectForKey: NSFileSize] unsignedLongLongValue]
-              <= 8 * 1024 * 1024
-          ? [NSString stringWithContentsOfFile: absolute
-                                      encoding: NSUTF8StringEncoding
-                                         error: NULL]
-          : nil;
-  if (text &&
-      [text rangeOfString: [NSString stringWithFormat: @"%C", (unichar)0]]
-              .location
-          != NSNotFound)
-    text = nil;
-  ASSIGN (_conflictSnapshot, text);
-  if (!_conflictPanel)
-    {
-      _conflictPanel = [[NSPanel alloc]
-          initWithContentRect: NSMakeRect (100, 100, 1050, 700)
-                    styleMask: NSTitledWindowMask | NSClosableWindowMask
-                      backing: NSBackingStoreBuffered
-                        defer: NO];
-      [_conflictPanel setReleasedWhenClosed: NO];
-      NSView *content = [_conflictPanel contentView];
-      _conflictViews = [NSMutableArray new];
-      NSArray *titles = [NSArray
-          arrayWithObjects: @"Base (index stage 1)", @"Ours (index stage 2)",
-                           @"Theirs (index stage 3)", nil];
-      NSUInteger i;
-      for (i = 0; i < 3; i++)
-        {
-          YCGitLabel (content, NSMakeRect (12 + i * 344, 670, 332, 22),
-                      [titles objectAtIndex: i]);
-          NSScrollView *scroll = AUTORELEASE ([[NSScrollView alloc]
-              initWithFrame: NSMakeRect (12 + i * 344, 380, 332, 284)]);
-          [scroll setHasVerticalScroller: YES];
-          [scroll setHasHorizontalScroller: YES];
-          NSTextView *view = AUTORELEASE (
-              [[NSTextView alloc] initWithFrame: [scroll bounds]]);
-          [view setEditable: NO];
-          [view setFont: [NSFont userFixedPitchFontOfSize: 12]];
-          [scroll setDocumentView: view];
-          [content addSubview: scroll];
-          [_conflictViews addObject: view];
-        }
-      YCGitLabel (
-          content, NSMakeRect (12, 348, 1026, 26),
-          @"Resolution — edit below, Apply to Editor, then Save and Stage. Ours/theirs follow Git index stages, including during a rebase.");
-      NSScrollView *scroll = AUTORELEASE (
-          [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 54, 1026, 286)]);
-      [scroll setHasVerticalScroller: YES];
-      _resolution = [[NSTextView alloc] initWithFrame: [scroll bounds]];
-      [_resolution setRichText: NO];
-      [_resolution setFont: [NSFont userFixedPitchFontOfSize: 12]];
-      [scroll setDocumentView: _resolution];
-      [content addSubview: scroll];
-      NSButton *apply = AUTORELEASE (
-          [[NSButton alloc] initWithFrame: NSMakeRect (800, 10, 238, 32)]);
-      [apply setTitle: @"Apply to Editor"];
-      [apply setBezelStyle: NSRoundedBezelStyle];
-      [apply setTarget: self];
-      [apply setAction: @selector (applyResolution:)];
-      [content addSubview: apply];
-    }
-  [_conflictPanel
-      setTitle: [@"Merge — " stringByAppendingString: _conflictPath]];
-  [_resolution
-      setString:
-          text
-              ? text
-              : @"This is a deleted, binary, or non-UTF-8 file. Inspect the stages and resolve it in the editor or Terminal."];
-  [_resolution setEditable: text != nil];
-  NSEnumerator *views = [_conflictViews objectEnumerator];
-  NSTextView *view;
-  while ((view = [views nextObject]))
-    [view setString: @"Loading…"];
-  _conflictStage = 0;
-  [self loadConflictStage];
-}
-
-- (void) loadConflictStage
-{
-  if (_conflictStage >= 3)
-    {
-      [_conflictPanel makeKeyAndOrderFront: nil];
-      [_status
-          setStringValue:
-              @"Merge stages loaded. Applying a resolution edits a buffer; save and stage it explicitly."];
-      return;
-    }
-  NSString *object =
-      [NSString stringWithFormat: @":%lu:%@", (unsigned long)_conflictStage + 1,
-                                 _conflictPath];
-  [self runArguments: [NSArray arrayWithObjects: @"show", object, nil]
-           operation: @"conflict stage"];
+  [_conflicts reviewConflict: sender];
 }
 
 - (void) receivedConflictStage: (NSString *)output
 {
-  if ([output rangeOfString: [NSString stringWithFormat: @"%C", (unichar)0]]
-          .location
-      != NSNotFound)
-    output = @"[Binary stage — use an external merge tool]";
-  [[_conflictViews objectAtIndex: _conflictStage] setString: output];
-  _conflictStage++;
-  [self loadConflictStage];
+  [_conflicts receivedConflictStage: output];
 }
 
 - (IBAction) applyResolution: (id)sender
 {
-  if (_task || _closed || !_conflictSnapshot || ![_resolution isEditable])
-    return;
-  NSString *path = [_root stringByAppendingPathComponent: _conflictPath];
-  NSString *disk = [NSString stringWithContentsOfFile: path
-                                             encoding: NSUTF8StringEncoding
-                                                error: NULL];
-  if (![disk isEqual: _conflictSnapshot]
-      || ![self canRevertPaths: [NSArray arrayWithObject: _conflictPath]])
-    {
-      [_status
-          setStringValue:
-              @"The file changed since Merge View opened. Save pending edits and open Merge View again."];
-      return;
-    }
-  YCodeEditorController *editor = [_owner editorController];
-  if (![editor openFile: path])
-    return;
-  YCodeEditorDocument *document = [editor documentForFilePath: path];
-  [document checkForExternalChanges];
-  NSTextView *view = [document textView];
-  if (!view || ![view isEditable] || [document hasExternalChanges]
-      || ![[document content] isEqual: _conflictSnapshot])
-    {
-      [_status
-          setStringValue:
-              @"The editor changed or cannot edit this file. Reopen Merge View after resolving it."];
-      return;
-    }
-  NSRange range = NSMakeRange (0, [[view string] length]);
-  NSUndoManager *undo = [view undoManager];
-  [undo beginUndoGrouping];
-  if ([view shouldChangeTextInRange: range
-                  replacementString: [_resolution string]])
-    {
-      [[view textStorage] replaceCharactersInRange: range
-                                        withString: [_resolution string]];
-      [view didChangeText];
-      [undo setActionName: @"Resolve Git Conflict"];
-    }
-  [undo endUndoGrouping];
-  [_conflictPanel orderOut: nil];
-  [_status
-      setStringValue:
-          @"Resolution applied as an undoable editor change. Save the file, then Stage it to mark the conflict resolved."];
+  [_conflicts applyResolution: sender];
 }
 
 - (void) runArguments: (NSArray *)arguments operation: (NSString *)operation
 {
-  if (_task || _closed)
+  if ([_command isBusy] || _closed)
     return;
   ASSIGN (_operation, operation);
-  ASSIGN (_output, [NSMutableData data]);
-  _eof = _terminated = _cancelled = _truncated = NO;
-  _exitStatus = 0;
-  _timedOut = NO;
-  _processID = 0;
-  _cancelTime = _exitTime = 0;
-  _started = [NSDate timeIntervalSinceReferenceDate];
   _streamOutput
       = ![operation isEqual: @"repository"] && ![operation isEqual: @"status"]
         && ![operation isEqual: @"history"]
@@ -1599,160 +1297,46 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
   if ([self usesProgressTerminal])
     [self showProgressTerminal];
-  _task = [NSTask new];
-  _pipe = [NSPipe new];
-  BOOL github = [operation isEqual: @"github auth"] ||
-                [operation isEqual: @"github create"];
-  NSMutableArray *args
-      = github ? [NSMutableArray arrayWithObject: @"--github"]
-               : [NSMutableArray
-                     arrayWithObjects: @"--no-pager", @"--literal-pathspecs",
-                                      @"-c", @"color.ui=false", nil];
-  [args addObjectsFromArray: arguments];
-  NSString *helper =
-      [[NSBundle mainBundle] pathForResource: @"ycode-git-process" ofType: nil];
-#ifdef _WIN32
-  if (!helper)
-    helper = [[NSBundle mainBundle] pathForResource: @"ycode-git-process"
-                                             ofType: @"exe"];
-#endif
-  [_task setLaunchPath: helper ? helper : @"/missing/ycode-git-process"];
-  [_task setArguments: args];
-  [_task setCurrentDirectoryPath: _root ? _root : _directory];
-  NSMutableDictionary *environment = [NSMutableDictionary
-      dictionaryWithDictionary: [[NSProcessInfo processInfo] environment]];
-  [environment
-      removeObjectsForKeys:
-          [NSArray arrayWithObjects: @"GIT_DIR", @"GIT_WORK_TREE",
-                                    @"GIT_INDEX_FILE", @"GIT_COMMON_DIR",
-                                    @"GIT_OBJECT_DIRECTORY",
-                                    @"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                                    @"GIT_PREFIX", nil]];
-  [environment setObject: @"0" forKey: @"GIT_TERMINAL_PROMPT"];
-  [environment setObject: @"0" forKey: @"GIT_OPTIONAL_LOCKS"];
-  if (github)
-    {
-      [environment setObject: @"github.com" forKey: @"GH_HOST"];
-      [environment setObject: @"1" forKey: @"GH_PROMPT_DISABLED"];
-      [environment setObject: @"cat" forKey: @"GH_PAGER"];
-      [environment removeObjectForKey: @"GH_REPO"];
-    }
-  [_task setEnvironment: environment];
-  [_task setStandardInput: [NSFileHandle fileHandleWithNullDevice]];
-  [_task setStandardOutput: _pipe];
-  [_task setStandardError: _pipe];
-  NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-  [center addObserver: self
-             selector: @selector (taskExited:)
-                 name: NSTaskDidTerminateNotification
-               object: _task];
-  [center addObserver: self
-             selector: @selector (readOutput:)
-                 name: NSFileHandleReadCompletionNotification
-               object: [_pipe fileHandleForReading]];
-  [_status setStringValue: [NSString stringWithFormat: @"Git: %@…", operation]];
+
+  [_command runArguments: arguments
+             inDirectory: [_repository root] ?: [_repository directory]
+                  github: [operation isEqual: @"github auth"] ||
+                         [operation isEqual: @"github create"]];
+}
+
+- (void) commandStarted
+{
+  [_status setStringValue: [NSString stringWithFormat: @"Git: %@…", _operation]];
   [self updateControls];
-  @try
+}
+
+- (void) receivedData: (NSData *)data
+{
+  if ([self usesProgressTerminal])
+    [_progress consumeData: data];
+  else if (_streamOutput)
     {
-      [_task launch];
-      _processID = [_task processIdentifier];
-      _timer =
-          [[NSTimer scheduledTimerWithTimeInterval: 0.2
-                                            target: self
-                                          selector: @selector (checkDeadline:)
-                                          userInfo: nil
-                                           repeats: YES] retain];
-      [[_pipe fileHandleForReading] readInBackgroundAndNotify];
-    }
-  @catch (NSException *exception)
-    {
-      NSString *error = [NSString
-          stringWithFormat: @"Could not launch Git: %@", [exception reason]];
-      [_output appendData: [error dataUsingEncoding: NSUTF8StringEncoding]];
-      _eof = _terminated = YES;
-      _exitStatus = 1;
-      [self finishIfReady];
+      NSString *progress
+          = AUTORELEASE ([[NSString alloc] initWithData: [_command output]
+                                               encoding: NSUTF8StringEncoding]);
+      if (progress)
+        [self setDetailsOutput: progress];
     }
 }
 
-- (void) readOutput: (NSNotification *)notification
+- (void) commandFinished
 {
-  if ([notification object] != [_pipe fileHandleForReading])
-    return;
-  NSData *data =
-      [[notification userInfo] objectForKey: NSFileHandleNotificationDataItem];
-  if ([data length])
-    {
-      NSUInteger limit = 8 * 1024 * 1024;
-      NSUInteger room = limit - [_output length];
-      [_output appendData: [data subdataWithRange: NSMakeRange (
-                                                     0, MIN (room,
-                                                             [data length]))]];
-      if ([data length] > room)
-        _truncated = YES;
-      if ([self usesProgressTerminal])
-        [_progress
-            consumeData: [data subdataWithRange: NSMakeRange (
-                                                   0, MIN (room,
-                                                           [data length]))]];
-      else if (_streamOutput)
-        {
-          NSString *progress = AUTORELEASE ([[NSString alloc]
-              initWithData: _output
-                  encoding: NSUTF8StringEncoding]);
-          if (progress)
-            [self setDetailsOutput: progress];
-        }
-      [[_pipe fileHandleForReading] readInBackgroundAndNotify];
-    }
-  else
-    {
-      _eof = YES;
-      [self finishIfReady];
-    }
-}
-
-- (void) taskExited: (NSNotification *)notification
-{
-  if ([notification object] != _task)
-    return;
-  _exitStatus = [_task terminationStatus];
-  _terminated = YES;
-  _exitTime = [NSDate timeIntervalSinceReferenceDate];
-  [self finishIfReady];
-}
-
-- (void) finishIfReady
-{
-  if (!_eof || !_terminated)
-    return;
-  if (_cancelled)
-    [self stopProcess: YES];
-  [_timer invalidate];
-  DESTROY (_timer);
-  _processID = 0;
-  [[NSNotificationCenter defaultCenter]
-      removeObserver: self
-                name: NSTaskDidTerminateNotification
-              object: _task];
-  [[NSNotificationCenter defaultCenter]
-      removeObserver: self
-                name: NSFileHandleReadCompletionNotification
-              object: [_pipe fileHandleForReading]];
-  [_task release];
-  _task = nil;
-  [_pipe release];
-  _pipe = nil;
   NSString *operation = [[_operation copy] autorelease];
   NSString *output
-      = AUTORELEASE ([[NSString alloc] initWithData: _output
+      = AUTORELEASE ([[NSString alloc] initWithData: [_command output]
                                            encoding: NSUTF8StringEncoding]);
   if (!output)
     output = @"Git output could not be decoded as UTF-8.";
   [self updateControls];
   if (_closed)
     return;
-  if ([operation isEqual: @"history"] && (_cancelled || _exitStatus != 0))
+  if ([operation isEqual: @"history"]
+      && ([_command cancelled] || [_command exitStatus] != 0))
     {
       _loadingHistory = YES;
       ASSIGN (_historyRows, [NSArray array]);
@@ -1760,9 +1344,9 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       _loadingHistory = NO;
       [self updateControls];
     }
-  if (_cancelled)
+  if ([_command cancelled])
     {
-      if (_timedOut)
+      if ([_command timedOut])
         [self
             setDetailsOutput:
                 [output
@@ -1773,7 +1357,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
               @"Git command stopped. Saved/staged files remain changed; a GitHub repository may have been created or a push reached the remote. Refresh before retrying."];
       return;
     }
-  if ([operation isEqual: @"check HEAD"] && _exitStatus != 0)
+  if ([operation isEqual: @"check HEAD"] && [_command exitStatus] != 0)
     {
       NSMutableArray *args =
           [NSMutableArray arrayWithObjects: @"rm", @"--cached",
@@ -1784,20 +1368,21 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"conflict stage"])
     {
-      [self receivedConflictStage: (_exitStatus == 0 && !_truncated)
+      [self receivedConflictStage: ([_command exitStatus] == 0
+                                   && ![_command truncated])
                                       ? output
                                       : @"[Stage absent or unavailable]"];
       return;
     }
-  if (_exitStatus != 0
-      && !([operation isEqual: @"new file diff"] && _exitStatus == 1))
+  if ([_command exitStatus] != 0
+      && !([operation isEqual: @"new file diff"] && [_command exitStatus] == 1))
     {
       [self setDetailsOutput: output];
       [_status
           setStringValue: [NSString
                              stringWithFormat:
                                  @"Git %@ failed (exit %d). See output above.",
-                                 operation, _exitStatus]];
+                                 operation, [_command exitStatus]]];
       if ([operation hasPrefix: @"github "])
         {
           NSString *hint =
@@ -1822,8 +1407,10 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     return;
   if ([operation isEqual: @"check commit status"])
     {
-      NSArray *entries
-          = _truncated ? nil : [[self class] entriesFromStatusData: _output];
+      NSArray *entries =
+          [_command truncated]
+              ? nil
+              : [[self class] entriesFromStatusData: [_command output]];
       if (!entries)
         {
           [_status setStringValue:
@@ -1857,13 +1444,14 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"repository"])
     {
-      if (_truncated || ![output hasSuffix: @"\n"])
+      if ([_command truncated] || ![output hasSuffix: @"\n"])
         {
           [_status setStringValue: @"Invalid Git repository path."];
           return;
         }
-      ASSIGN (_root, [output substringToIndex: [output length] - 1]);
-      [_panel setTitle: [@"Source Control — " stringByAppendingString: _root]];
+      [_repository setRoot: [output substringToIndex: [output length] - 1]];
+      [_panel setTitle: [@"Source Control — "
+                           stringByAppendingString: [_repository root]]];
       [self
           runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
                                                  @"-z",
@@ -1873,8 +1461,10 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   if ([operation isEqual: @"status"])
     {
-      NSArray *entries
-          = _truncated ? nil : [[self class] entriesFromStatusData: _output];
+      NSArray *entries =
+          [_command truncated]
+              ? nil
+              : [[self class] entriesFromStatusData: [_command output]];
       if (!entries)
         {
           [_status
@@ -1882,7 +1472,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
                   @"Status is too large or contains unsupported filenames. Use Git in Terminal."];
           return;
         }
-      ASSIGN (_entries, entries);
+      [_repository setEntries: entries];
       [_scope
           setStringValue:
               [NSString
@@ -1913,7 +1503,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       [self runArguments: args operation: @"unstage"];
       return;
     }
-  [self setDetailsOutput: _truncated
+  [self setDetailsOutput: [_command truncated]
                              ? [output stringByAppendingString:
                                            @"\n[Output truncated at 8 MiB]"]
                              : output];
@@ -1932,7 +1522,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
           NSString *path;
           while ((path = [paths nextObject]) != nil)
             if ([[[document filePath] stringByResolvingSymlinksInPath]
-                    isEqual: [[_root stringByAppendingPathComponent: path]
+                    isEqual: [[[_repository root]
+                                stringByAppendingPathComponent: path]
                                 stringByResolvingSymlinksInPath]])
               {
                 [document checkForExternalChanges];
@@ -1952,15 +1543,16 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     }
   else
     [_status
-        setStringValue: [NSString
-                           stringWithFormat: @"Git %@ complete.%@", operation,
-                                            _truncated ? @" Output truncated."
-                                                       : @""]];
+        setStringValue: [NSString stringWithFormat: @"Git %@ complete.%@",
+                                                  operation,
+                                                  [_command truncated]
+                                                      ? @" Output truncated."
+                                                      : @""]];
 }
 
 - (IBAction) refresh: (id)sender
 {
-  if (_task)
+  if ([_command isBusy])
     return;
   [self runArguments: [NSArray arrayWithObjects: @"rev-parse",
                                                @"--show-toplevel", nil]
@@ -1974,9 +1566,9 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   NSUInteger i = [selection firstIndex];
   while (i != NSNotFound)
     {
-      if (i < [_entries count])
+      if (i < [[_repository entries] count])
         {
-          NSDictionary *entry = [_entries objectAtIndex: i];
+          NSDictionary *entry = [[_repository entries] objectAtIndex: i];
           [paths addObject: [entry objectForKey: @"path"]];
           if ([entry objectForKey: @"original"] &&
               [[entry objectForKey: @"status"] rangeOfString: @"R"].location
@@ -1991,14 +1583,15 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (IBAction) stage: (id)sender
 {
   NSArray *paths = [self selectedPaths];
-  if (_task || !_root || ![paths count])
+  if ([_command isBusy] || ![_repository root] || ![paths count])
     return;
   NSEnumerator *enumerator = [paths objectEnumerator];
   NSString *path;
   while ((path = [enumerator nextObject]) != nil)
     {
-      NSString *absolute = [[_root stringByAppendingPathComponent: path]
-          stringByResolvingSymlinksInPath];
+      NSString *absolute =
+          [[[_repository root] stringByAppendingPathComponent: path]
+              stringByResolvingSymlinksInPath];
       NSEnumerator *documents = [[self repositoryDocuments] objectEnumerator];
       YCodeEditorDocument *document;
       while ((document = [documents nextObject]) != nil)
@@ -2021,7 +1614,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (IBAction) unstage: (id)sender
 {
   NSArray *paths = [self selectedPaths];
-  if (_task || !_root || ![paths count])
+  if ([_command isBusy] || ![_repository root] || ![paths count])
     return;
   ASSIGN (_pendingPaths, paths);
   [self runArguments: [NSArray arrayWithObjects: @"rev-parse", @"--verify",
@@ -2031,14 +1624,15 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (BOOL) canRevertPaths: (NSArray *)paths
 {
-  if (_task || _closed || !_root || ![paths count])
+  if ([_command isBusy] || _closed || ![_repository root] || ![paths count])
     return NO;
   NSEnumerator *enumerator = [paths objectEnumerator];
   NSString *path;
   while ((path = [enumerator nextObject]) != nil)
     {
-      NSString *absolute = [[_root stringByAppendingPathComponent: path]
-          stringByResolvingSymlinksInPath];
+      NSString *absolute =
+          [[[_repository root] stringByAppendingPathComponent: path]
+              stringByResolvingSymlinksInPath];
       NSEnumerator *documents = [[self repositoryDocuments] objectEnumerator];
       YCodeEditorDocument *document;
       while ((document = [documents nextObject]) != nil)
@@ -2064,8 +1658,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   NSUInteger row = [selection firstIndex];
   while (row != NSNotFound)
     {
-      if (row < [_entries count] &&
-          [[[_entries objectAtIndex: row] objectForKey: @"status"]
+      if (row < [[_repository entries] count] &&
+          [[[[_repository entries] objectAtIndex: row] objectForKey: @"status"]
               isEqual: @"??"])
         {
           [_status
@@ -2101,7 +1695,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (void) showDiffStaged: (BOOL)staged
 {
-  if (_task || !_root || _closed)
+  if ([_command isBusy] || ![_repository root] || _closed)
     return;
   NSMutableArray *args = [NSMutableArray
       arrayWithObjects: @"diff", @"--no-ext-diff", @"--no-textconv", nil];
@@ -2114,7 +1708,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
     {
       ASSIGN (_reviewPaths, [NSMutableArray array]);
       ASSIGN (_reviewOutput, [NSMutableString string]);
-      NSEnumerator *entries = [_entries objectEnumerator];
+      NSEnumerator *entries = [[_repository entries] objectEnumerator];
       NSDictionary *entry;
       while ((entry = [entries nextObject]))
         if ([[entry objectForKey: @"status"] isEqual: @"??"]
@@ -2137,7 +1731,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) historyViewChanged: (id)sender
 {
-  if (_task || _closed)
+  if ([_command isBusy] || _closed)
     return;
   BOOL history = [_historyView indexOfSelectedItem] == 1;
   [[_table enclosingScrollView] setHidden: history];
@@ -2177,21 +1771,21 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) historyCountChanged: (id)sender
 {
-  if (_task || _closed)
+  if ([_command isBusy] || _closed)
     return;
   [self history: nil];
 }
 
 - (IBAction) historyScopeChanged: (id)sender
 {
-  if (_task || _closed)
+  if ([_command isBusy] || _closed)
     return;
   [self history: nil];
 }
 
 - (IBAction) history: (id)sender
 {
-  if (_task || !_root || _closed)
+  if ([_command isBusy] || ![_repository root] || _closed)
     return;
   if (![self readHistoryCount])
     return;
@@ -2215,128 +1809,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 + (NSArray *) historyRowsFromOutput: (NSString *)output
 {
-  NSMutableArray *rows = [NSMutableArray array];
-  NSMutableArray *lanes = [NSMutableArray array];
-  NSMutableDictionary *laneColors = [NSMutableDictionary dictionary];
-  NSUInteger nextColor = 0;
-  NSString *separator = [NSString stringWithFormat: @"%C", (unichar)0];
-  NSCharacterSet *nonHex = [[NSCharacterSet
-      characterSetWithCharactersInString: @"0123456789abcdef"] invertedSet];
-  NSEnumerator *lines =
-      [[output componentsSeparatedByString: @"\n"] objectEnumerator];
-  NSString *line;
-  while ((line = [lines nextObject]))
-    {
-      if (![line length])
-        continue;
-      NSArray *parts = [line componentsSeparatedByString: separator];
-      if ([parts count] != 6)
-        continue;
-      NSString *hash = [parts objectAtIndex: 0];
-      if (([hash length] != 40 && [hash length] != 64) ||
-          [hash rangeOfCharacterFromSet: nonHex].location != NSNotFound)
-        continue;
-      NSArray *parents =
-          [[parts objectAtIndex: 1] length]
-              ? [[parts objectAtIndex: 1] componentsSeparatedByString: @" "]
-              : [NSArray array];
-      BOOL valid = YES;
-      NSEnumerator *parentEnumerator = [parents objectEnumerator];
-      NSString *parent;
-      while ((parent = [parentEnumerator nextObject]))
-        if ([parent length] != [hash length] ||
-            [parent rangeOfCharacterFromSet: nonHex].location != NSNotFound ||
-            [parent isEqual: hash])
-          valid = NO;
-      if (!valid)
-        continue;
-      if (![laneColors objectForKey: hash])
-        [laneColors setObject: [NSNumber numberWithUnsignedInteger: nextColor++]
-                       forKey: hash];
-      NSUInteger parentIndex = 0;
-      parentEnumerator = [parents objectEnumerator];
-      while ((parent = [parentEnumerator nextObject]))
-        {
-          if (![laneColors objectForKey: parent])
-            [laneColors
-                setObject: parentIndex == 0
-                              ? [laneColors objectForKey: hash]
-                              : [NSNumber
-                                    numberWithUnsignedInteger: nextColor++]
-                   forKey: parent];
-          parentIndex++;
-        }
-      NSArray *before = [NSArray arrayWithArray: lanes];
-      NSUInteger lane = [lanes indexOfObject: hash];
-      BOOL incoming = lane != NSNotFound;
-      if (!incoming)
-        {
-          lane = [lanes count];
-          [lanes addObject: hash];
-        }
-      [lanes removeObjectAtIndex: lane];
-      NSUInteger insertion = lane;
-      parentEnumerator = [parents objectEnumerator];
-      while ((parent = [parentEnumerator nextObject]))
-        if (![lanes containsObject: parent])
-          {
-            [lanes insertObject: parent atIndex: MIN (insertion, [lanes count])];
-            insertion++;
-          }
-      NSMutableArray *edges = [NSMutableArray array];
-      NSUInteger index;
-      for (index = 0; index < [before count]; index++)
-        if (![[before objectAtIndex: index] isEqual: hash])
-          [edges
-              addObject: YCGitGraphEdge (
-                            index,
-                            [lanes indexOfObject: [before objectAtIndex: index]],
-                            @"through")];
-      if (incoming)
-        [edges addObject: YCGitGraphEdge (lane, lane, @"incoming")];
-      parentEnumerator = [parents objectEnumerator];
-      while ((parent = [parentEnumerator nextObject]))
-        [edges addObject: YCGitGraphEdge (lane, [lanes indexOfObject: parent],
-                                         @"parent")];
-      for (index = 0; index < [edges count]; index++)
-        {
-          NSMutableDictionary *edge = [NSMutableDictionary
-              dictionaryWithDictionary: [edges objectAtIndex: index]];
-          NSString *kind = [edge objectForKey: @"kind"];
-          NSString *colorHash =
-              [kind isEqual: @"through"]
-                  ? [before objectAtIndex: [[edge objectForKey: @"from"]
-                                              unsignedIntegerValue]]
-              : [kind isEqual: @"parent"]
-                  ? [lanes objectAtIndex: [[edge objectForKey: @"to"]
-                                             unsignedIntegerValue]]
-                  : hash;
-          [edge setObject: [laneColors objectForKey: colorHash] forKey: @"color"];
-          [edges replaceObjectAtIndex: index withObject: edge];
-        }
-      NSDictionary *graph = [NSDictionary
-          dictionaryWithObjectsAndKeys:
-              [laneColors objectForKey: hash], @"color",
-              [NSNumber numberWithUnsignedInteger: lane], @"lane", edges,
-              @"edges",
-              [NSNumber numberWithUnsignedInteger: MAX (lane + 1,
-                                                       MAX ([before count],
-                                                            [lanes count]))],
-              @"width", nil];
-      [rows addObject: [NSDictionary
-                          dictionaryWithObjectsAndKeys: graph, @"graph", hash,
-                                                       @"hash", parents,
-                                                       @"parents",
-                                                       [parts objectAtIndex: 2],
-                                                       @"date",
-                                                       [parts objectAtIndex: 3],
-                                                       @"author",
-                                                       [parts objectAtIndex: 4],
-                                                       @"refs",
-                                                       [parts objectAtIndex: 5],
-                                                       @"subject", nil]];
-    }
-  return rows;
+  return [YCodeGitParser historyRowsFromOutput: output];
 }
 
 - (IBAction) commit: (id)sender
@@ -2344,7 +1817,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
   NSString *message = [_message stringValue];
   if ([[_body string] length])
     message = [NSString stringWithFormat: @"%@\n\n%@", message, [_body string]];
-  if (_task || _closed || !_root)
+  if ([_command isBusy] || _closed || ![_repository root])
     return;
   if (![[message stringByTrimmingCharactersInSet:
                      [NSCharacterSet whitespaceAndNewlineCharacterSet]]
@@ -2354,8 +1827,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
       return;
     }
   NSArray *documents = [self repositoryDocuments];
-  NSString *prefix =
-      [[_root stringByResolvingSymlinksInPath] stringByAppendingString: @"/"];
+  NSString *prefix = [[[_repository root] stringByResolvingSymlinksInPath]
+      stringByAppendingString: @"/"];
   NSEnumerator *enumerator = [documents objectEnumerator];
   YCodeEditorDocument *document;
   while ((document = [enumerator nextObject]) != nil)
@@ -2383,148 +1856,31 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
                             remote: (NSString *)remote
                            private: (BOOL)isPrivate
 {
-  if (_task || _closed || !_root)
-    return NO;
-  NSCharacterSet *invalid = [[NSCharacterSet
-      characterSetWithCharactersInString:
-          @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."]
-      invertedSet];
-  NSArray *parts = [name componentsSeparatedByString: @"/"];
-  BOOL valid = [parts count] >= 1 && [parts count] <= 2;
-  NSEnumerator *enumerator = [parts objectEnumerator];
-  NSString *part;
-  while ((part = [enumerator nextObject]))
-    if (![part length] || [part hasPrefix: @"-"] || [part isEqual: @"."] ||
-        [part isEqual: @".."] ||
-        [part rangeOfCharacterFromSet: invalid].location != NSNotFound)
-      valid = NO;
-  if (!valid || ![remote length] || [remote hasPrefix: @"-"] ||
-      [remote isEqual: @"."] || [remote isEqual: @".."] ||
-      [remote rangeOfCharacterFromSet: invalid].location != NSNotFound)
-    {
-      [_status
-          setStringValue:
-              @"Enter repository or owner/repository and a remote name using letters, numbers, dots, underscores or hyphens."];
-      return NO;
-    }
-  if (![[[self class] branchForDirectory: _root] length])
-    {
-      [_status setStringValue:
-                   @"Switch to a local branch before sharing on GitHub."];
-      return NO;
-    }
-  ASSIGN (_githubRemote, remote);
-  ASSIGN (_githubArguments,
-          ([NSArray arrayWithObjects: @"repo", @"create", name,
-                                     isPrivate ? @"--private" : @"--public",
-                                     @"--source", _root, @"--remote", remote,
-                                     @"--push", nil]));
-  [self runArguments: [NSArray arrayWithObjects: @"rev-parse", @"--verify",
-                                               @"HEAD", nil]
-           operation: @"github HEAD"];
-  return YES;
-}
-
-- (void) finishGitHubDialog: (id)sender
-{
-  [NSApp stopModalWithCode: [sender tag]];
+  return [_github beginGitHubPublishWithName: name
+                                      remote: remote
+                                     private: isPrivate];
 }
 
 - (IBAction) shareOnGitHub: (id)sender
 {
-  if (_task || _closed || ![_directory length])
-    return;
-  if (!_root)
-    {
-      NSAlert *alert = AUTORELEASE ([NSAlert new]);
-      [alert setMessageText: @"Initialize Git for this project?"];
-      [alert
-          setInformativeText:
-              [NSString
-                  stringWithFormat:
-                      @"Create a local Git repository in %@. Then review the files and .gitignore, commit your changes, and choose Share on GitHub again.",
-                      _directory]];
-      [alert addButtonWithTitle: @"Cancel"];
-      [alert addButtonWithTitle: @"Initialize Git"];
-      if ([alert runModal] == NSAlertSecondButtonReturn)
-        [self runArguments: [NSArray arrayWithObject: @"init"]
-                 operation: @"initialize repository"];
-      return;
-    }
-  NSPanel *dialog = AUTORELEASE ([[NSPanel alloc]
-      initWithContentRect: NSMakeRect (0, 0, 520, 330)
-                styleMask: NSTitledWindowMask
-                  backing: NSBackingStoreBuffered
-                    defer: NO]);
-  [dialog setReleasedWhenClosed: NO];
-  [dialog setTitle: @"Create repository on GitHub"];
-  NSView *content = [dialog contentView];
-  YCGitLabel (
-      content, NSMakeRect (20, 236, 480, 78),
-      [NSString
-          stringWithFormat:
-              @"Upload committed history from %@ to github.com using your gh account. Save and commit changes first. Use owner/name for an organization. Existing remotes are preserved.",
-              _root]);
-  NSView *view = AUTORELEASE (
-      [[NSView alloc] initWithFrame: NSMakeRect (20, 70, 480, 148)]);
-  YCGitLabel (view, NSMakeRect (0, 116, 160, 24), @"Repository name");
-  NSTextField *name = AUTORELEASE (
-      [[NSTextField alloc] initWithFrame: NSMakeRect (165, 116, 270, 24)]);
-  [name setStringValue: [[_root lastPathComponent]
-                           stringByReplacingOccurrencesOfString: @" "
-                                                     withString: @"-"]];
-  [view addSubview: name];
-  YCGitLabel (view, NSMakeRect (0, 78, 160, 24), @"New remote name");
-  NSTextField *remote = AUTORELEASE (
-      [[NSTextField alloc] initWithFrame: NSMakeRect (165, 78, 270, 24)]);
-  [remote setStringValue: [_remotes containsObject: @"origin"] ? @"github"
-                                                             : @"origin"];
-  [view addSubview: remote];
-  YCGitLabel (view, NSMakeRect (0, 40, 160, 24), @"Visibility");
-  NSPopUpButton *visibility = AUTORELEASE ([[NSPopUpButton alloc]
-      initWithFrame: NSMakeRect (165, 40, 270, 26)
-          pullsDown: NO]);
-  [visibility addItemsWithTitles: [NSArray arrayWithObjects: @"Private",
-                                                           @"Public", nil]];
-  [view addSubview: visibility];
-  YCGitLabel (view, NSMakeRect (0, 0, 440, 28),
-              @"Requires GitHub CLI: gh auth login --hostname github.com");
-  [content addSubview: view];
-  NSUInteger i;
-  for (i = 0; i < 2; i++)
-    {
-      NSButton *button = AUTORELEASE ([[NSButton alloc]
-          initWithFrame: NSMakeRect (180 + i * 160, 20, 150, 32)]);
-      [button setTitle: i ? @"Create and Upload" : @"Cancel"];
-      [button setBezelStyle: NSRoundedBezelStyle];
-      [button setTag: i];
-      [button setTarget: self];
-      [button setAction: @selector (finishGitHubDialog:)];
-      [content addSubview: button];
-    }
-  [dialog center];
-  NSInteger result = [NSApp runModalForWindow: dialog];
-  [dialog orderOut: nil];
-  if (result == 1)
-    [self beginGitHubPublishWithName: [name stringValue]
-                              remote: [remote stringValue]
-                             private: [visibility indexOfSelectedItem] == 0];
+  [_github shareOnGitHub: sender];
 }
 
 - (IBAction) push: (id)sender
 {
-  if (_task || _closed || !_root)
+  if ([_command isBusy] || _closed || ![_repository root])
     return;
   NSString *branch = [self selectedRemoteBranch];
   if (![[_remote stringValue] length] || ![branch length] ||
-      [branch hasPrefix: @"-"] || ![[self class] branchForDirectory: _root])
+      [branch hasPrefix: @"-"]
+      || ![[self class] branchForDirectory: [_repository root]])
     {
       [_status
           setStringValue:
               @"Git push failed: select a configured remote and a local branch first. Refresh after external configuration changes."];
       return;
     }
-  if (![_remotes containsObject: [_remote stringValue]])
+  if (![[_repository remotes] containsObject: [_remote stringValue]])
     {
       [_status setStringValue:
                    @"Save or select a configured remote before pushing."];
@@ -2544,17 +1900,18 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) openFile: (id)sender
 {
-  if (_task || !_root)
+  if ([_command isBusy] || ![_repository root])
     return;
   NSIndexSet *selection = [_table selectedRowIndexes];
   NSUInteger i = [selection firstIndex];
   while (i != NSNotFound)
     {
-      if (i < [_entries count])
+      if (i < [[_repository entries] count])
         {
-          NSString *path =
-              [_root stringByAppendingPathComponent: [[_entries objectAtIndex: i]
-                                                        objectForKey: @"path"]];
+          NSString *path = [[_repository root]
+              stringByAppendingPathComponent: [[[_repository entries]
+                                                 objectAtIndex: i]
+                                                 objectForKey: @"path"]];
           if (![[NSFileManager defaultManager] fileExistsAtPath: path])
             [_status
                 setStringValue: @"The selected file no longer exists on disk."];
@@ -2568,17 +1925,13 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 
 - (IBAction) cancel: (id)sender
 {
-  if (_task && !_cancelled)
-    {
-      _cancelled = YES;
-      _cancelTime = [NSDate timeIntervalSinceReferenceDate];
-      [self stopProcess: NO];
-    }
+  [_command cancel: sender];
 }
 
 - (NSInteger) numberOfRowsInTableView: (NSTableView *)table
 {
-  return table == _history ? [_historyRows count] : [_entries count];
+  return table == _history ? [_historyRows count]
+                           : [[_repository entries] count];
 }
 
 - (id) tableView: (NSTableView *)table
@@ -2593,7 +1946,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
         return [value substringToIndex: 8];
       return value ?: @"";
     }
-  NSDictionary *entry = [_entries objectAtIndex: row];
+  NSDictionary *entry = [[_repository entries] objectAtIndex: row];
   if ([[column identifier] isEqual: @"status"])
     return [entry objectForKey: @"status"];
   if ([entry objectForKey: @"original"])
@@ -2606,7 +1959,7 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (BOOL) tableView: (NSTableView *)table shouldSelectRow: (NSInteger)row
 {
   return table != _history
-         || (!_task &&
+         || (![_command isBusy] &&
              [[[_historyRows objectAtIndex: row] objectForKey: @"hash"] length]
                  > 0);
 }
@@ -2614,7 +1967,8 @@ YCGitGraphEdge (NSUInteger from, NSUInteger to, NSString *kind)
 - (void) tableViewSelectionDidChange: (NSNotification *)notification
 {
   [self updateControls];
-  if ([notification object] == _history && !_task && !_loadingHistory)
+  if ([notification object] == _history && ![_command isBusy]
+      && !_loadingHistory)
     [self showCommit: nil];
 }
 
