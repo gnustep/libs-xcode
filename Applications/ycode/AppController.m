@@ -27,6 +27,7 @@
 #import "YCodePreferencesController.h"
 #import "YCodeNewProjectController.h"
 #include <float.h>
+#include <objc/runtime.h>
 
 @interface AppController (Private)
 - (void) updateApplicationMenuName;
@@ -815,7 +816,7 @@ YCodeFileURLFromPath (NSString *path)
   if (action == @selector (findInFile:)
       || action == @selector (replaceInFile:))
     return [[[self currentEditorController] currentDocument] textView] != nil;
-  if (action == @selector (exportProjectCenter:))
+  if (sel_isEqual (action, @selector (exportProjectCenter:)))
     return [self currentProject] != nil;
   if (action == @selector (debugProject:) || action == @selector (debugAction:)
       || action == @selector (toggleBreakpoint:))

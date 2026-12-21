@@ -23,6 +23,7 @@
 */
 
 #import "TestSupport.h"
+#include <objc/runtime.h>
 
 void
 testProjectCenterManagement (NSString *directory)
@@ -631,10 +632,11 @@ testProjectCenterExport (NSString *directory)
                   && error != nil,
               @"Export reports an unwritable destination");
   NSMenu *fileMenu = [[[NSApp mainMenu] itemWithTitle: @"File"] submenu];
-  testAssert (
-      [[fileMenu itemWithTitle: @"Export ProjectCenter Project..."] action] ==
-          @selector (exportProjectCenter:),
-      @"File menu exposes ProjectCenter export");
+  id exportItem = [fileMenu itemWithTitle: @"Export ProjectCenter Project..."];
+  testAssert (exportItem != nil
+                  && sel_isEqual ([exportItem action],
+                                  @selector (exportProjectCenter:)),
+              @"File menu exposes ProjectCenter export");
   [document updateChangeCount: NSChangeCleared];
   [document close];
   [document release];

@@ -75,6 +75,11 @@ main (void)
                                 error: NULL];
       AppController *app = AUTORELEASE ([AppController new]);
       [app buildMainMenu];
+      id exportItem = [[[[NSApp mainMenu] itemWithTitle: @"File"] submenu]
+          itemWithTitle: @"Export ProjectCenter Project..."];
+      testAssert (exportItem != nil && [exportItem target] == app
+                      && ![app validateMenuItem: exportItem],
+                  @"ProjectCenter export is disabled without a project");
       testNewProjectTemplates (temporaryDirectory);
       testProjectCenterManagement (temporaryDirectory);
       testProjectCenterImport (temporaryDirectory);
