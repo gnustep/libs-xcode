@@ -78,11 +78,12 @@ testApplicationStartup (void)
                       [NSApp windowsMenu]
                   && [mainMenu itemWithTitle: @"Project"] != nil,
               @"GNUstep Project and Windows menus are available");
-  testAssert ([[menu itemAtIndex: [menu numberOfItems] - 1] action] ==
-                      @selector (terminate:)
-                  && [[menu itemAtIndex: [menu numberOfItems] - 2] action] ==
-                         @selector (hide:),
-              @"Hide and Quit are at the end of the application menu");
+  testAssert (
+      sel_isEqual ([[menu itemAtIndex: [menu numberOfItems] - 1] action],
+                   @selector (terminate:))
+          && sel_isEqual ([[menu itemAtIndex: [menu numberOfItems] - 2] action],
+                          @selector (hide:)),
+      @"Hide and Quit are at the end of the application menu");
 #endif
   NSMenu *editMenu = [[[NSApp mainMenu] itemWithTitle: @"Edit"] submenu];
 #ifdef GNUSTEP
@@ -90,15 +91,25 @@ testApplicationStartup (void)
 #else
   NSMenu *productMenu = [[[NSApp mainMenu] itemWithTitle: @"Product"] submenu];
 #endif
-  testAssert ([[productMenu itemWithTitle: @"UML Diagram"] action] ==
-                  @selector (showUMLDiagram:),
+  testAssert (sel_isEqual ([[productMenu itemWithTitle: @"UML Diagram"] action],
+                           @selector (showUMLDiagram:)),
               @"The project menu offers UML Diagram");
   testAssert (
-      [[editMenu itemWithTitle: @"Replace in Project..."] action] ==
-              @selector (replaceInProject:)
-          && [[productMenu itemWithTitle: @"Source Control..."] action] ==
-                 @selector (showSourceControl:),
+      sel_isEqual ([[editMenu itemWithTitle: @"Replace in Project..."] action],
+                   @selector (replaceInProject:))
+          && sel_isEqual (
+              [[productMenu itemWithTitle: @"Source Control..."] action],
+              @selector (showSourceControl:)),
       @"Project replacement and source control are reachable from the application menus");
+  NSMenu *fileMenu = [[[NSApp mainMenu] itemWithTitle: @"File"] submenu];
+  NSMenuItem *exportItem =
+      [fileMenu itemWithTitle: @"Export ProjectCenter Project..."];
+  NSMenuItem *openItem = [fileMenu itemWithTitle: @"Open Project..."];
+  testAssert (
+      exportItem != nil && [exportItem target] == delegate
+          && ![delegate validateMenuItem: exportItem] && openItem != nil &&
+          [delegate validateMenuItem: openItem],
+      @"Project actions are disabled without a project while Open remains available");
   [NSApp setDelegate: nil];
   [delegate autorelease];
 }

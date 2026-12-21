@@ -632,8 +632,9 @@ testProjectCenterExport (NSString *directory)
               @"Export reports an unwritable destination");
   NSMenu *fileMenu = [[[NSApp mainMenu] itemWithTitle: @"File"] submenu];
   testAssert (
-      [[fileMenu itemWithTitle: @"Export ProjectCenter Project..."] action] ==
-          @selector (exportProjectCenter:),
+      sel_isEqual (
+          [[fileMenu itemWithTitle: @"Export ProjectCenter Project..."] action],
+          @selector (exportProjectCenter:)),
       @"File menu exposes ProjectCenter export");
   [document updateChangeCount: NSChangeCleared];
   [document close];

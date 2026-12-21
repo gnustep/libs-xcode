@@ -26,6 +26,7 @@
 #import "YCodeTextView.h"
 #import "YCodePreferencesController.h"
 #import "YCodeNewProjectController.h"
+#import <objc/runtime.h>
 #include <float.h>
 
 @interface AppController (Private)
@@ -544,24 +545,24 @@ YCodeFileURLFromPath (NSString *path)
     {
       SEL action = [item action];
 
-      if (action == @selector (newDocument:))
+      if (sel_isEqual (action, @selector (newDocument:)))
         {
           [item setTarget: self];
           [item setAction: @selector (newProject:)];
         }
-      else if (action == @selector (openDocument:))
+      else if (sel_isEqual (action, @selector (openDocument:)))
         {
           [item setTarget: self];
           [item setAction: @selector (openProject:)];
         }
-      else if (action == @selector (showHelp:))
+      else if (sel_isEqual (action, @selector (showHelp:)))
         {
           [item setTarget: self];
         }
-      else if (action == @selector (saveDocument:)
-               || action == @selector (saveDocumentAs:)
-               || action == @selector (saveDocumentTo:)
-               || action == @selector (saveAllDocuments:))
+      else if (sel_isEqual (action, @selector (saveDocument:))
+               || sel_isEqual (action, @selector (saveDocumentAs:))
+               || sel_isEqual (action, @selector (saveDocumentTo:))
+               || sel_isEqual (action, @selector (saveAllDocuments:)))
         {
           [item setTarget: self];
         }
@@ -757,12 +758,12 @@ YCodeFileURLFromPath (NSString *path)
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
   SEL action = [item action];
-  if (action == @selector (printDocument:))
+  if (sel_isEqual (action, @selector (printDocument:)))
     return [[[self currentEditorController] currentDocument] textView] != nil;
-  if (action == @selector (replaceInProject:)
-      || action == @selector (showSourceControl:))
+  if (sel_isEqual (action, @selector (replaceInProject:))
+      || sel_isEqual (action, @selector (showSourceControl:)))
     return [self currentProject] != nil;
-  if (action == @selector (openTerminal:))
+  if (sel_isEqual (action, @selector (openTerminal:)))
     {
       YCodeWindowController *controller =
           [self currentProjectWindowController];
@@ -770,55 +771,56 @@ YCodeFileURLFromPath (NSString *path)
                                                     : @"Open Terminal"];
       return controller != nil;
     }
-  if (action == @selector (createBuildtoolConfiguration:))
+  if (sel_isEqual (action, @selector (createBuildtoolConfiguration:)))
     return [[[self currentProject] projectPath] length] > 0;
-  if (action == @selector (createProjectSettings:))
+  if (sel_isEqual (action, @selector (createProjectSettings:)))
     return [[self currentProject] canCreateSettingsFile];
-  if (action == @selector (showUMLDiagram:))
+  if (sel_isEqual (action, @selector (showUMLDiagram:)))
     return [self currentProject] != nil;
-  if (action == @selector (showDependencies:))
+  if (sel_isEqual (action, @selector (showDependencies:)))
     return [[self currentProject] isWorkspace] ||
            [[self currentProject] isProjectCenterProject] ||
            [[[[self currentProject] projectPath] pathExtension]
                isEqual: @"xcodeproj"];
-  if (action == @selector (showProjectBuildSettings:))
+  if (sel_isEqual (action, @selector (showProjectBuildSettings:)))
     return [[self currentProject] isProjectCenterProject] ||
            [[[[self currentProject] projectPath] pathExtension]
                isEqual: @"xcodeproj"];
-  if (action == @selector (showProjectCompilerSettings:))
+  if (sel_isEqual (action, @selector (showProjectCompilerSettings:)))
     return [[self currentProject] projectPath] != nil;
-  if (action == @selector (showCodeIntelligenceStatus:))
+  if (sel_isEqual (action, @selector (showCodeIntelligenceStatus:)))
     return [self currentEditorController] != nil;
-  if (action == @selector (quickOpenFile:))
+  if (sel_isEqual (action, @selector (quickOpenFile:)))
     return [self currentProject] != nil;
-  if (action == @selector (completeCode:))
+  if (sel_isEqual (action, @selector (completeCode:)))
     return [[[self currentEditorController] currentDocument] textView] != nil;
-  if (action == @selector (goToDefinition:)
-      || action == @selector (showCodeInformation:)
-      || action == @selector (showDocumentSymbols:)
-      || action == @selector (findReferences:)
-      || action == @selector (renameSymbol:)
-      || action == @selector (showCodeDiagnostics:))
+  if (sel_isEqual (action, @selector (goToDefinition:))
+      || sel_isEqual (action, @selector (showCodeInformation:))
+      || sel_isEqual (action, @selector (showDocumentSymbols:))
+      || sel_isEqual (action, @selector (findReferences:))
+      || sel_isEqual (action, @selector (renameSymbol:))
+      || sel_isEqual (action, @selector (showCodeDiagnostics:)))
     return [[self currentEditorController] canGoToDefinition];
-  if (action == @selector (goBack:))
+  if (sel_isEqual (action, @selector (goBack:)))
     return [[self currentEditorController] canGoBack];
-  if (action == @selector (restartCodeIntelligence:))
+  if (sel_isEqual (action, @selector (restartCodeIntelligence:)))
     return [self currentEditorController] != nil &&
            [YCodeLanguageServer executablePath] != nil;
-  if (action == @selector (completeWord:))
+  if (sel_isEqual (action, @selector (completeWord:)))
     return [YCodePreferences wordCompletionEnabled] &&
            [[[[self currentEditorController] currentDocument] textView]
                isEditable];
-  if (action == @selector (convertTabsToSpaces:))
+  if (sel_isEqual (action, @selector (convertTabsToSpaces:)))
     return [[[[self currentEditorController] currentDocument] textView]
         isEditable];
-  if (action == @selector (findInFile:)
-      || action == @selector (replaceInFile:))
+  if (sel_isEqual (action, @selector (findInFile:))
+      || sel_isEqual (action, @selector (replaceInFile:)))
     return [[[self currentEditorController] currentDocument] textView] != nil;
-  if (action == @selector (exportProjectCenter:))
+  if (sel_isEqual (action, @selector (exportProjectCenter:)))
     return [self currentProject] != nil;
-  if (action == @selector (debugProject:) || action == @selector (debugAction:)
-      || action == @selector (toggleBreakpoint:))
+  if (sel_isEqual (action, @selector (debugProject:))
+      || sel_isEqual (action, @selector (debugAction:))
+      || sel_isEqual (action, @selector (toggleBreakpoint:)))
     return [[self currentProjectWindowController]
         validateDebuggerAction: action
                            tag: [item tag]];

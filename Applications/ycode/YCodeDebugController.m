@@ -30,6 +30,7 @@
 #import "YCodeEditorController.h"
 #import "YCodeEditorDocument.h"
 #import "YCEditorView.h"
+#import <objc/runtime.h>
 
 @implementation YCodeDebugController
 
@@ -207,10 +208,10 @@
 - (BOOL) validateDebuggerAction: (SEL)action tag: (NSInteger)tag
 {
   YCodeBuildSystem *build = [[_owner project] buildSystem];
-  if (action == @selector (debugProject:))
+  if (sel_isEqual (action, @selector (debugProject:)))
     return [_owner project] && ![build isBusy];
   YCodeDebugger *debugger = [build debugger];
-  if (action == @selector (toggleBreakpoint:))
+  if (sel_isEqual (action, @selector (toggleBreakpoint:)))
     return [debugger canSetBreakpointAtFile: [[[_owner editorController]
                                                 currentDocument] filePath]];
   if (![build isDebugging] || ![debugger isReady])
