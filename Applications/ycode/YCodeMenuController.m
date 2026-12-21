@@ -62,7 +62,10 @@ YCodeMenuItem (NSString *title, SEL action, NSString *keyEquivalent, id target)
   NSString *windowMenuTitle = @"Window";
 #endif
 
-  if ([NSApp mainMenu] != nil)
+  /* Replace menus not built here, such as a default GNUstep menu. */
+  if ([NSApp mainMenu] != nil
+      && [[[[NSApp mainMenu] itemWithTitle: @"File"] submenu]
+             itemWithTitle: @"Export ProjectCenter Project..."] != nil)
     {
       return;
     }
