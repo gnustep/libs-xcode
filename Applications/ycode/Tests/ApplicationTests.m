@@ -105,9 +105,13 @@ testApplicationStartup (void)
   NSMenuItem *exportItem =
       [fileMenu itemWithTitle: @"Export ProjectCenter Project..."];
   NSMenuItem *openItem = [fileMenu itemWithTitle: @"Open Project..."];
+  NSMenuItem *debugItem = [productMenu itemWithTitle: @"Debug"];
   testAssert (
       exportItem != nil && [exportItem target] == delegate
-          && ![delegate validateMenuItem: exportItem] && openItem != nil &&
+          && sel_isEqual ([exportItem action],
+                          @selector (exportProjectCenter:))
+          && ![delegate validateMenuItem: exportItem] && debugItem != nil
+          && ![delegate validateMenuItem: debugItem] && openItem != nil &&
           [delegate validateMenuItem: openItem],
       @"Project actions are disabled without a project while Open remains available");
   [NSApp setDelegate: nil];
