@@ -57,7 +57,7 @@
   return AUTORELEASE ([[self alloc] initWithProjectFile: name]);
 }
 
-- (id) initWithContentsOfFile: (NSString *)name
+- (id) initForReadingContentsOfFile: (NSString *)name
 {
   if ((self = [super init]) != nil)
     {
@@ -71,6 +71,20 @@
       ASSIGN (_objects, [_dictionary objectForKey: @"objects"]);
 
       _parents = [[NSMutableDictionary alloc] initWithCapacity: 10];
+    }
+  return self;
+}
+
+- (id) initForReadingProjectFile: (NSString *)name
+{
+  NSString *newName = [name stringByAppendingPathComponent: @"project.pbxproj"];
+  return [self initForReadingContentsOfFile: newName];
+}
+
+- (id) initWithContentsOfFile: (NSString *)name
+{
+  if ((self = [self initForReadingContentsOfFile: name]) != nil)
+    {
       [[GSXCBuildContext sharedBuildContext] setObject: _objects
                                                 forKey: @"objects"];
 

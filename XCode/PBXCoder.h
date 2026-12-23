@@ -48,14 +48,30 @@
 + (id) unarchiveWithProjectFile: (NSString *)name;
 
 /**
- * Initializes the coder with the given project file.
+ * Initializes the coder with the given project file, for building it:
+ * the shared build context holds its objects and PROJECT_DIR,
+ * PROJECT_ROOT and SRCROOT are set in the process environment.
  */
 - (id) initWithProjectFile: (NSString *)name;
 
 /**
- * Initializes the coder with the contents of the given file.
+ * Initializes the coder with the contents of the given file, for
+ * building it, as -initWithProjectFile: does.
  */
 - (id) initWithContentsOfFile: (NSString *)name;
+
+/**
+ * Initializes the coder with the given project file, for reading it
+ * only: neither the shared build context nor the process environment
+ * changes.
+ */
+- (id) initForReadingProjectFile: (NSString *)name;
+
+/**
+ * Initializes the coder with the contents of the given file, for
+ * reading it only, as -initForReadingProjectFile: does.
+ */
+- (id) initForReadingContentsOfFile: (NSString *)name;
 
 /**
  * Unarchives the project.
