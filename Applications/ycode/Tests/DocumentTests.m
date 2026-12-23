@@ -37,8 +37,8 @@ testHelp (void)
   id item = [[[[NSApp mainMenu] itemWithTitle: @"Help"] submenu]
       itemWithTitle: @"Ycode Help"];
 #endif
-  testAssert ([item target] == delegate &&
-                  [item action] == @selector (showHelp:),
+  testAssert ([item target] == delegate
+                  && sel_isEqual ([item action], @selector (showHelp:)),
               @"Help menu routes to the application user guide");
   NSUInteger count =
       [[[NSDocumentController sharedDocumentController] documents] count];
@@ -175,8 +175,8 @@ testSaveActiveFile (YCodeProject *project, NSString *directory)
   [project updateChangeCount: NSChangeDone];
   NSMenuItem *save = (NSMenuItem *)[[[[NSApp mainMenu] itemWithTitle: @"File"]
       submenu] itemWithTitle: @"Save"];
-  testAssert (save != nil && [[save keyEquivalent] isEqual: @"s"] &&
-                  [save action] == @selector (saveDocument:),
+  testAssert (save != nil && [[save keyEquivalent] isEqual: @"s"]
+                  && sel_isEqual ([save action], @selector (saveDocument:)),
               @"File Save and its shortcut invoke the same action");
   [NSApp sendAction: [save action] to: [save target] from: save];
   NSString *written = [NSString stringWithContentsOfFile: firstPath

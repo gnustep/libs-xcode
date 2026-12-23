@@ -26,6 +26,7 @@
 #define _YCodeTestSupport_h_
 
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #ifdef GNUSTEP
 #import <GNUstepGUI/GSGormLoading.h>
 #import <GNUstepGUI/GSNibLoading.h>

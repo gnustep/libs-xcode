@@ -112,11 +112,11 @@ testPrinting (void)
     printItem = (NSMenuItem *)[fileMenu itemWithTitle: @"Print..."];
     setupItem = (NSMenuItem *)[fileMenu itemWithTitle: @"Page Setup..."];
     testAssert (
-        [printItem target] == app &&
-            [printItem action] == @selector (printDocument:) &&
+        [printItem target] == app
+            && sel_isEqual ([printItem action], @selector (printDocument:)) &&
             [[printItem keyEquivalent] isEqual: @"p"] &&
-            [setupItem target] == app &&
-            [setupItem action] == @selector (runPageLayout:),
+            [setupItem target] == app
+            && sel_isEqual ([setupItem action], @selector (runPageLayout:)),
         @"File menu routes Print and Page Setup to the application controller");
     testAssert (
         ![app validateMenuItem: printItem] && [app validateMenuItem: setupItem],

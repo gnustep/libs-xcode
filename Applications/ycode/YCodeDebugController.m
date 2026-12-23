@@ -22,6 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
+#import <objc/runtime.h>
 #import "YCodeDebugController.h"
 #import "YCodeWindowControllerPrivate.h"
 #import "YCodeControlIcons.h"
@@ -175,7 +176,7 @@
         [[_debuggerControls subviews] objectEnumerator];
     NSButton *button;
     while ((button = [buttonEnumerator nextObject]) != nil)
-      if ([button action] == @selector (debugAction:))
+      if (sel_isEqual ([button action], @selector (debugAction:)))
         [button
             setEnabled: [self validateDebuggerAction: @selector (debugAction:)
                                                 tag: [button tag]]];
@@ -207,10 +208,10 @@
 - (BOOL) validateDebuggerAction: (SEL)action tag: (NSInteger)tag
 {
   YCodeBuildSystem *build = [[_owner project] buildSystem];
-  if (action == @selector (debugProject:))
+  if (sel_isEqual (action, @selector (debugProject:)))
     return [_owner project] && ![build isBusy];
   YCodeDebugger *debugger = [build debugger];
-  if (action == @selector (toggleBreakpoint:))
+  if (sel_isEqual (action, @selector (toggleBreakpoint:)))
     return [debugger canSetBreakpointAtFile: [[[_owner editorController]
                                                 currentDocument] filePath]];
   if (![build isDebugging] || ![debugger isReady])

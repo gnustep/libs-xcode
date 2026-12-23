@@ -22,6 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
+#import <objc/runtime.h>
 #import "YCodeProjectNavigatorController.h"
 #import "YCodeProjectNavigatorItem.h"
 #import "YCodeProject.h"
@@ -1096,14 +1097,15 @@
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
-  if ([_project isProjectCenterProject] &&
-      [item action] == @selector (addGroup:))
+  if ([_project isProjectCenterProject]
+      && sel_isEqual ([item action], @selector (addGroup:)))
     return NO;
-  if ([item action] == @selector (refreshFolder:))
+  if (sel_isEqual ([item action], @selector (refreshFolder:)))
     return [_project isDirectoryProject];
-  if ([_project isDirectoryProject] && [item action] == @selector (addFile:))
+  if ([_project isDirectoryProject]
+      && sel_isEqual ([item action], @selector (addFile:)))
     return NO;
-  if ([item action] == @selector (deleteItem:))
+  if (sel_isEqual ([item action], @selector (deleteItem:)))
     {
       YCodeProjectNavigatorItem *selected = [self removalItemForSender: item];
       BOOL filesystem = [self isFilesystemItem: selected];

@@ -118,7 +118,7 @@ testBuildIssuesPane (NSString *temporaryDirectory)
       [controller valueForKeyPath: @"_debuggerPane._debuggerCommandField"];
   NSView *debuggerScroll = [[debuggerPane subviews] objectAtIndex: 1];
   testAssert (
-      [commandField action] == @selector (debugConsoleCommand:)
+      sel_isEqual ([commandField action], @selector (debugConsoleCommand:))
           && !NSIntersectsRect ([commandField frame], [debuggerScroll frame])
           && NSContainsRect ([debuggerPane bounds], [commandField frame])
           && NSContainsRect ([debuggerPane bounds], [debuggerScroll frame]),

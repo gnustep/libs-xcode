@@ -22,6 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
+#import <objc/runtime.h>
 #import "YCodeGitController.h"
 #import "YCodeGitParser.h"
 #import "YCodeGitRepository.h"
@@ -588,20 +589,22 @@ YCGitUnmerged (NSString *status)
   while ((button = [buttons nextObject]) != nil)
     {
       SEL action = [button action];
-      BOOL enabled
-          = ![_command isBusy]
-            && ([_repository root] != nil || action == @selector (refresh:)
-                || action == @selector (shareOnGitHub:));
-      if (action == @selector (cancel:))
+      BOOL enabled = ![_command isBusy]
+                     && ([_repository root] != nil
+                         || sel_isEqual (action, @selector (refresh:))
+                         || sel_isEqual (action, @selector (shareOnGitHub:)));
+      if (sel_isEqual (action, @selector (cancel:)))
         enabled = [_command isBusy];
-      if (action == @selector (stage:) || action == @selector (unstage:)
-          || action == @selector (openFile:) || action == @selector (revert:))
+      if (sel_isEqual (action, @selector (stage:))
+          || sel_isEqual (action, @selector (unstage:))
+          || sel_isEqual (action, @selector (openFile:))
+          || sel_isEqual (action, @selector (revert:)))
         enabled = enabled && [_table numberOfSelectedRows] > 0;
-      if (action == @selector (showCommit:)
-          || action == @selector (moreHistory:)
-          || action == @selector (historyCountChanged:))
+      if (sel_isEqual (action, @selector (showCommit:))
+          || sel_isEqual (action, @selector (moreHistory:))
+          || sel_isEqual (action, @selector (historyCountChanged:)))
         enabled = enabled && [_historyView indexOfSelectedItem] == 1
-                  && (action != @selector (showCommit:) ||
+                  && (!sel_isEqual (action, @selector (showCommit:)) ||
                       [_history selectedRow] >= 0);
       [button setEnabled: enabled];
     }

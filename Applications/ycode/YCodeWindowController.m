@@ -22,6 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
+#import <objc/runtime.h>
 #import "YCodePreferences.h"
 #import "YCodeSyntaxHighlighter.h"
 #import "YCodeControlIcons.h"
@@ -64,7 +65,7 @@
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
-  if ([item action] == @selector (delete:))
+  if (sel_isEqual ([item action], @selector (delete:)))
     {
       NSMenuItem *probe = AUTORELEASE ([[NSMenuItem alloc]
           initWithTitle: @"Remove"

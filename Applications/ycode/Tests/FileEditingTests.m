@@ -422,10 +422,11 @@ testLanguageEditingHooks (NSString *directory)
   NSMenuItem *registeredItem = (NSMenuItem *)[commandsMenu
       itemWithTitle: @"fixture-mode: Replace Selection"];
   testAssert (
-      registeredItem != nil &&
-          [registeredItem action] == @selector (performLanguageCommand:) &&
-          [[editMenu itemWithTitle: @"Format Document"] action] ==
-              @selector (formatLanguageDocument:),
+      registeredItem != nil
+          && sel_isEqual ([registeredItem action],
+                          @selector (performLanguageCommand:))
+          && sel_isEqual ([[editMenu itemWithTitle: @"Format Document"] action],
+                          @selector (formatLanguageDocument:)),
       @"Application menu exposes provider commands and formatting through the responder chain");
 
   YCodeEditorDocument *document = [[YCodeEditorDocument alloc]

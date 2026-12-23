@@ -22,6 +22,7 @@
    <https://www.gnu.org/licenses/>.
 */
 
+#import <objc/runtime.h>
 #import "YCodeToolbarController.h"
 #import "YCodeWindowControllerPrivate.h"
 #import "YCodeProject.h"
@@ -368,19 +369,19 @@
 
 - (BOOL) validateToolbarItem: (NSToolbarItem *)item
 {
-  if ([item action] == @selector (selectArchitecture:))
+  if (sel_isEqual ([item action], @selector (selectArchitecture:)))
     return [_owner project] != nil && ![[[_owner project] buildSystem] isBusy];
-  if ([item action] == @selector (selectBuildTarget:))
+  if (sel_isEqual ([item action], @selector (selectBuildTarget:)))
     return [[[_owner project] buildTargetNames] count] > 0
            && ![[[_owner project] buildSystem] isBusy];
-  if ([item action] == @selector (debugProject:) ||
-      [item action] == @selector (debugAction:))
+  if (sel_isEqual ([item action], @selector (debugProject:))
+      || sel_isEqual ([item action], @selector (debugAction:)))
     return [_owner validateDebuggerAction: [item action] tag: [item tag]];
-  if ([item action] == @selector (stopProject:))
+  if (sel_isEqual ([item action], @selector (stopProject:)))
     return [[[_owner project] buildSystem] isBusy];
-  if ([item action] == @selector (runProject:) ||
-      [item action] == @selector (buildProject:) ||
-      [item action] == @selector (cleanProject:))
+  if (sel_isEqual ([item action], @selector (runProject:))
+      || sel_isEqual ([item action], @selector (buildProject:))
+      || sel_isEqual ([item action], @selector (cleanProject:)))
     return [_owner project] != nil && ![[[_owner project] buildSystem] isBusy];
   return YES;
 }

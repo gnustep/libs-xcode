@@ -167,9 +167,10 @@ testMakeDirectory (NSString *temporaryDirectory)
   NSMenuItem *createItem
       = (NSMenuItem *)[[[[NSApp mainMenu] itemWithTitle: @"File"] submenu]
           itemWithTitle: @"Create .ycode.plist"];
-  testAssert (createItem != nil &&
-                  [createItem action] == @selector (createProjectSettings:) &&
-                  [createItem target] == app,
+  testAssert (createItem != nil
+                  && sel_isEqual ([createItem action],
+                                  @selector (createProjectSettings:))
+                  && [createItem target] == app,
               @"File menu contains the create-settings action");
   [NSApp setMainMenu: savedMenu];
   [savedMenu release];

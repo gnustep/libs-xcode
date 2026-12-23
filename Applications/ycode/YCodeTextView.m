@@ -24,6 +24,7 @@
 */
 
 // Editing algorithms adapted from apps-projectcenter/Modules/Editors/ProjectCenter/PCEditorView.m.
+#import <objc/runtime.h>
 #import "YCodeTextView.h"
 #import "YCodePreferences.h"
 #import "YCodeLanguage.h"
@@ -1213,16 +1214,16 @@ YCodeCompletionCharacter (unichar c)
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
   YCodeLanguage *language = [self languageDefinition];
-  if ([item action] == @selector (formatLanguageDocument:))
+  if (sel_isEqual ([item action], @selector (formatLanguageDocument:)))
     return [self isEditable] &&
            [[language editingProvider]
                respondsToSelector: @selector (language:formatText:selection:)];
-  if ([item action] == @selector (performLanguageCommand:))
+  if (sel_isEqual ([item action], @selector (performLanguageCommand:)))
     return [self isEditable] &&
            [[item representedObject] objectForKey: @"Language"] == language &&
            [[language commands] containsObject: [[item representedObject]
                                                    objectForKey: @"Command"]];
-  if ([item action] == @selector (toggleLineComment:))
+  if (sel_isEqual ([item action], @selector (toggleLineComment:)))
     return [self isEditable] &&
            [[[self languageDefinition] lineComment] length] > 0;
   return [super validateMenuItem: item];
