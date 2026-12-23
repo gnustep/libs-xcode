@@ -18,7 +18,7 @@ xcode_tests_OBJC_FILES = \
 	../Tools/buildtool/ToolDelegate.m
 
 xcode_tests_TOOL_LIBS += -lXCode
-xcode_tests_LIB_DIRS += -L../XCode/XCode.framework/Versions/0
+xcode_tests_LIB_DIRS += -L../XCode/XCode.framework
 xcode_tests_INCLUDE_DIRS += -I.. -I../Tools/buildtool
 
 check:: all

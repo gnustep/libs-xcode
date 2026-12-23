@@ -40,7 +40,7 @@ Ycode_APPLICATION_ICON = Ycode.tiff
 # Libraries and Frameworks
 #
 Ycode_GUI_LIBS += -lXCode
-Ycode_LIB_DIRS += -L../../XCode/XCode.framework/Versions/0
+Ycode_LIB_DIRS += -L../../XCode/XCode.framework
 
 # Additional include directories
 ADDITIONAL_INCLUDE_DIRS += -I../..
