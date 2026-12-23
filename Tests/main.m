@@ -361,6 +361,15 @@ testGeneratedBundleExecutable (void)
 {
   GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
   PBXResourcesBuildPhase *phase = AUTORELEASE ([PBXResourcesBuildPhase new]);
+  PBXProject *project = AUTORELEASE ([PBXProject new]);
+  PBXNativeTarget *target = AUTORELEASE ([PBXNativeTarget new]);
+  [project setDevelopmentRegion: @"fr"];
+  [target setProject: project];
+  [phase setTarget: target];
+  const char *oldValue = getenv ("GSXC_TEST_OWNER");
+  NSString *savedValue
+      = oldValue ? [NSString stringWithUTF8String: oldValue] : nil;
+  setenv ("GSXC_TEST_OWNER", "A \"quoted\" name", 1);
   NSArray *names =
       [NSArray arrayWithObjects: @"Host App", @"Hosted Tests", nil];
   NSEnumerator *enumerator = [names objectEnumerator];
@@ -369,9 +378,23 @@ testGeneratedBundleExecutable (void)
     {
       [context contextDictionaryForName: name];
       [context setObject: name forKey: @"EXECUTABLE_NAME"];
-      NSDictionary *plist =
-          [phase configToInfoPlist: configuration ([NSDictionary dictionary])
-                      withIconFile: nil];
+      BOOL host = [name isEqual: @"Host App"];
+      if (host)
+        [context setObject: @"de" forKey: @"DEVELOPMENT_LANGUAGE"];
+      NSDictionary *settings = [NSDictionary
+          dictionaryWithObject: @"Copyright $(GSXC_TEST_OWNER)"
+                        forKey: @"INFOPLIST_KEY_NSHumanReadableCopyright"];
+      [context setObject: configurationList (settings) forKey: @"buildConfig"];
+      NSString *output = [phase generateInfoPlistOutput: @"Info.plist"
+                                           withIconFile: nil];
+      NSDictionary *plist = [output propertyList];
+      testAssert (
+          [[plist objectForKey: @"CFBundleDevelopmentRegion"]
+              isEqual: host ? @"de" : @"fr"],
+          @"Generated region uses the target setting or project region");
+      testAssert ([[plist objectForKey: @"NSHumanReadableCopyright"]
+                      isEqual: @"Copyright A \"quoted\" name"],
+                  @"Generated plist expands and escapes environment values");
       testAssert (
           [[plist objectForKey: @"CFBundleExecutable"] isEqual: name],
           @"Generated Info.plist names the current target executable, including spaces");
@@ -385,7 +408,27 @@ testGeneratedBundleExecutable (void)
 #endif
       [context popCurrentContext];
     }
+  if (savedValue != nil)
+    setenv ("GSXC_TEST_OWNER", [savedValue UTF8String], 1);
+  else
+    unsetenv ("GSXC_TEST_OWNER");
 }
+
+@interface FailingBuildFile : PBXBuildFile
+{
+@public
+  BOOL raiseException;
+}
+@end
+
+@implementation FailingBuildFile
+- (BOOL) build
+{
+  if (raiseException)
+    [NSException raise: NSGenericException format: @"Test compiler failure"];
+  return NO;
+}
+@end
 
 static void
 testIncrementalSourceObjects (void)
@@ -410,7 +453,7 @@ testIncrementalSourceObjects (void)
     {
       PBXNativeTarget *target = AUTORELEASE ([PBXNativeTarget new]);
       PBXSourcesBuildPhase *phase = AUTORELEASE ([PBXSourcesBuildPhase new]);
-      PBXBuildFile *file = AUTORELEASE ([PBXBuildFile new]);
+      FailingBuildFile *file = AUTORELEASE ([FailingBuildFile new]);
       PBXFileReference *reference = AUTORELEASE (
           [[PBXFileReference alloc] initWithPath: @"source file.m"]);
       [target setName: name];
@@ -436,6 +479,14 @@ testIncrementalSourceObjects (void)
       testAssert (
           [[context objectForKey: @"OUTPUT_FILES"] isEqual: expected],
           @"incremental linking uses all current target objects without sibling or repeated entries");
+      [target setDatabase: nil];
+      testAssert (![phase build],
+                  @"A failed compilation cannot reuse an existing object");
+      file->raiseException = YES;
+      testAssert (
+          ![phase build],
+          @"A compiler exception fails the build even with an old object");
+      [target setDatabase: AUTORELEASE ([GSXCBuildDatabase new])];
       [manager removeItemAtPath: objectPath error: NULL];
       testAssert (![phase build],
                   @"missing objects fail an unchanged-source build");

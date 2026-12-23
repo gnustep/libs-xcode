@@ -51,9 +51,29 @@
   ASSIGN (_file, file);
 }
 
+- (void) dealloc
+{
+  RELEASE (_file);
+  [super dealloc];
+}
+
+- (BOOL) succeeded
+{
+  return _succeeded;
+}
+
 - (void) main
 {
-  [_file build];
+  NS_DURING
+  {
+    _succeeded = [_file build];
+  }
+  NS_HANDLER
+  {
+    NSLog (@"Compilation failed: %@", [localException reason]);
+    _succeeded = NO;
+  }
+  NS_ENDHANDLER;
 }
 
 @end

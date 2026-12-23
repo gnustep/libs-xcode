@@ -38,6 +38,7 @@ extern "C"
   @interface GSXCBuildOperation : NSOperation
   {
     PBXBuildFile *_file;
+    BOOL _succeeded;
   }
 
   /**
@@ -59,6 +60,11 @@ extern "C"
  * Sets the file for this operation.
  */
   - (void) setFile: (PBXBuildFile *)file;
+
+  /**
+ * Returns YES only if the file finished building successfully.
+ */
+  - (BOOL) succeeded;
 
   @end
 

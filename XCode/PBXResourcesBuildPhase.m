@@ -26,6 +26,7 @@
 
 #import "PBXCommon.h"
 #import "PBXGroup.h"
+#import "PBXProject.h"
 #import "PBXResourcesBuildPhase.h"
 #import "PBXFileReference.h"
 #import "PBXBuildFile.h"
@@ -573,10 +574,22 @@
       [ipd setObject: iconFile forKey: @"NSIcon"];
     }
 
-  [ipd setObject: @"$(DEVELOPMENT_LANGUAGE)"
-          forKey: @"CFBundleDevelopmentRegion"];
-  NSString *executable =
-      [[GSXCBuildContext sharedBuildContext] objectForKey: @"EXECUTABLE_NAME"];
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  NSString *region = [context objectForKey: @"DEVELOPMENT_LANGUAGE"];
+  if ([region length] == 0)
+    region = [buildSettings objectForKey: @"DEVELOPMENT_LANGUAGE"];
+  if ([region length] == 0)
+    region = [[_target project] developmentRegion];
+  if ([region length] == 0)
+    {
+      const char *language = getenv ("DEVELOPMENT_LANGUAGE");
+      if (language != NULL)
+        region = [NSString stringWithUTF8String: language];
+    }
+  if ([region length] > 0)
+    [ipd setObject: region forKey: @"CFBundleDevelopmentRegion"];
+
+  NSString *executable = [context objectForKey: @"EXECUTABLE_NAME"];
   if ([executable length] > 0)
     {
       [ipd setObject: executable forKey: @"CFBundleExecutable"];
@@ -621,9 +634,22 @@
       xcputs (
           [[NSString stringWithFormat: @"\t* Generating info plist --> %s%@%s",
                                       GREEN, outputPlist, RESET] cString]);
-      XCBuildConfiguration *config = [xcl configurationWithName: @"Debug"];
-      NSMutableDictionary *ipl = [self configToInfoPlist: config
+      if (xbc == nil)
+        xbc = [xcl configurationWithName: @"Debug"];
+      NSMutableDictionary *ipl = [self configToInfoPlist: xbc
                                             withIconFile: iconFile];
+      // Expand before serialization so quotes in substituted values are escaped.
+      NSEnumerator *keys = [[ipl allKeys] objectEnumerator];
+      NSString *key;
+      while ((key = [keys nextObject]) != nil)
+        {
+          id value = [ipl objectForKey: key];
+          if ([value isKindOfClass: [NSString class]] &&
+              [value rangeOfString: @"$"].location != NSNotFound)
+            [ipl setObject: [value
+                               stringByReplacingEnvironmentVariablesWithValues]
+                    forKey: key];
+        }
       pl = [ipl description];
     }
 

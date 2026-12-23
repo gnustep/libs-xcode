@@ -57,7 +57,6 @@
   GSXCBuildDatabase *db = [_target database];
   NSArray *files = _files;
   id file = nil;
-  BOOL result = YES;
   NSUInteger i = 1;
   NSMutableArray *ops = [NSMutableArray array];
   NSEnumerator *en = nil;
@@ -124,7 +123,7 @@
     }
 
   en = [files objectEnumerator];
-  while ((file = [en nextObject]) != nil && result)
+  while ((file = [en nextObject]) != nil)
     {
       NSAutoreleasePool *p = [[NSAutoreleasePool alloc] init];
       GSXCBuildOperation *op = [GSXCBuildOperation operationWithFile: file];
@@ -147,18 +146,23 @@
   NS_HANDLER
   {
     [_queue cancelAllOperations];
-    NSLog (@"Compilation halted.");
+    NSLog (@"Compilation halted: %@", [localException reason]);
+    return NO;
   }
   NS_ENDHANDLER;
 
   xcputs ("=== Sources Build Phase Completed");
 
-  // if (db != nil)
-  {
-    result = [self link]; // generate the rest of the output file entries
-  }
+  // A failed compiler may leave an object from a previous build in place.
+  en = [ops objectEnumerator];
+  GSXCBuildOperation *operation;
+  while ((operation = [en nextObject]) != nil)
+    {
+      if (![operation succeeded])
+        return NO;
+    }
 
-  return result;
+  return [self link];
 }
 
 - (BOOL) generate

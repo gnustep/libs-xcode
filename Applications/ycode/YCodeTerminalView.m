@@ -553,8 +553,8 @@ terminalCellString (const YCodeTerminalGlyph *cell)
         {
           int fd;
           unsigned int signalIndex;
-          int signals[] = { SIGINT,  SIGQUIT, SIGTERM, SIGHUP,  SIGCHLD,
-                            SIGPIPE, SIGTSTP, SIGTTIN, SIGTTOU, SIGWINCH };
+          int signals[] = { SIGINT,  SIGQUIT, SIGTERM, SIGHUP, SIGCHLD,
+                            SIGPIPE, SIGTSTP, SIGTTIN, SIGTTOU };
           sigset_t mask;
           sigemptyset (&mask);
           sigprocmask (SIG_SETMASK, &mask, NULL);
@@ -562,6 +562,9 @@ terminalCellString (const YCodeTerminalGlyph *cell)
                signalIndex < sizeof (signals) / sizeof (signals[0]);
                signalIndex++)
             signal (signals[signalIndex], SIG_DFL);
+#ifdef SIGWINCH
+          signal (SIGWINCH, SIG_DFL);
+#endif
           if (setsid () < 0)
             _exit (126);
           fd = open (slave, O_RDWR);
