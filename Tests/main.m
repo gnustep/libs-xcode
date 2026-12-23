@@ -11,6 +11,7 @@
 #import <XCode/PBXGroup.h>
 #import <XCode/PBXProject+Testing.h>
 #import <XCode/PBXFileReference.h>
+#import <XCode/XCScheme.h>
 
 #import "ToolDelegate.h"
 #import "ArgPair.h"
@@ -747,7 +748,8 @@ testProjectListingAndBuildSettings (void)
           isEqual: [NSArray arrayWithObjects: @"Debug", @"Release", nil]],
       @"the project lists its configurations in order");
   testAssert (
-      [[project schemeNames] isEqual: [NSArray arrayWithObject: @"CalcTests"]],
+      [[project schemeNames]
+          isEqual: [NSArray arrayWithObjects: @"CalcApp", @"CalcTests", nil]],
       @"the project lists its shared schemes");
 
   en = [[project targets] objectEnumerator];
@@ -848,6 +850,149 @@ testDependencyOrder (void)
   [library setDependencies: nil];
 }
 
+static XCScheme *
+schemeNamed (NSArray *schemes, NSString *name)
+{
+  NSEnumerator *en = [schemes objectEnumerator];
+  XCScheme *scheme = nil;
+
+  while ((scheme = [en nextObject]) != nil)
+    {
+      if ([[scheme name] isEqualToString: name])
+        {
+          return scheme;
+        }
+    }
+  return nil;
+}
+
+static void
+testSchemes (void)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *fixture = [[manager currentDirectoryPath]
+      stringByAppendingPathComponent: @"Fixtures/Xcode/unit-tests"];
+  NSString *projectPath =
+      [fixture stringByAppendingPathComponent: @"Calc.xcodeproj"];
+  NSArray *schemes = [XCScheme schemesInContainer: projectPath];
+  XCScheme *app = schemeNamed (schemes, @"CalcApp");
+  XCScheme *tests = schemeNamed (schemes, @"CalcTests");
+  NSString *temporary = [NSTemporaryDirectory ()
+      stringByAppendingPathComponent:
+          [NSString stringWithFormat: @"xcscheme-%d",
+                                      [[NSProcessInfo processInfo]
+                                          processIdentifier]]];
+  NSString *copied =
+      [temporary stringByAppendingPathComponent: @"Calc.xcodeproj"];
+  NSString *workspace =
+      [temporary stringByAppendingPathComponent: @"Calc.xcworkspace"];
+  NSString *contents =
+      @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      @"<Workspace version = \"1.0\">\n"
+      @"   <FileRef location = \"group:Calc.xcodeproj\">\n"
+      @"   </FileRef>\n"
+      @"</Workspace>\n";
+  XCScheme *created = nil;
+
+  testAssert ([[schemes valueForKey: @"name"]
+                  isEqual: [NSArray arrayWithObjects: @"CalcApp",
+                                                      @"CalcTests", nil]],
+              @"a project's schemes are its shared ones, by name");
+  testAssert ([app isShared] && [[app filename] hasSuffix: @"CalcApp.xcscheme"],
+              @"a scheme knows its file and that it is shared");
+  testAssert ([[[app buildReferences] valueForKey: @"blueprintName"]
+                  isEqual: [NSArray arrayWithObject: @"CalcApp"]],
+              @"the build action's entries built for running, not its "
+              @"pre-actions' or the ones built only for testing");
+  testAssert ([[app launchConfiguration] isEqual: @"Release"],
+              @"the launch action's configuration");
+  testAssert ([[[app runnable] blueprintName] isEqual: @"CalcApp"]
+                  && [[[app runnable] buildableName] isEqual: @"CalcApp.app"],
+              @"the launch action's runnable, not the profile action's");
+  testAssert ([[[app runnable] projectPathInDirectory: [app directory]]
+                  isEqual: projectPath],
+              @"a reference's container is a project beside the scheme's");
+  testAssert ([[app launchArguments]
+                  isEqual: [NSArray arrayWithObject: @"-NSShowAll YES"]],
+              @"the launch action's enabled arguments, as written");
+  testAssert ([[app launchEnvironment]
+                  isEqual: [NSDictionary dictionaryWithObject: @"scientific"
+                                                       forKey: @"CALC_MODE"]],
+              @"the launch action's enabled environment variables");
+  testAssert ([[app workingDirectory] isEqual: @"/tmp"],
+              @"the launch action's custom working directory");
+  testAssert ([[app testConfiguration] isEqual: @"Debug"]
+                  && [[app testTargetNames]
+                      isEqual: [NSArray arrayWithObject: @"AppTests"]],
+              @"the test action's configuration and testables");
+
+  testAssert (tests != nil && [tests runnable] == nil
+                  && [[tests buildReferences] count] == 0,
+              @"a scheme with no launch action runs nothing");
+  testAssert ([[tests testTargetNames]
+                  isEqual: [NSArray arrayWithObject: @"CalcTests"]],
+              @"a skipped testable is not tested");
+  testAssert ([[tests skippedTests]
+                  isEqual: [NSArray arrayWithObject:
+                                        @"CalcTests/CalcTests/testAddsNegatives"]],
+              @"a testable's skipped tests, without Swift's ()");
+
+  [manager createDirectoryAtPath: copied
+     withIntermediateDirectories: YES
+                      attributes: nil
+                           error: NULL];
+  [manager createDirectoryAtPath: workspace
+     withIntermediateDirectories: YES
+                      attributes: nil
+                           error: NULL];
+  [manager copyItemAtPath: [projectPath stringByAppendingPathComponent:
+                                            @"project.pbxproj"]
+                   toPath: [copied stringByAppendingPathComponent:
+                                       @"project.pbxproj"]
+                    error: NULL];
+  [contents writeToFile: [workspace stringByAppendingPathComponent:
+                                        @"contents.xcworkspacedata"]
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+
+  schemes = [XCScheme schemesInContainer: copied];
+  testAssert ([[schemes valueForKey: @"name"]
+                  isEqual: [NSArray arrayWithObjects: @"CalcApp", @"CalcTests",
+                                                      @"CalcTool", nil]],
+              @"a project with no schemes has one for each target that is "
+              @"not a test bundle, and one for each test target no other "
+              @"tests, as Xcode creates them");
+  created = schemeNamed (schemes, @"CalcTests");
+  testAssert ([created runnable] == nil
+                  && [[created testTargetNames]
+                      isEqual: [NSArray arrayWithObject: @"CalcTests"]],
+              @"a test target no other tests has a scheme testing it");
+  created = schemeNamed (schemes, @"CalcApp");
+  testAssert ([created filename] == nil && ![created isShared],
+              @"a created scheme has no file");
+  testAssert ([[created launchConfiguration] isEqual: @"Debug"]
+                  && [[[created runnable] blueprintName] isEqual: @"CalcApp"]
+                  && [[[created buildReferences] valueForKey: @"blueprintName"]
+                      isEqual: [NSArray arrayWithObject: @"CalcApp"]],
+              @"a created scheme builds and runs its target in Debug");
+  testAssert ([[created testTargetNames]
+                  isEqual: [NSArray arrayWithObject: @"AppTests"]],
+              @"a created scheme tests the test targets its target hosts");
+  testAssert ([[[[created runnable] projectPathInDirectory: [created directory]]
+                  stringByStandardizingPath]
+                  isEqual: [copied stringByStandardizingPath]],
+              @"a created scheme's references are to its project");
+
+  schemes = [XCScheme schemesInContainer: workspace];
+  testAssert ([[schemes valueForKey: @"name"]
+                  isEqual: [NSArray arrayWithObjects: @"CalcApp", @"CalcTests",
+                                                      @"CalcTool", nil]],
+              @"a workspace has the schemes of the projects it lists");
+
+  [manager removeItemAtPath: temporary error: NULL];
+}
+
 int
 main (int argc, const char **argv, char **env)
 {
@@ -874,6 +1019,7 @@ main (int argc, const char **argv, char **env)
   testLanguageFlags ();
   testSystemLinkLibraries ();
   testProjectListingAndBuildSettings ();
+  testSchemes ();
 
   if (failures == 0)
     {

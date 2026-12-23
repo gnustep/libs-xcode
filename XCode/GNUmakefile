@@ -66,6 +66,7 @@ XCBuildConfiguration.h \
 XCConfigurationList.h \
 XCVersionGroup.h \
 XCWorkspace.h \
+XCScheme.h \
 XCFileRef.h \
 XCWorkspaceParser.h \
 PBXLegacyTarget.h \
@@ -116,6 +117,7 @@ XCBuildConfiguration.m \
 XCConfigurationList.m \
 XCVersionGroup.m \
 XCWorkspace.m \
+XCScheme.m \
 XCFileRef.m \
 XCWorkspaceParser.m \
 PBXLegacyTarget.m \

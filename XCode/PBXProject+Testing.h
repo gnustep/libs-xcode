@@ -46,8 +46,9 @@
 - (BOOL) testWithOptions: (NSDictionary *)options;
 
 /**
- * Returns the names of the project's schemes (shared ones and every
- * user's), sorted.
+ * Returns the names of the project's schemes, as XCScheme's
+ * +schemesOfProject: finds them: its shared ones and every user's, or
+ * the ones Xcode creates when it has none; sorted.
  */
 - (NSArray *) schemeNames;
 

@@ -30,191 +30,10 @@
 #import "GSXCCommon.h"
 #import "XCBuildConfiguration.h"
 #import "XCConfigurationList.h"
+#import "XCScheme.h"
 
 #include <stdio.h>
 #include <unistd.h>
-
-/**
- * The test part of an .xcscheme: the test targets it runs and, for each,
- * the tests it skips or (with useTestSelectionWhitelist) only runs.
- */
-@interface GSXCSchemeTests : NSObject
-{
-  NSMutableArray *_targets;
-  NSMutableDictionary *_skipped;
-  NSMutableDictionary *_selected;
-  NSString *_currentTarget;
-  BOOL _currentSkipped;
-  BOOL _currentWhitelist;
-  BOOL _inTestable;
-  BOOL _inSkipped;
-  BOOL _inSelected;
-}
-+ (GSXCSchemeTests *) testsFromSchemeAtPath: (NSString *)path;
-/** Test target names, in order. */
-- (NSArray *) targets;
-/** TestTarget/TestClass[/testMethod] identifiers. */
-- (NSArray *) skippedTests;
-- (NSArray *) selectedTests;
-@end
-
-@implementation GSXCSchemeTests
-
-+ (GSXCSchemeTests *) testsFromSchemeAtPath: (NSString *)path
-{
-  NSData *data = [NSData dataWithContentsOfFile: path];
-  NSXMLParser *parser = nil;
-  GSXCSchemeTests *tests = nil;
-
-  if (data == nil)
-    {
-      return nil;
-    }
-
-  tests = AUTORELEASE ([[self alloc] init]);
-  parser = AUTORELEASE ([[NSXMLParser alloc] initWithData: data]);
-  [parser setDelegate: tests];
-  if ([parser parse] == NO)
-    {
-      return nil;
-    }
-  return tests;
-}
-
-- (id) init
-{
-  self = [super init];
-  if (self != nil)
-    {
-      _targets = [[NSMutableArray alloc] init];
-      _skipped = [[NSMutableDictionary alloc] init];
-      _selected = [[NSMutableDictionary alloc] init];
-    }
-  return self;
-}
-
-- (void) dealloc
-{
-  RELEASE (_targets);
-  RELEASE (_skipped);
-  RELEASE (_selected);
-  RELEASE (_currentTarget);
-  [super dealloc];
-}
-
-- (NSArray *) targets
-{
-  return _targets;
-}
-
-- (NSArray *) _identifiersIn: (NSDictionary *)tests
-{
-  NSMutableArray *identifiers = [NSMutableArray array];
-  NSEnumerator *en = [_targets objectEnumerator];
-  NSString *target = nil;
-
-  while ((target = [en nextObject]) != nil)
-    {
-      NSEnumerator *ten = [[tests objectForKey: target] objectEnumerator];
-      NSString *test = nil;
-
-      while ((test = [ten nextObject]) != nil)
-        {
-          [identifiers
-              addObject: [NSString stringWithFormat: @"%@/%@", target, test]];
-        }
-    }
-  return identifiers;
-}
-
-- (NSArray *) skippedTests
-{
-  return [self _identifiersIn: _skipped];
-}
-
-- (NSArray *) selectedTests
-{
-  return [self _identifiersIn: _selected];
-}
-
-- (void) parser: (NSXMLParser *)parser
-    didStartElement: (NSString *)elementName
-       namespaceURI: (NSString *)namespaceURI
-      qualifiedName: (NSString *)qName
-         attributes: (NSDictionary *)attributes
-{
-  if ([elementName isEqualToString: @"TestableReference"])
-    {
-      _inTestable = YES;
-      _currentSkipped =
-          [[attributes objectForKey: @"skipped"] isEqualToString: @"YES"];
-      _currentWhitelist = [[attributes
-          objectForKey: @"useTestSelectionWhitelist"] isEqualToString: @"YES"];
-      DESTROY (_currentTarget);
-    }
-  else if (_inTestable && [elementName isEqualToString: @"BuildableReference"])
-    {
-      ASSIGN (_currentTarget, [attributes objectForKey: @"BlueprintName"]);
-      if (_currentTarget != nil && _currentSkipped == NO)
-        {
-          [_targets addObject: _currentTarget];
-          [_skipped setObject: [NSMutableArray array] forKey: _currentTarget];
-          if (_currentWhitelist)
-            {
-              [_selected setObject: [NSMutableArray array]
-                            forKey: _currentTarget];
-            }
-        }
-    }
-  else if (_inTestable && [elementName isEqualToString: @"SkippedTests"])
-    {
-      _inSkipped = YES;
-    }
-  else if (_inTestable && [elementName isEqualToString: @"SelectedTests"])
-    {
-      _inSelected = YES;
-    }
-  else if (_inTestable && [elementName isEqualToString: @"Test"]
-           && _currentTarget != nil)
-    {
-      NSString *identifier = [attributes objectForKey: @"Identifier"];
-
-      // Swift identifiers end in "()"; xctest names methods without it.
-      if ([identifier hasSuffix: @"()"])
-        {
-          identifier = [identifier substringToIndex: [identifier length] - 2];
-        }
-      if (identifier != nil && _inSkipped)
-        {
-          [[_skipped objectForKey: _currentTarget] addObject: identifier];
-        }
-      else if (identifier != nil && _inSelected)
-        {
-          [[_selected objectForKey: _currentTarget] addObject: identifier];
-        }
-    }
-}
-
-- (void) parser: (NSXMLParser *)parser
-    didEndElement: (NSString *)elementName
-     namespaceURI: (NSString *)namespaceURI
-    qualifiedName: (NSString *)qName
-{
-  if ([elementName isEqualToString: @"TestableReference"])
-    {
-      _inTestable = NO;
-    }
-  else if ([elementName isEqualToString: @"SkippedTests"])
-    {
-      _inSkipped = NO;
-    }
-  else if ([elementName isEqualToString: @"SelectedTests"])
-    {
-      _inSelected = NO;
-    }
-}
-
-@end
 
 // The xctest program: $XCTEST, else the first in PATH, else GNUstep's.
 static NSString *
@@ -361,34 +180,16 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
 
 @implementation PBXProject (Testing)
 
-- (NSString *) _schemePathForName: (NSString *)name
+- (XCScheme *) _schemeNamed: (NSString *)name
 {
-  NSString *projectDir =
-      [[[self container] filename] stringByDeletingLastPathComponent];
-  NSString *fileName = [name stringByAppendingPathExtension: @"xcscheme"];
-  NSFileManager *fm = [NSFileManager defaultManager];
-  NSString *path =
-      [[projectDir stringByAppendingPathComponent: @"xcshareddata/xcschemes"]
-          stringByAppendingPathComponent: fileName];
-  NSString *userDir =
-      [projectDir stringByAppendingPathComponent: @"xcuserdata"];
-  NSEnumerator *en = nil;
-  NSString *user = nil;
+  NSEnumerator *en = [[XCScheme schemesOfProject: self] objectEnumerator];
+  XCScheme *scheme = nil;
 
-  if ([fm fileExistsAtPath: path])
+  while ((scheme = [en nextObject]) != nil)
     {
-      return path;
-    }
-
-  en = [[fm contentsOfDirectoryAtPath: userDir error: NULL] objectEnumerator];
-  while ((user = [en nextObject]) != nil)
-    {
-      path = [[[userDir stringByAppendingPathComponent: user]
-          stringByAppendingPathComponent: @"xcschemes"]
-          stringByAppendingPathComponent: fileName];
-      if ([fm fileExistsAtPath: path])
+      if ([[scheme name] isEqualToString: name])
         {
-          return path;
+          return scheme;
         }
     }
   return nil;
@@ -437,49 +238,11 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
 
 - (NSArray *) schemeNames
 {
-  NSString *projectDir =
-      [[[self container] filename] stringByDeletingLastPathComponent];
-  NSFileManager *fm = [NSFileManager defaultManager];
-  NSMutableArray *names = [NSMutableArray array];
-  NSMutableArray *dirs = [NSMutableArray
-      arrayWithObject: [projectDir stringByAppendingPathComponent:
-                                      @"xcshareddata/xcschemes"]];
-  NSString *userDir =
-      [projectDir stringByAppendingPathComponent: @"xcuserdata"];
-  NSEnumerator *en = nil;
-  NSString *entry = nil;
-
-  en = [[fm contentsOfDirectoryAtPath: userDir error: NULL] objectEnumerator];
-  while ((entry = [en nextObject]) != nil)
-    {
-      [dirs addObject: [[userDir stringByAppendingPathComponent: entry]
-                          stringByAppendingPathComponent: @"xcschemes"]];
-    }
-
-  en = [dirs objectEnumerator];
-  while ((entry = [en nextObject]) != nil)
-    {
-      NSEnumerator *files =
-          [[fm contentsOfDirectoryAtPath: entry error: NULL] objectEnumerator];
-      NSString *file = nil;
-
-      while ((file = [files nextObject]) != nil)
-        {
-          NSString *name = [file stringByDeletingPathExtension];
-
-          if ([[file pathExtension] isEqualToString: @"xcscheme"]
-              && ![names containsObject: name])
-            {
-              [names addObject: name];
-            }
-        }
-    }
-
-  return [names sortedArrayUsingSelector: @selector (compare:)];
+  return [[XCScheme schemesOfProject: self] valueForKey: @"name"];
 }
 
 - (NSArray *) _testTargetsWithOptions: (NSDictionary *)options
-                              scheme: (GSXCSchemeTests **)schemeTests
+                              scheme: (XCScheme **)schemeTests
 {
   NSString *targetName = [options objectForKey: @"target"];
   NSString *schemeName = [options objectForKey: @"scheme"];
@@ -500,9 +263,7 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
     }
   else if (schemeName != nil)
     {
-      NSString *path = [self _schemePathForName: schemeName];
-      GSXCSchemeTests *scheme
-          = path ? [GSXCSchemeTests testsFromSchemeAtPath: path] : nil;
+      XCScheme *scheme = [self _schemeNamed: schemeName];
       NSString *name = nil;
 
       if (scheme == nil)
@@ -510,7 +271,7 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
           xcprintf ("*** Could not read scheme %s\n", [schemeName cString]);
           return nil;
         }
-      en = [[scheme targets] objectEnumerator];
+      en = [[scheme testTargetNames] objectEnumerator];
       while ((name = [en nextObject]) != nil)
         {
           target = [self _targetNamed: name];
@@ -548,7 +309,7 @@ GSXCIdentifiersForTarget (NSArray *identifiers, NSString *target,
 
 - (BOOL) testWithOptions: (NSDictionary *)options
 {
-  GSXCSchemeTests *scheme = nil;
+  XCScheme *scheme = nil;
   NSArray *selected = nil;
   NSMutableArray *only =
       [NSMutableArray arrayWithArray: [options objectForKey: @"only"]];

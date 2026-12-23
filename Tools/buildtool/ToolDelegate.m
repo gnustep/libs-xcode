@@ -34,6 +34,7 @@
 #import <XCode/XCWorkspaceParser.h>
 #import <XCode/XCWorkspace.h>
 #import <XCode/XCConfigurationList.h>
+#import <XCode/XCScheme.h>
 
 #import "ToolDelegate.h"
 #import "ArgPair.h"
@@ -288,6 +289,58 @@ projectFileForPath (NSString *path, BOOL *isProject)
       [[target buildConfigurationList]
           setDefaultConfigurationName: configurationName];
     }
+}
+
+- (BOOL) applySchemeName: (NSString *)schemeName
+               toProject: (PBXProject *)project
+        setConfiguration: (BOOL)setConfiguration
+{
+  NSEnumerator *en = [[XCScheme schemesOfProject: project] objectEnumerator];
+  NSMutableArray *names = [NSMutableArray array];
+  NSMutableArray *matchingTargets = [NSMutableArray array];
+  XCScheme *scheme = nil;
+  XCBuildableReference *reference = nil;
+  PBXTarget *target = nil;
+
+  while ((scheme = [en nextObject]) != nil
+         && ![[scheme name] isEqualToString: schemeName])
+    {
+    }
+  if (scheme == nil)
+    {
+      return [self applyTargetName: schemeName toProject: project];
+    }
+
+  en = [[scheme buildReferences] objectEnumerator];
+  while ((reference = [en nextObject]) != nil)
+    {
+      if ([reference blueprintName] != nil)
+        {
+          [names addObject: [reference blueprintName]];
+        }
+    }
+  en = [[project targets] objectEnumerator];
+  while ((target = [en nextObject]) != nil)
+    {
+      if ([names containsObject: [target name]])
+        {
+          [matchingTargets addObject: target];
+        }
+    }
+  if ([matchingTargets count] == 0)
+    {
+      [self postMessage: @"# Scheme \"%@\" builds no target of this project.",
+            schemeName];
+      return NO;
+    }
+
+  [project setTargets: matchingTargets];
+  if (setConfiguration && [scheme launchConfiguration] != nil)
+    {
+      [self applyConfigurationName: [scheme launchConfiguration]
+                         toProject: project];
+    }
+  return YES;
 }
 
 - (void) printString: (NSString *)string
@@ -575,16 +628,26 @@ projectFileForPath (NSString *path, BOOL *isProject)
                                        toProject: [container rootObject]];
                   }
 
+                [[container rootObject] setContainer: container];
                 opt = [args objectForKey: @"-target"];
-                if (opt == nil)
-                  {
-                    opt = [args objectForKey: @"-scheme"];
-                  }
                 if (opt != nil && [args objectForKey: @"-alltargets"] == nil &&
                     [args objectForKey: @"-list"] == nil
                     && ![function isEqualToString: @"test"] &&
                     [self applyTargetName: [opt value]
                                 toProject: [container rootObject]]
+                        == NO)
+                  {
+                    RELEASE (coder);
+                    return NO;
+                  }
+                opt = [args objectForKey: @"-scheme"];
+                if (opt != nil && [args objectForKey: @"-target"] == nil
+                    && [args objectForKey: @"-alltargets"] == nil
+                    && [args objectForKey: @"-list"] == nil
+                    && ![function isEqualToString: @"test"]
+                    && [self applySchemeName: [opt value]
+                                   toProject: [container rootObject]
+                            setConfiguration: [args objectForKey: @"-configuration"] == nil]
                         == NO)
                   {
                     RELEASE (coder);
