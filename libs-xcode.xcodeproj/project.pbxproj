@@ -62,6 +62,7 @@
 		711C4CBCF62994C0202B1C4B /* XCVersionGroup.m in Sources */ = {isa = PBXBuildFile; fileRef = CA9EE76DD244C4A21B4CF344 /* XCVersionGroup.m */; };
 		7434D8E0580CD752EE267650 /* PBXFrameworksBuildPhase.m in Sources */ = {isa = PBXBuildFile; fileRef = CAC56F828B63A9DC4D0BD462 /* PBXFrameworksBuildPhase.m */; };
 		78AEC245FC8DAA5C18FCF92A /* XCWorkspace.m in Sources */ = {isa = PBXBuildFile; fileRef = 7F01E2172DD63755947CA0A2 /* XCWorkspace.m */; };
+		5C4E6A1B2D3F40718293A4B5 /* XCScheme.m in Sources */ = {isa = PBXBuildFile; fileRef = 5C4E6A1B2D3F40718293A4B7 /* XCScheme.m */; };
 		7C7FB6556F2FCB764DB33A34 /* PBXCoder.h in Headers */ = {isa = PBXBuildFile; fileRef = 26948F0F13DBC2780472B96E /* PBXCoder.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		7EB4E34E9395B53049BB8CC2 /* XCBuildConfiguration.m in Sources */ = {isa = PBXBuildFile; fileRef = 1C77064EBB81E2F40083F0ED /* XCBuildConfiguration.m */; };
 		7F6F19FD0B2AEA515448FB12 /* GSXCGenerator.m in Sources */ = {isa = PBXBuildFile; fileRef = 26F5CECC0E7459B3B02F5670 /* GSXCGenerator.m */; };
@@ -112,6 +113,7 @@
 		EE5AD09E0C93837FBF820AF8 /* PBXAggregateTarget.m in Sources */ = {isa = PBXBuildFile; fileRef = 7E133EA12FC16042EAE16181 /* PBXAggregateTarget.m */; };
 		EF6B624975152C0724D9057B /* NSString+PBXAdditions.m in Sources */ = {isa = PBXBuildFile; fileRef = 54814E13934093C3150977BC /* NSString+PBXAdditions.m */; };
 		F0145A600CAC35E25E77A32B /* XCWorkspace.h in Headers */ = {isa = PBXBuildFile; fileRef = B09CD9A155BD5F9519237733 /* XCWorkspace.h */; settings = {ATTRIBUTES = (Public, ); }; };
+		5C4E6A1B2D3F40718293A4B6 /* XCScheme.h in Headers */ = {isa = PBXBuildFile; fileRef = 5C4E6A1B2D3F40718293A4B8 /* XCScheme.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		F062017A9F8628414EBC2BF5 /* PBXFileSystemSynchronizedRootGroup.m in Sources */ = {isa = PBXBuildFile; fileRef = DA289597EEC6FABE71E2E237 /* PBXFileSystemSynchronizedRootGroup.m */; };
 		F10F3A539F936477001A1F40 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = CFFDA66EB934B6F7C5F0F625 /* main.m */; };
 		F37CD9EF314E41C9BB52BB44 /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BC492CF542BBCC763C85A5E0 /* Cocoa.framework */; };
@@ -214,6 +216,7 @@
 		7E133EA12FC16042EAE16181 /* PBXAggregateTarget.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXAggregateTarget.m; path = XCode/PBXAggregateTarget.m; sourceTree = "<group>"; };
 		7EC0578762D3F31B707EA69F /* PBXCoder.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXCoder.m; path = XCode/PBXCoder.m; sourceTree = "<group>"; };
 		7F01E2172DD63755947CA0A2 /* XCWorkspace.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = XCWorkspace.m; path = XCode/XCWorkspace.m; sourceTree = "<group>"; };
+		5C4E6A1B2D3F40718293A4B7 /* XCScheme.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = XCScheme.m; path = XCode/XCScheme.m; sourceTree = "<group>"; };
 		7F896EA1DA2CB8229C91EB0E /* PBXBuildRule.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = PBXBuildRule.h; path = XCode/PBXBuildRule.h; sourceTree = "<group>"; };
 		7FDD544F2F9865CB99FB9651 /* PBXTarget.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXTarget.m; path = XCode/PBXTarget.m; sourceTree = "<group>"; };
 		80DE2E05053B5C8BB26C0C9C /* PBXFrameworkTarget.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXFrameworkTarget.m; path = XCode/PBXFrameworkTarget.m; sourceTree = "<group>"; };
@@ -235,6 +238,7 @@
 		B04BF16F4664CC7533930C57 /* PBXReferenceProxy.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXReferenceProxy.m; path = XCode/PBXReferenceProxy.m; sourceTree = "<group>"; };
 		B0668B306475E63930BEA308 /* ArgPair.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ArgPair.m; path = Tools/buildtool/ArgPair.m; sourceTree = "<group>"; };
 		B09CD9A155BD5F9519237733 /* XCWorkspace.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = XCWorkspace.h; path = XCode/XCWorkspace.h; sourceTree = "<group>"; };
+		5C4E6A1B2D3F40718293A4B8 /* XCScheme.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = XCScheme.h; path = XCode/XCScheme.h; sourceTree = "<group>"; };
 		B0B9E10C0B5F30B370473B66 /* PBXContainer.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = PBXContainer.m; path = XCode/PBXContainer.m; sourceTree = "<group>"; };
 		B2B2E5F69CB856232D2B02B8 /* PBXContainer.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; name = PBXContainer.h; path = XCode/PBXContainer.h; sourceTree = "<group>"; };
 		B4577DA9829D2F41EDD2BACE /* ToolDelegate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = ToolDelegate.m; path = Tools/buildtool/ToolDelegate.m; sourceTree = "<group>"; };
@@ -462,6 +466,7 @@
 				101A877CAE5DD38DAEE08FA3 /* XCFileRef.m */,
 				CA9EE76DD244C4A21B4CF344 /* XCVersionGroup.m */,
 				7F01E2172DD63755947CA0A2 /* XCWorkspace.m */,
+				5C4E6A1B2D3F40718293A4B7 /* XCScheme.m */,
 				5DB0D8524B6E859261D57768 /* XCWorkspaceParser.m */,
 				D4F5CBF0318987D56B88FFDD /* xcsystem.m */,
 				E1531EBD23E620226E1F8334 /* GSXCBuildContext.h */,
@@ -510,6 +515,7 @@
 				3B3502A33C59DCCBC466DC85 /* XCFileRef.h */,
 				90BCC3DE4404B8CE0BE18071 /* XCVersionGroup.h */,
 				B09CD9A155BD5F9519237733 /* XCWorkspace.h */,
+				5C4E6A1B2D3F40718293A4B8 /* XCScheme.h */,
 				E5B38C391E680C05AC581300 /* XCWorkspaceParser.h */,
 				477D79C51FF949B6692FE626 /* XCode.h */,
 				F735263BFF7D7B6BDC48DB5D /* xcsystem.h */,
@@ -570,6 +576,7 @@
 				C649B35AF160E8FF9F2B80D1 /* XCFileRef.h in Headers */,
 				31F6B2EA2327ECBE9BCD8550 /* XCVersionGroup.h in Headers */,
 				F0145A600CAC35E25E77A32B /* XCWorkspace.h in Headers */,
+				5C4E6A1B2D3F40718293A4B6 /* XCScheme.h in Headers */,
 				63D1A912545D9E988FA01E68 /* XCWorkspaceParser.h in Headers */,
 				36B4AE8CD4E5055815402A53 /* XCode.h in Headers */,
 				C30B0723A4251E910037C1FF /* xcsystem.h in Headers */,
@@ -875,6 +882,7 @@
 				ADAB184B2190CEE981D01BD7 /* XCFileRef.m in Sources */,
 				711C4CBCF62994C0202B1C4B /* XCVersionGroup.m in Sources */,
 				78AEC245FC8DAA5C18FCF92A /* XCWorkspace.m in Sources */,
+				5C4E6A1B2D3F40718293A4B5 /* XCScheme.m in Sources */,
 				6BE721FAEEDA0C167362FAD1 /* XCWorkspaceParser.m in Sources */,
 				B200FA3F2FE133F605CA796D /* xcsystem.m in Sources */,
 			);

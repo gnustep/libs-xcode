@@ -71,6 +71,7 @@
 #import <XCode/XCFileRef.h>
 #import <XCode/XCVersionGroup.h>
 #import <XCode/XCWorkspace.h>
+#import <XCode/XCScheme.h>
 #import <XCode/XCWorkspaceParser.h>
 
 #endif // __XCode_h_GNUSTEP_INCLUDE
