@@ -891,12 +891,15 @@ main (void)
   NSDictionary *navigatorIcons = [NSDictionary
       dictionaryWithObjectsAndKeys: @"FilePlist", @"plist", @"FilePCH", @"pch",
                                    @"FileEntitlements", @"entitlements",
+                                   @"FileAssetCatalog", @"xcasset",
+                                   @"FileAssetCatalog", @"xcassets",
                                    @"FileStrings", @"strings", nil];
   NSArray *extensions = [NSArray
       arrayWithObjects: @"m", @"mm", @"c", @"C", @"cc", @"cp", @"cpp", @"cxx",
                        @"c++", @"h", @"hh", @"hpp", @"hxx", @"h++", @"swift",
-                       @"plist", @"pch", @"entitlements", @"strings", @"png",
-                       @"xib", @"gorm", @"unknown", @"", nil];
+                       @"plist", @"pch", @"entitlements", @"strings",
+                       @"xcasset", @"xcassets", @"png", @"xib", @"gorm",
+                       @"unknown", @"", nil];
   {
     NSEnumerator *extensionEnumerator = [extensions objectEnumerator];
     NSString *extension;

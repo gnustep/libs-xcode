@@ -163,6 +163,9 @@ YCodeProjectCenterIcon (NSString *name)
     name = @"FilePCH";
   else if ([ext isEqualToString: @"entitlements"])
     name = @"FileEntitlements";
+  else if ([ext isEqualToString: @"xcasset"] ||
+           [ext isEqualToString: @"xcassets"])
+    name = @"FileAssetCatalog";
   else if ([ext isEqualToString: @"plist"])
     name = @"FilePlist";
   else if ([ext isEqualToString: @"strings"])
