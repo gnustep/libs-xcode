@@ -888,11 +888,15 @@ main (void)
   testAssert (
       [navigatorCell isKindOfClass: NSClassFromString (@"YCodeNavigatorCell")],
       @"Navigator cell draws an icon alongside the filename");
-  NSArray *extensions =
-      [NSArray arrayWithObjects: @"m", @"mm", @"c", @"C", @"cc", @"cp", @"cpp",
-                                @"cxx", @"c++", @"h", @"hh", @"hpp", @"hxx",
-                                @"h++", @"swift", @"plist", @"png", @"xib",
-                                @"gorm", @"unknown", @"", nil];
+  NSDictionary *navigatorIcons = [NSDictionary
+      dictionaryWithObjectsAndKeys: @"FilePlist", @"plist", @"FilePCH", @"pch",
+                                   @"FileEntitlements", @"entitlements",
+                                   @"FileStrings", @"strings", nil];
+  NSArray *extensions = [NSArray
+      arrayWithObjects: @"m", @"mm", @"c", @"C", @"cc", @"cp", @"cpp", @"cxx",
+                       @"c++", @"h", @"hh", @"hpp", @"hxx", @"h++", @"swift",
+                       @"plist", @"pch", @"entitlements", @"strings", @"png",
+                       @"xib", @"gorm", @"unknown", @"", nil];
   {
     NSEnumerator *extensionEnumerator = [extensions objectEnumerator];
     NSString *extension;
@@ -909,6 +913,30 @@ main (void)
                 && NSEqualSizes ([[item icon] size], NSMakeSize (16, 16)),
             [NSString stringWithFormat: @"Navigator has a small icon for '%@'",
                                        extension]);
+        NSString *iconName = [navigatorIcons objectForKey: extension];
+        if (iconName != nil)
+          {
+            NSString *path =
+                [[NSBundle mainBundle] pathForResource: iconName
+                                                ofType: @"tiff"
+                                           inDirectory: @"ProjectCenterIcons"];
+            NSBitmapImageRep *expected =
+                [NSBitmapImageRep imageRepWithContentsOfFile: path];
+            NSImage *icon =
+                [item iconForFileExtension: [extension uppercaseString]];
+            NSBitmapImageRep *actual =
+                [NSBitmapImageRep imageRepWithData: [icon TIFFRepresentation]];
+            BOOL matches = expected && actual &&
+                           [actual pixelsWide] == [expected pixelsWide] &&
+                           [actual pixelsHigh] == [expected pixelsHigh];
+            NSInteger x, y;
+            for (y = 0; matches && y < [expected pixelsHigh]; y++)
+              for (x = 0; matches && x < [expected pixelsWide]; x++)
+                matches = [[expected colorAtX: x y: y]
+                    isEqual: [actual colorAtX: x y: y]];
+            testAssert (matches, [NSString stringWithFormat: @"Uses bundled %@",
+                                                            iconName]);
+          }
         [[outline delegate] outlineView: outline
                         willDisplayCell: navigatorCell
                          forTableColumn: [outline outlineTableColumn]

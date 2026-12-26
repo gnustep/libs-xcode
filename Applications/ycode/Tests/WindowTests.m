@@ -239,6 +239,27 @@ testWorkspaceFileOpening (NSString *temporaryDirectory)
           &&
           [[project editorController] documentForFilePath: otherSource] == nil,
       @"Opening another project's file leaves the original project's tabs unchanged");
+  NSString *prefix = [sources stringByAppendingPathComponent: @"Prefix.pch"];
+  NSString *contents = @"#import <Foundation/Foundation.h>\n";
+  testAssert ([contents writeToFile: prefix
+                         atomically: YES
+                           encoding: NSUTF8StringEncoding
+                              error: &error]
+                  && [controller openWorkspaceFile: prefix error: &error] &&
+                  [[[[project editorController] currentDocument] content]
+                      isEqual: contents],
+              @"Workspace opens a prefix header in the source editor");
+  NSString *strings =
+      [sources stringByAppendingPathComponent: @"Localizable.strings"];
+  contents = @"\"Greeting\" = \"Bonjour !\";\n";
+  testAssert ([contents writeToFile: strings
+                         atomically: YES
+                           encoding: NSUTF8StringEncoding
+                              error: &error]
+                  && [controller openWorkspaceFile: strings error: &error] &&
+                  [[[[project editorController] currentDocument] content]
+                      isEqual: contents],
+              @"Workspace opens localized strings in the source editor");
   NSString *nested = [sources stringByAppendingPathComponent: @"Nested"];
   [manager createDirectoryAtPath: nested
       withIntermediateDirectories: YES

@@ -113,6 +113,9 @@ testLanguageBundles (NSString *directory)
       [[[registry languageForFile: @"Example.m"] identifier] isEqual: @"objc"],
       @"Load Objective-C from bundled definitions");
   testAssert (
+      [[[registry languageForFile: @"Prefix.pch"] identifier] isEqual: @"objc"],
+      @"Prefix headers use the Objective-C header language");
+  testAssert (
       [[[registry languageForFile: @"Example.C"] identifier] isEqual: @"cpp"] &&
           [[[registry languageForFile: @"Example.c"] identifier] isEqual: @"c"],
       @"Preserve uppercase C distinction");

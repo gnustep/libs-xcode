@@ -30,6 +30,15 @@
 #import "YCodeLanguage.h"
 #import "YCodeIndentation.h"
 
+#ifdef GNUSTEP
+// GNUstep calls this private hook when it finishes a nonempty selection.
+@interface NSTextView (YCodeSelection)
+
+- (void) copySelection;
+
+@end
+#endif
+
 #define EDITOR_TAB_WIDTH 2
 
 static BOOL
@@ -1026,6 +1035,34 @@ YCodeCompletionCharacter (unichar c)
 {
   [self cancelAutomaticCompletion];
   [super keyDown: event];
+}
+
+#ifdef GNUSTEP
+- (void) copySelection
+{
+  // A synchronous pasteboard request can block the editor during navigation.
+  if (!_selectingForNavigation)
+    [super copySelection];
+}
+
+#endif
+
+- (void) selectRangeForNavigation: (NSRange)range
+{
+#ifdef GNUSTEP
+  BOOL previous = _selectingForNavigation;
+  _selectingForNavigation = YES;
+  @try
+    {
+      [self setSelectedRange: range];
+    }
+  @finally
+    {
+      _selectingForNavigation = previous;
+    }
+#else
+  [self setSelectedRange: range];
+#endif
 }
 
 - (void) setSelectedRange: (NSRange)range

@@ -60,6 +60,8 @@ Resources/Languages \
 DebuggerBundles/Debuggers \
 EditorBundles/Editors \
 Resources/ProjectCenterIcons \
+Resources/ProjectCenterIcons/FilePCH.tiff \
+Resources/ProjectCenterIcons/FileStrings.tiff \
 Resources/ProjectCenterIcons/FileH.tiff \
 Resources/ProjectCenterIcons/FileC.tiff \
 Resources/ProjectCenterIcons/FileM.tiff \

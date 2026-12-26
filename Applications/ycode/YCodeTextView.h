@@ -41,9 +41,15 @@
   BOOL editorIndentSettingsLoaded;
   BOOL _fittingViewport;
   BOOL _completionActive;
+#ifdef GNUSTEP
+  BOOL _selectingForNavigation;
+#endif
   NSDictionary *_delimiterMatches;
   NSRange _matchingDelimiterRange;
 }
+
+/** Selects a navigation target without publishing it to the pasteboard. */
+- (void) selectRangeForNavigation: (NSRange)range;
 
 /**
  * Associates the receiver with the supplied filesystem path.

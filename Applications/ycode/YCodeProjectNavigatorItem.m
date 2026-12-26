@@ -159,6 +159,14 @@ YCodeProjectCenterIcon (NSString *name)
   else if ([[NSArray arrayWithObjects: @"c", @"cc", @"cp", @"cpp", @"cxx",
                                       @"c++", nil] containsObject: ext])
     name = @"FileC";
+  else if ([ext isEqualToString: @"pch"])
+    name = @"FilePCH";
+  else if ([ext isEqualToString: @"entitlements"])
+    name = @"FileEntitlements";
+  else if ([ext isEqualToString: @"plist"])
+    name = @"FilePlist";
+  else if ([ext isEqualToString: @"strings"])
+    name = @"FileStrings";
   else if ([ext isEqualToString: @"swift"])
     name = @"FileSwift";
   else if ([ext isEqualToString: @"rs"])

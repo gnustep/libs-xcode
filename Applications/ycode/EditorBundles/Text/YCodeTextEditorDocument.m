@@ -363,7 +363,7 @@
 {
   if (_textView)
     {
-      [_textView setSelectedRange: range];
+      [(YCodeTextView *)_textView selectRangeForNavigation: range];
       [_textView scrollRangeToVisible: range];
     }
 }

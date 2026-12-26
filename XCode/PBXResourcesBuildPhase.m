@@ -504,6 +504,28 @@
                         withIconFile: iconFile];
 }
 
+// Catalogs are directory trees. Never retry a failed copy by deleting one.
+- (BOOL) copyAssetCatalog: (NSString *)source to: (NSString *)destination
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSError *error = nil;
+  BOOL directory = NO;
+
+  if ([manager fileExistsAtPath: destination isDirectory: &directory])
+    {
+      if (!directory)
+        NSLog (@"Expected an asset catalog directory at %@", destination);
+      return directory;
+    }
+  if (![manager copyItemAtPath: source toPath: destination error: &error])
+    {
+      NSLog (@"Cannot copy asset catalog %@ to %@: %@", source, destination,
+             error);
+      return NO;
+    }
+  return YES;
+}
+
 - (BOOL) copyResourceFrom: (NSString *)srcPath to: (NSString *)dstPath
 {
   BOOL result = NO;
@@ -684,6 +706,8 @@
                        attributes: nil
                             error: &error];
 
+  BOOL application = [[productOutputDir pathExtension] isEqual: @"app"];
+
   // Copy all resources...
   NSArray *files = [self allFiles];
   NSEnumerator *en = [files objectEnumerator];
@@ -788,11 +812,35 @@
       BOOL copyResult = NO;
       NSDebugLog (@"\tXXXX Copy %@ -> %@", filePath, destPath);
 
+      if (application &&
+          [[[fileName pathExtension] lowercaseString] isEqual: @"xcassets"])
+        {
+          if (![self copyAssetCatalog: filePath to: destPath])
+            return NO;
+          continue;
+        }
+
       copyResult = [self copyResourceFrom: filePath to: destPath];
       if (!copyResult)
         {
           NSLog (@"File not copied: %@ -> %@", filePath, destPath);
         }
+    }
+
+  // Some projects omit the catalog from the resources phase. Prefer the
+  // target's catalog over a shared one at the project root.
+  if (application)
+    {
+      NSString *name = @"Assets.xcassets";
+      NSString *source = [[_target name] stringByAppendingPathComponent: name];
+      BOOL directory = NO;
+      if (![mgr fileExistsAtPath: source isDirectory: &directory] || !directory)
+        source = name;
+      if ([mgr fileExistsAtPath: source isDirectory: &directory] && directory
+          && ![self copyAssetCatalog: source
+                                  to: [resourcesDir
+                                         stringByAppendingPathComponent: name]])
+        return NO;
     }
 
   // Handle Info.plist....

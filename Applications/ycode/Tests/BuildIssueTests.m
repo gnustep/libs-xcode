@@ -349,8 +349,10 @@ testBuildIssuesPane (NSString *temporaryDirectory)
       @"Selecting an issue opens the source at its reported line and column");
   [document setSelectedRange: NSMakeRange (0, 0)];
   [table sendAction: [table action] to: [table target]];
-  testAssert ([document selectedRange].location == 13,
-              @"Clicking the already selected issue returns to its location");
+  testAssert (
+      NSEqualRanges ([document selectedRange], NSMakeRange (13, 1)) &&
+          [[document selectedText] isEqual: @"i"],
+      @"Clicking the selected issue again selects its source character");
   [table selectRowIndexes: [NSIndexSet indexSetWithIndex: 4]
       byExtendingSelection: NO];
   testAssert ([[document selectedText] isEqual: @"last line"],

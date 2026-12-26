@@ -358,6 +358,73 @@ testFrameworkResourcesAndEnvironment (void)
 }
 
 static void
+testApplicationAssetCatalog (void)
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *root = [NSTemporaryDirectory ()
+      stringByAppendingPathComponent: [[NSProcessInfo processInfo]
+                                         globallyUniqueString]];
+  NSString *original = [manager currentDirectoryPath];
+  NSString *source = [root stringByAppendingPathComponent: @"SampleApp"];
+  NSString *catalog =
+      [source stringByAppendingPathComponent: @"Assets.xcassets"];
+  NSString *imageSet =
+      [catalog stringByAppendingPathComponent: @"Logo.imageset"];
+  NSString *app = [root stringByAppendingPathComponent: @"Sample App.app"];
+  NSString *output =
+      [app stringByAppendingPathComponent:
+               @"Resources/Assets.xcassets/Logo.imageset/Contents.json"];
+  GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
+  PBXNativeTarget *target = AUTORELEASE ([[PBXNativeTarget alloc] init]);
+  PBXResourcesBuildPhase *phase
+      = AUTORELEASE ([[PBXResourcesBuildPhase alloc] init]);
+  PBXBuildFile *file = AUTORELEASE ([[PBXBuildFile alloc] init]);
+
+  [context contextDictionaryForName: @"AssetCatalog"];
+  [context setObject: app forKey: @"PRODUCT_OUTPUT_DIR"];
+  [target setName: @"SampleApp"];
+  [phase setTarget: target];
+  [phase setFiles: [NSMutableArray array]];
+  testAssert (
+      [manager createDirectoryAtPath: imageSet
+          withIntermediateDirectories: YES
+                           attributes: nil
+                                error: NULL]
+          && [@"{}"
+              writeToFile: [imageSet
+                              stringByAppendingPathComponent: @"Contents.json"]
+               atomically: YES
+                 encoding: NSUTF8StringEncoding
+                    error: NULL],
+      @"Create a nested asset catalog fixture");
+  testAssert ([manager changeCurrentDirectoryPath: root],
+              @"Enter test project");
+  testAssert (
+      [phase build] &&
+          [[NSString stringWithContentsOfFile: output
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: @"{}"],
+      @"An unlisted asset catalog is copied into application resources");
+
+  [file setFileRef: AUTORELEASE (
+                       [[PBXFileReference alloc] initWithPath: catalog])];
+  [phase setFiles: [NSMutableArray arrayWithObject: file]];
+  testAssert (
+      [@"existing" writeToFile: output
+                    atomically: YES
+                      encoding: NSUTF8StringEncoding
+                         error: NULL]
+          && [phase build] &&
+          [[NSString stringWithContentsOfFile: output
+                                     encoding: NSUTF8StringEncoding
+                                        error: NULL] isEqual: @"existing"],
+      @"A listed catalog does not replace an existing directory");
+  [manager changeCurrentDirectoryPath: original];
+  [context popCurrentContext];
+  [manager removeItemAtPath: root error: NULL];
+}
+
+static void
 testGeneratedBundleExecutable (void)
 {
   GSXCBuildContext *context = [GSXCBuildContext sharedBuildContext];
@@ -1068,6 +1135,7 @@ main (int argc, const char **argv, char **env)
   testHeaderSearchPaths ();
   testFrameworkResourcesAndEnvironment ();
   testGeneratedBundleExecutable ();
+  testApplicationAssetCatalog ();
   testIncrementalSourceObjects ();
   testBuildtoolOperationResults ();
   testCompilerSelection ();

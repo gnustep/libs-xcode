@@ -46,6 +46,20 @@
             NSUnixExtensions = ( h, hh, hpp, hxx, "h++", H );
         },
         {
+            NSHumanReadableName = "Prefix header";
+            NSIcon = "FilePCH.tiff";
+            NSName = YCodePrefixHeaderType;
+            NSRole = Editor;
+            NSUnixExtensions = ( pch );
+        },
+        {
+            NSHumanReadableName = "Localized strings";
+            NSIcon = "FileStrings.tiff";
+            NSName = YCodeStringsType;
+            NSRole = Editor;
+            NSUnixExtensions = ( strings );
+        },
+        {
             NSHumanReadableName = "C source";
             NSIcon = "FileC.tiff";
             NSName = YCodeCSourceType;

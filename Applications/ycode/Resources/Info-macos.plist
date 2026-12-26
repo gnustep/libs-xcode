@@ -70,6 +70,34 @@ Terminal parser: Copyright (C) 2026 Terminal contributors, GNU GPL v3 or later.<
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
+			<string>YCodePrefixHeaderType</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>pch</string>
+			</array>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>FilePCH.tiff</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>YCodeStringsType</string>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>strings</string>
+			</array>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>FileStrings.tiff</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
 			<string>YCodeSwiftSourceType</string>
 			<key>CFBundleTypeExtensions</key>
 			<array>
