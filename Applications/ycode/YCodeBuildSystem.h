@@ -288,6 +288,11 @@ typedef enum
 - (void) setTargetName: (NSString *)name;
 
 /**
+ * Returns the XCScheme objects available for the current Xcode project.
+ */
+- (NSArray *) availableSchemes;
+
+/**
  * Returns the selected scheme name.
  */
 - (NSString *) scheme;

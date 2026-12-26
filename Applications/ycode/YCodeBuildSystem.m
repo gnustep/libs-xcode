@@ -302,6 +302,15 @@
                     object: self];
 }
 
+- (NSArray *) availableSchemes
+{
+  PBXProject *project = [_project project];
+  if (![[[_project projectPath] pathExtension] isEqual: @"xcodeproj"]
+      || ![[[project container] filename] length])
+    return [NSArray array];
+  return [XCScheme schemesOfProject: project];
+}
+
 - (NSString *) scheme
 {
   return _scheme;
@@ -1201,7 +1210,20 @@
 
 - (PBXNativeTarget *) runnableTarget
 {
-  NSString *selection = _targetName ?: _scheme;
+  NSString *selection = _targetName;
+  if (!selection && _scheme)
+    {
+      NSEnumerator *schemes = [[self availableSchemes] objectEnumerator];
+      XCScheme *scheme;
+      while ((scheme = [schemes nextObject]) != nil)
+        if ([[scheme name] isEqual: _scheme])
+          {
+            selection = [[scheme runnable] blueprintName];
+            break;
+          }
+      if (![selection length])
+        return nil;
+    }
   // A selected make goal controls the build, not the runnable product.
   if ([_project isProjectCenterProject] && [_targetName length] &&
       [[_project buildTargetNames] containsObject: _targetName])

@@ -920,9 +920,9 @@ main (void)
       }
   }
   {
-    NSEnumerator *nameEnumerator =
-        [[NSArray arrayWithObjects: @"FileM", @"FileMM", @"FileC", @"FileH",
-                                   @"FileProject", nil] objectEnumerator];
+    NSEnumerator *nameEnumerator = [[NSArray
+        arrayWithObjects: @"FileM", @"FileMM", @"FileC", @"FileH", @"FileSwift",
+                         @"FileProject", nil] objectEnumerator];
     NSString *name;
     while ((name = [nameEnumerator nextObject]) != nil)
       {

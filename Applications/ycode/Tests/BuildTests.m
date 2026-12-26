@@ -449,6 +449,33 @@ testBuildAndRun (NSString *temporaryDirectory)
   [document setProject: project];
   [document setProjectPath: [root stringByAppendingPathComponent:
                                      @"Run Project.xcodeproj"]];
+  PBXContainer *container
+      = AUTORELEASE ([[PBXContainer alloc] initWithRootObject: project]);
+  [container
+      setFilename: [[document projectPath]
+                      stringByAppendingPathComponent: @"project.pbxproj"]];
+  [project setContainer: container];
+  [document setContainer: container];
+  NSString *directory = [[document projectPath]
+      stringByAppendingPathComponent: @"xcshareddata/xcschemes"];
+  [manager createDirectoryAtPath: directory
+      withIntermediateDirectories: YES
+                       attributes: nil
+                            error: NULL];
+  NSString *xml
+      = @"<Scheme><BuildAction><BuildActionEntries><BuildActionEntry>"
+        @"<BuildableReference BlueprintName='RunTarget'/>"
+        @"</BuildActionEntry></BuildActionEntries></BuildAction>"
+        @"<LaunchAction buildConfiguration='Debug'><BuildableProductRunnable>"
+        @"<BuildableReference BlueprintName='RunTarget'/>"
+        @"</BuildableProductRunnable></LaunchAction></Scheme>";
+  testAssert (
+      [xml writeToFile: [directory
+                           stringByAppendingPathComponent: @"My App.xcscheme"]
+            atomically: YES
+              encoding: NSUTF8StringEncoding
+                 error: NULL],
+      @"Write a shared scheme with a distinct launch target");
   YCodeBuildSystem *build = [document buildSystem];
   [build
       setEnvironmentVariable: [root stringByAppendingString: @":/usr/bin:/bin"]
@@ -493,9 +520,11 @@ testBuildAndRun (NSString *temporaryDirectory)
           [[toolbarIdentifiers objectAtIndex: targetPosition - 1]
               isEqual: NSToolbarSeparatorItemIdentifier],
       @"Target selector follows the toolbar separator after restoring the layout");
-  testAssert ([selector isKindOfClass: [NSPopUpButton class]] &&
-                  [selector numberOfItems] == 3,
-              @"Toolbar offers Automatic and each project target");
+  testAssert (
+      [selector isKindOfClass: [NSPopUpButton class]] &&
+          [selector numberOfItems] == 5 &&
+          [selector itemWithTitle: @"Scheme — My App"] != nil,
+      @"Toolbar offers Automatic, targets and a separate scheme section");
   [selector selectItemAtIndex: 1];
   [selector sendAction: [selector action] to: [selector target]];
   testAssert ([[build targetName] isEqual: @"RunTarget"],
@@ -556,6 +585,26 @@ testBuildAndRun (NSString *temporaryDirectory)
           && [[build buildOutput] rangeOfString: @"application output"].location
                  == NSNotFound,
       @"Build-only uses the target chosen in the toolbar without launching a product");
+  [selector selectItemWithTitle: @"Scheme — My App"];
+  [selector sendAction: [selector action] to: [selector target]];
+  testAssert ([[build scheme] isEqual: @"My App"] && ![build targetName],
+              @"Selecting a scheme clears the explicit target");
+  [build setEnvironmentVariable: @"exit" forKey: @"MODE"];
+  [window runProject: nil];
+  waitForBuild (build, NO);
+  NSString *output = [build buildOutput];
+  testAssert (
+      [output rangeOfString: @"-scheme\nMy App\n"].location != NSNotFound &&
+          [output rangeOfString: @"-target"].location == NSNotFound &&
+          [output rangeOfString: @"application output"].location != NSNotFound,
+      @"Run passes the scheme as one argument and launches its product");
+  testAssert ([[selector titleOfSelectedItem] isEqual: @"Scheme — My App"],
+              @"The scheme remains selected after Run");
+  [build setEnvironmentVariable: @"" forKey: @"MODE"];
+  [selector selectItemAtIndex: 2];
+  [selector sendAction: [selector action] to: [selector target]];
+  testAssert (![build scheme] && [[build targetName] isEqual: @"OtherTarget"],
+              @"Switching back to a target clears the scheme");
   [selector selectItemAtIndex: 0];
   [selector sendAction: [selector action] to: [selector target]];
   testAssert ([build targetName] == nil && [build scheme] == nil,

@@ -54,7 +54,7 @@ When an unmodified open file changes on disk, Ycode reloads it. If you have unsa
 
 3. BUILDING, RUNNING, AND TESTING
 
-Select the target, configuration, and architecture in the toolbar as appropriate for your project. Choose Project > Build. Console shows tool output; Issues collects reported errors and warnings so you can navigate to source locations. Project > Clean removes build products using the project's build system.
+For an Xcode project, open the Target or Scheme menu in the toolbar and choose a target or a scheme. Scheme entries appear below the targets. Choose Automatic to clear the selection. Choose Project > Build. Console shows tool output; Issues collects reported errors and warnings so you can navigate to source locations. Project > Clean removes build products using the project's build system.
 
 Project > Run builds and launches the selected executable. Project > Stop cancels a running operation. Library and resource targets do not necessarily have an executable to run. Makefile projects need an Executable setting as described below.
 

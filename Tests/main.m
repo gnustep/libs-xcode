@@ -549,6 +549,22 @@ testInterfaceFileTypes (void)
 }
 
 static void
+testGroupSourceTree (void)
+{
+  PBXCoder *coder = AUTORELEASE ([PBXCoder new]);
+  NSMutableDictionary *fields = [NSMutableDictionary
+      dictionaryWithObjectsAndKeys: @"PBXGroup", @"isa", @"Sources/Yams",
+                                   @"path", nil];
+  PBXGroup *group = [coder unarchiveFromDictionary: fields];
+  testAssert ([[group sourceTree] isEqual: @"<group>"],
+              @"Groups without a source tree remain relative to their parent");
+  [fields setObject: @"SOURCE_ROOT" forKey: @"sourceTree"];
+  group = [coder unarchiveFromDictionary: fields];
+  testAssert ([[group sourceTree] isEqual: @"SOURCE_ROOT"],
+              @"An explicit group source tree overrides the default");
+}
+
+static void
 testProjectUnarchive (void)
 {
   NSString *path = @"../libs-xcode.xcodeproj/project.pbxproj";
@@ -1006,6 +1022,7 @@ main (int argc, const char **argv, char **env)
 
   testDependencyOrder ();
   testBuildtoolArgumentParsing ();
+  testGroupSourceTree ();
   testProjectUnarchive ();
   testProjectReadingLeavesProcessAlone ();
   testFrameworkFileTypes ();

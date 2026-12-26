@@ -611,7 +611,9 @@ testEditorFiles (NSString *directory)
       = @"{ objects = {"
         @" ROOT = { isa = PBXProject; mainGroup = MAIN; };"
         @" MAIN = { isa = PBXGroup; children = (GROUP); sourceTree = \"<group>\"; };"
-        @" GROUP = { isa = PBXGroup; path = \"Sources With Spaces\"; children = (VIRTUAL); sourceTree = \"<group>\"; };"
+        @" GROUP = { isa = PBXGroup; path = \"Sources With Spaces\"; children = (VIRTUAL, MODULE); sourceTree = \"<group>\"; };"
+        @" MODULE = { isa = PBXGroup; path = \"Sources With Spaces/Nested\"; children = (SWIFT); sourceTree = SOURCE_ROOT; };"
+        @" SWIFT = { isa = PBXFileReference; path = Node.swift; sourceTree = \"<group>\"; };"
         @" VIRTUAL = { isa = PBXGroup; name = Logical; children = (NESTED); sourceTree = \"<group>\"; };"
         @" NESTED = { isa = PBXGroup; path = Nested; children = (FILE, ROOTFILE, ABSOLUTE, SDK); sourceTree = \"<group>\"; };"
         @" FILE = { isa = PBXFileReference; path = Example.h; sourceTree = \"<group>\"; };"
@@ -652,6 +654,12 @@ testEditorFiles (NSString *directory)
   YCodeProjectNavigatorController *navigator = [document navigatorController];
   YCodeEditorController *editor = [document editorController];
   NSDictionary *objects = [[document container] objects];
+  testAssert (
+      [[navigator
+          resolvedFilePathForNavigatorItem:
+              [navigator itemForObject: [objects objectForKey: @"SWIFT"]]]
+          isEqual: [sources stringByAppendingPathComponent: @"Node.swift"]],
+      @"A SOURCE_ROOT group does not repeat its parent directory");
   YCodeProjectNavigatorItem *nested =
       [navigator itemForObject: [objects objectForKey: @"FILE"]];
   YCodeProjectNavigatorItem *root =

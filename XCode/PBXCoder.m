@@ -237,7 +237,9 @@
             if (value != nil)
               {
                 id currentValue = [object valueForKey: key];
-                if (currentValue == nil)
+                // PBXGroup initializes sourceTree to <group>, but an
+                // explicit tree in the project takes precedence.
+                if (currentValue == nil || [key isEqual: @"sourceTree"])
                   {
                     [object setValue: value forKey: key];
                   }

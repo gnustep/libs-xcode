@@ -45,17 +45,6 @@
                   productType: (NSString *)productType;
 @end
 
-static NSURL *
-YCodeFileURLFromPath (NSString *path)
-{
-  if (path == nil || [path length] == 0)
-    {
-      return nil;
-    }
-
-  return [NSURL fileURLWithPath: path];
-}
-
 @implementation AppController
 
 + (void) initialize
@@ -1100,29 +1089,32 @@ YCodeFileURLFromPath (NSString *path)
   [openPanel setAllowedFileTypes: nil];
   [openPanel
       setMessage:
-          @"Choose a project, GNUmakefile, makefile, Makefile, or project folder"];
+          @"Choose a source file, project, makefile, or project folder"];
 
   if ([openPanel runModal] == NSModalResponseOK)
     {
-      NSString *projectPath = [[openPanel URL] path];
-      NSURL *projectURL = YCodeFileURLFromPath (projectPath);
+      NSString *path = [[openPanel URL] path];
+      YCodeDocumentController *controller = (YCodeDocumentController *)
+          [NSDocumentController sharedDocumentController];
+      BOOL opened;
 
-      if (projectURL == nil)
-        {
-          NSBeep ();
-          return;
-        }
+      // Selecting a makefile explicitly opens its directory as a project.
+      if ([[NSArray
+              arrayWithObjects: @"GNUmakefile", @"makefile", @"Makefile", nil]
+              containsObject: [path lastPathComponent]])
+        opened = [controller openDocumentWithContentsOfURL: [openPanel URL]
+                                                   display: YES
+                                                     error: &error]
+                 != nil;
+      else
+        opened = [controller openWorkspaceFile: path error: &error];
 
-      [[NSDocumentController sharedDocumentController]
-          openDocumentWithContentsOfURL: projectURL
-                                display: YES
-                                  error: &error];
-
-      if (error != nil)
+      if (!opened)
         {
           NSAlert *alert = [[NSAlert alloc] init];
-          [alert setMessageText: @"Unable to open project"];
-          [alert setInformativeText: [error localizedDescription]];
+          [alert setMessageText: @"Unable to open file or project"];
+          [alert
+              setInformativeText: error ? [error localizedDescription] : path];
           [alert addButtonWithTitle: @"OK"];
           [alert runModal];
           RELEASE (alert);

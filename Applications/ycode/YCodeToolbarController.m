@@ -24,6 +24,7 @@
 
 #import <objc/runtime.h>
 #import "YCodeToolbarController.h"
+#import <XCode/XCScheme.h>
 #import "YCodeWindowControllerPrivate.h"
 #import "YCodeProject.h"
 #import "YCodeSyntaxHighlighter.h"
@@ -293,7 +294,8 @@
   NSEnumerator *enumerator =
       [[[_owner project] buildTargetNames] objectEnumerator];
   NSString *target;
-  NSString *selection = [[[_owner project] buildSystem] targetName];
+  YCodeBuildSystem *build = [[_owner project] buildSystem];
+  NSString *selection = [build targetName];
   while ((target = [enumerator nextObject]) != nil)
     {
       // Insert individual items so a target named Automatic remains distinct.
@@ -305,8 +307,24 @@
       if ([target isEqual: selection])
         [selector selectItem: entry];
     }
-  [selector setEnabled: [selector numberOfItems] > 1
-                       && ![[[_owner project] buildSystem] isBusy]];
+  NSArray *schemes = [build availableSchemes];
+  if ([schemes count])
+    [[selector menu] addItem: [NSMenuItem separatorItem]];
+  enumerator = [schemes objectEnumerator];
+  XCScheme *scheme;
+  while ((scheme = [enumerator nextObject]) != nil)
+    {
+      NSString *title =
+          [NSString stringWithFormat: @"Scheme — %@", [scheme name]];
+      NSMenuItem *entry = AUTORELEASE ([[NSMenuItem alloc] initWithTitle: title
+                                                                  action: NULL
+                                                           keyEquivalent: @""]);
+      [entry setRepresentedObject: scheme];
+      [[selector menu] addItem: entry];
+      if ([[scheme name] isEqual: [build scheme]])
+        [selector selectItem: entry];
+    }
+  [selector setEnabled: [selector numberOfItems] > 1 && ![build isBusy]];
 }
 
 - (void) populateArchitectureSelector: (NSPopUpButton *)selector
@@ -361,9 +379,11 @@
       [self refreshTargetSelectors];
       return;
     }
-  [[[_owner project] buildSystem]
-      setTargetName: [[sender selectedItem] representedObject]];
-  [[[_owner project] buildSystem] setScheme: nil];
+  YCodeBuildSystem *build = [[_owner project] buildSystem];
+  id choice = [[sender selectedItem] representedObject];
+  BOOL isScheme = [choice isKindOfClass: [XCScheme class]];
+  [build setTargetName: isScheme ? nil : choice];
+  [build setScheme: isScheme ? [choice name] : nil];
   [self refreshTargetSelectors];
 }
 
@@ -372,7 +392,7 @@
   if (sel_isEqual ([item action], @selector (selectArchitecture:)))
     return [_owner project] != nil && ![[[_owner project] buildSystem] isBusy];
   if (sel_isEqual ([item action], @selector (selectBuildTarget:)))
-    return [[[_owner project] buildTargetNames] count] > 0
+    return [(NSPopUpButton *)[item view] numberOfItems] > 1
            && ![[[_owner project] buildSystem] isBusy];
   if (sel_isEqual ([item action], @selector (debugProject:))
       || sel_isEqual ([item action], @selector (debugAction:)))
@@ -489,12 +509,12 @@
               pullsDown: NO]);
       [selector setTarget: _owner];
       [selector setAction: @selector (selectBuildTarget:)];
-      [selector setToolTip: @"Target for Build, Run, Debug, and Tests"];
+      [selector setToolTip: @"Choose a build target or scheme"];
       [self populateTargetSelector: selector];
       [item setTarget: _owner];
       [item setAction: @selector (selectBuildTarget:)];
-      [item setLabel: @"Target"];
-      [item setPaletteLabel: @"Target"];
+      [item setLabel: @"Target or Scheme"];
+      [item setPaletteLabel: @"Target or Scheme"];
       [item setView: selector];
       [item setMinSize: NSMakeSize (140, 26)];
       [item setMaxSize: NSMakeSize (260, 26)];

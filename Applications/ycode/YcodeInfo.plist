@@ -74,6 +74,13 @@
             NSUnixExtensions = ( cc, cp, cpp, cxx, "c++", C );
         },
         {
+            NSHumanReadableName = "Swift source";
+            NSIcon = "FileSwift.tiff";
+            NSName = YCodeSwiftSourceType;
+            NSRole = Editor;
+            NSUnixExtensions = ( swift );
+        },
+        {
             NSHumanReadableName = "Rust source";
             NSIcon = "FileRust.tiff";
             NSName = YCodeRustSourceType;
