@@ -633,16 +633,22 @@ static NSLock *lock = nil;
   return [result removeDuplicatesAndImplodeWithSeparator: @" -I"];
 }
 
-- (NSString *) _compiler
+- (NSString *) _compilerForFileType: (NSString *)fileType
 {
-  NSString *compiler = nil;
+  // GNUstep's CC may include a C-only standard such as -std=gnu23.
+  if ([fileType isEqualToString: @"sourcecode.cpp.cpp"] ||
+      [fileType isEqualToString: @"sourcecode.cpp.objcpp"])
+    {
+      return [NSString
+          stringForEnvironmentVariable: @"CXX"
+                          defaultValue: @"`gnustep-config --variable=CXX` "
+                                       @"`gnustep-config --objc-flags`"];
+    }
 
-  compiler =
+  return
       [NSString stringForEnvironmentVariable: @"CC"
                                 defaultValue: @"`gnustep-config --variable=CC` "
                                              @"`gnustep-config --objc-flags`"];
-
-  return compiler;
 }
 
 - (NSMutableArray *) _arrayForKey: (NSString *)keyName
@@ -727,7 +733,7 @@ static NSLock *lock = nil;
           [context setObject: @"YES" forKey: @"LINK_WITH_CPP"];
         }
 
-      NSString *compiler = [self _compiler];
+      NSString *compiler = [self _compilerForFileType: ft];
       NSString *buildPath = [proj_root stringByAppendingPathComponent: bp];
       NSArray *localHeaderPathsArray = [self _allSubdirsAtPath: @"."];
       NSString *fileName = [_path lastPathComponent];
@@ -818,22 +824,23 @@ static NSLock *lock = nil;
               stringByAppendingString: @" -DU_DEFINE_FALSE_AND_TRUE=1"];
         }
 
-      NSString *std =
-          [NSString stringForEnvironmentVariable: @"GCC_C_LANGUAGE_STANDARD"
-                                    defaultValue: @""];
-      if ([std length] > 0)
+      if ([ft isEqualToString: @"sourcecode.c.c"] ||
+          [ft isEqualToString: @"sourcecode.c.objc"])
         {
-          if ([std isEqualToString: @"compiler-default"] == YES)
+          NSString *std =
+              [NSString stringForEnvironmentVariable: @"GCC_C_LANGUAGE_STANDARD"
+                                        defaultValue: @""];
+          if ([std isEqualToString: @"compiler-default"])
             {
               std = @"gnu99";
             }
-          objCflags =
-              [NSString stringWithFormat: @"%@ -std=%@", objCflags, std];
+          // Preserve GNUstep's existing exclusion of gnu11.
+          if ([std length] > 0 && ![std isEqualToString: @"gnu11"])
+            {
+              objCflags = [objCflags stringByAppendingFormat: @" -std=%@", std];
+            }
         }
 
-      // remove flags incompatible with gnustep...
-      objCflags = [objCflags stringByReplacingOccurrencesOfString: @"-std=gnu11"
-                                                       withString: @""];
       objCflags = [objCflags
           stringByAppendingString: [self languageFlagsForFileType: ft]];
       headerSearchPaths =

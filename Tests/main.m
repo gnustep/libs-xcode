@@ -645,6 +645,43 @@ testProjectReadingLeavesProcessAlone (void)
   [context popCurrentContext];
 }
 
+@interface PBXFileReference (CompilerTest)
+
+- (NSString *) _compilerForFileType: (NSString *)fileType;
+
+@end
+
+static void
+testCompilerSelection (void)
+{
+  PBXFileReference *reference
+      = AUTORELEASE ([[PBXFileReference alloc] initWithPath: @"File.mm"]);
+  NSDictionary *environment = [[NSProcessInfo processInfo] environment];
+  NSString *cc = [environment objectForKey: @"CC"];
+  NSString *cxx = [environment objectForKey: @"CXX"];
+
+  if (cc == nil)
+    {
+      cc = @"`gnustep-config --variable=CC` `gnustep-config --objc-flags`";
+    }
+  if (cxx == nil)
+    {
+      cxx = @"`gnustep-config --variable=CXX` `gnustep-config --objc-flags`";
+    }
+
+  testAssert (
+      [[reference _compilerForFileType: @"sourcecode.cpp.objcpp"] isEqual: cxx],
+      @"Objective-C++ uses CXX to avoid C-only flags in CC");
+  testAssert (
+      [[reference _compilerForFileType: @"sourcecode.cpp.cpp"] isEqual: cxx],
+      @"C++ uses CXX");
+  testAssert (
+      [[reference _compilerForFileType: @"sourcecode.c.objc"] isEqual: cc],
+      @"Objective-C still uses CC");
+  testAssert ([[reference _compilerForFileType: @"sourcecode.c.c"] isEqual: cc],
+              @"C still uses CC");
+}
+
 @interface FlagsReference : PBXFileReference
 @end
 @implementation FlagsReference
@@ -1033,6 +1070,7 @@ main (int argc, const char **argv, char **env)
   testGeneratedBundleExecutable ();
   testIncrementalSourceObjects ();
   testBuildtoolOperationResults ();
+  testCompilerSelection ();
   testLanguageFlags ();
   testSystemLinkLibraries ();
   testProjectListingAndBuildSettings ();
