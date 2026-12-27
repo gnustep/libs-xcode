@@ -24,6 +24,42 @@
 
 #import "TestSupport.h"
 
+static NSData *
+navigatorIconPixels (NSImage *icon)
+{
+  NSRect bounds = NSMakeRect (0, 0, 16, 16);
+  NSImage *canvas = [[NSImage alloc] initWithSize: bounds.size];
+  [canvas lockFocus];
+  [icon drawInRect: bounds
+          fromRect: NSZeroRect
+         operation: NSCompositeCopy
+          fraction: 1.0];
+  NSBitmapImageRep *bitmap =
+      [[NSBitmapImageRep alloc] initWithFocusedViewRect: bounds];
+  [canvas unlockFocus];
+  NSData *data = [bitmap TIFFRepresentation];
+  [bitmap release];
+  [canvas release];
+  return data;
+}
+
+static void
+checkNavigatorIcon (NSImage *icon, NSString *name)
+{
+  NSString *path =
+      [[NSBundle mainBundle] pathForResource: name
+                                      ofType: @"tiff"
+                                 inDirectory: @"ProjectCenterIcons"];
+  NSImage *expected = [[NSImage alloc] initWithContentsOfFile: path];
+  /* GNUstep premultiplies alpha when drawing. Compare both images as
+     displayed, since the navigator may already have drawn a cached icon. */
+  testAssert (
+      [expected isValid] && [icon isValid] &&
+          [navigatorIconPixels (icon) isEqual: navigatorIconPixels (expected)],
+      [NSString stringWithFormat: @"Uses bundled %@", name]);
+  [expected release];
+}
+
 int
 main (void)
 {
@@ -888,16 +924,42 @@ main (void)
   testAssert (
       [navigatorCell isKindOfClass: NSClassFromString (@"YCodeNavigatorCell")],
       @"Navigator cell draws an icon alongside the filename");
+  {
+    NSDictionary *fileIcons = [NSDictionary
+        dictionaryWithObjectsAndKeys: @"FileLicense", @"COPYING.LIB",
+                                     @"FileLicense", @"LICENSE",
+                                     @"FileGNUmakefile", @"GNUmakefile",
+                                     @"FileGNUmakefile",
+                                     @"GNUmakefile.preamble",
+                                     @"FileGNUmakefile",
+                                     @"GNUmakefile.postamble", @"FileVersion",
+                                     @"Version", @"FileChangeLog",
+                                     @"ChangeLog", nil];
+    NSEnumerator *names = [fileIcons keyEnumerator];
+    NSString *name;
+    while ((name = [names nextObject]) != nil)
+      {
+        PBXFileReference *file = [[PBXFileReference alloc]
+            initWithPath: [@"Project" stringByAppendingPathComponent: name]];
+        YCodeProjectNavigatorItem *item = [[YCodeProjectNavigatorItem alloc]
+            initWithRepresentedObject: file
+                                 type: YCodeNavigatorItemTypeFile];
+        checkNavigatorIcon ([item icon], [fileIcons objectForKey: name]);
+        [item release];
+        [file release];
+      }
+  }
   NSDictionary *navigatorIcons = [NSDictionary
       dictionaryWithObjectsAndKeys: @"FilePlist", @"plist", @"FilePCH", @"pch",
                                    @"FileEntitlements", @"entitlements",
                                    @"FileAssetCatalog", @"xcasset",
                                    @"FileAssetCatalog", @"xcassets",
-                                   @"FileStrings", @"strings", nil];
+                                   @"FileGSDoc", @"gsdoc", @"FileStrings",
+                                   @"strings", nil];
   NSArray *extensions = [NSArray
       arrayWithObjects: @"m", @"mm", @"c", @"C", @"cc", @"cp", @"cpp", @"cxx",
                        @"c++", @"h", @"hh", @"hpp", @"hxx", @"h++", @"swift",
-                       @"plist", @"pch", @"entitlements", @"strings",
+                       @"plist", @"pch", @"gsdoc", @"entitlements", @"strings",
                        @"xcasset", @"xcassets", @"png", @"xib", @"gorm",
                        @"unknown", @"", nil];
   {
@@ -919,26 +981,9 @@ main (void)
         NSString *iconName = [navigatorIcons objectForKey: extension];
         if (iconName != nil)
           {
-            NSString *path =
-                [[NSBundle mainBundle] pathForResource: iconName
-                                                ofType: @"tiff"
-                                           inDirectory: @"ProjectCenterIcons"];
-            NSBitmapImageRep *expected =
-                [NSBitmapImageRep imageRepWithContentsOfFile: path];
-            NSImage *icon =
-                [item iconForFileExtension: [extension uppercaseString]];
-            NSBitmapImageRep *actual =
-                [NSBitmapImageRep imageRepWithData: [icon TIFFRepresentation]];
-            BOOL matches = expected && actual &&
-                           [actual pixelsWide] == [expected pixelsWide] &&
-                           [actual pixelsHigh] == [expected pixelsHigh];
-            NSInteger x, y;
-            for (y = 0; matches && y < [expected pixelsHigh]; y++)
-              for (x = 0; matches && x < [expected pixelsWide]; x++)
-                matches = [[expected colorAtX: x y: y]
-                    isEqual: [actual colorAtX: x y: y]];
-            testAssert (matches, [NSString stringWithFormat: @"Uses bundled %@",
-                                                            iconName]);
+            checkNavigatorIcon (
+                [item iconForFileExtension: [extension uppercaseString]],
+                iconName);
           }
         [[outline delegate] outlineView: outline
                         willDisplayCell: navigatorCell

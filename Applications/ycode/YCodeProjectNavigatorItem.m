@@ -113,8 +113,23 @@ YCodeProjectCenterIcon (NSString *name)
       if ([_representedObject respondsToSelector: @selector (path)])
         {
           NSString *path = [_representedObject path];
-          [self setDisplayName: [path lastPathComponent]];
-          [self setIcon: [self iconForFileExtension: [path pathExtension]]];
+          NSString *filename = [path lastPathComponent];
+          NSImage *icon = nil;
+          [self setDisplayName: filename];
+          if ([filename isEqualToString: @"COPYING.LIB"] ||
+              [filename isEqualToString: @"LICENSE"])
+            icon = YCodeProjectCenterIcon (@"FileLicense");
+          else if ([filename isEqualToString: @"GNUmakefile"] ||
+                   [filename isEqualToString: @"GNUmakefile.preamble"] ||
+                   [filename isEqualToString: @"GNUmakefile.postamble"])
+            icon = YCodeProjectCenterIcon (@"FileGNUmakefile");
+          else if ([filename isEqualToString: @"Version"])
+            icon = YCodeProjectCenterIcon (@"FileVersion");
+          else if ([filename isEqualToString: @"ChangeLog"])
+            icon = YCodeProjectCenterIcon (@"FileChangeLog");
+          if (!icon)
+            icon = [self iconForFileExtension: [path pathExtension]];
+          [self setIcon: icon];
         }
       else
         {
@@ -161,6 +176,8 @@ YCodeProjectCenterIcon (NSString *name)
     name = @"FileC";
   else if ([ext isEqualToString: @"pch"])
     name = @"FilePCH";
+  else if ([ext isEqualToString: @"gsdoc"])
+    name = @"FileGSDoc";
   else if ([ext isEqualToString: @"entitlements"])
     name = @"FileEntitlements";
   else if ([ext isEqualToString: @"xcasset"] ||

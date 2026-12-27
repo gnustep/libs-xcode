@@ -481,6 +481,7 @@
 				<string>svg</string>
 				<string>xcscheme</string>
 				<string>gsmarkup</string>
+				<string>gsdoc</string>
 			</array>
 			<key>CompletionKeywords</key>
 			<array>

@@ -249,6 +249,16 @@ testWorkspaceFileOpening (NSString *temporaryDirectory)
                   [[[[project editorController] currentDocument] content]
                       isEqual: contents],
               @"Workspace opens a prefix header in the source editor");
+  NSString *manual = [sources stringByAppendingPathComponent: @"Manual.gsdoc"];
+  contents = @"<gsdoc><head><title>Manual</title></head><body/></gsdoc>\n";
+  testAssert ([contents writeToFile: manual
+                         atomically: YES
+                           encoding: NSUTF8StringEncoding
+                              error: &error]
+                  && [controller openWorkspaceFile: manual error: &error] &&
+                  [[[[project editorController] currentDocument] content]
+                      isEqual: contents],
+              @"Workspace opens GNUstep documentation in the source editor");
   NSString *strings =
       [sources stringByAppendingPathComponent: @"Localizable.strings"];
   contents = @"\"Greeting\" = \"Bonjour !\";\n";

@@ -116,6 +116,9 @@ testLanguageBundles (NSString *directory)
       [[[registry languageForFile: @"Prefix.pch"] identifier] isEqual: @"objc"],
       @"Prefix headers use the Objective-C header language");
   testAssert (
+      [[[registry languageForFile: @"Manual.gsdoc"] identifier] isEqual: @"xml"],
+      @"GNUstep documentation uses XML highlighting");
+  testAssert (
       [[[registry languageForFile: @"Example.C"] identifier] isEqual: @"cpp"] &&
           [[[registry languageForFile: @"Example.c"] identifier] isEqual: @"c"],
       @"Preserve uppercase C distinction");

@@ -53,6 +53,13 @@
             NSUnixExtensions = ( pch );
         },
         {
+            NSHumanReadableName = "GNUstep documentation";
+            NSIcon = "FileGSDoc.tiff";
+            NSName = YCodeGSDocType;
+            NSRole = Editor;
+            NSUnixExtensions = ( gsdoc );
+        },
+        {
             NSHumanReadableName = "Localized strings";
             NSIcon = "FileStrings.tiff";
             NSName = YCodeStringsType;

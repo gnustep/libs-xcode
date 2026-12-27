@@ -14,4 +14,8 @@ FilePCH uses FileH as a reference. FileEntitlements depicts a signed contract.
 Both were generated for Ycode and resized to 48x48 RGBA TIFF.
 FileAssetCatalog depicts stacked photos generated for Ycode and resized
 to 48x48 RGBA TIFF.
+FileLicense, FileGNUmakefile, FileVersion and FileChangeLog were generated
+using FileH as a reference and resized to 48x48 RGBA TIFF.
+FileGSDoc depicts an open book generated using FileH as a reference and
+resized to 48x48 RGBA TIFF.
 Distributed with this icon set under GNU GPL version 3 or later.
