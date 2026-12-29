@@ -20,7 +20,7 @@ For ProjectCenter, Save Project updates the open .pcproj in place. Save As conve
 
 Choose Aggregate to build several GNUstep projects. Add existing .subproj folders in build order and save. Double-click a subproject to open it in Ycode. Choose Resource Set to package assets from Resources. Both templates select ProjectCenter automatically.
 
-Choose Project > UML Diagram (Product on macOS) to see Objective-C classes and protocols. Solid arrows indicate inheritance and dashed arrows show protocol conformance. Select a type to focus on its neighbors, toggle Members to simplify the view, or double-click a box to open its source. Refresh includes unsaved edits. Export SVG saves the entire current diagram.
+Choose Project > UML Diagram (Product on macOS) to see Objective-C classes and protocols. Hollow triangles indicate inheritance (solid) or protocol conformance (dashed). Enable Associations to see solid purple arrows to project classes referenced by fields or properties. Enable Dependencies to see dashed orange arrows for method arguments and return types. Select a type to see incoming and outgoing links, toggle Members to simplify the view, or double-click a box to open its source. Refresh includes unsaved edits. Export SVG saves the entire current diagram.
 
 Choose Project > Dependencies (Product > Dependencies on macOS) after saving project changes. Drag a prerequisite onto the target that needs it, or use the two menus and Add Link or Remove Link. Targets in a column can build independently. Double-click to open a subproject or an Xcode target’s settings. Use Earlier and Later to reorder subprojects. Save Graph applies the changes. Keep the graph open during a build to see progress when the build tool reports target names.
 

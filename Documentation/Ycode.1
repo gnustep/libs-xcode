@@ -1,0 +1,81 @@
+.TH YCODE 1 "December 2026" GNUstep "GNUstep System Manual"
+.SH NAME
+Ycode \- edit, build, test, and debug projects with GNUstep
+.SH SYNOPSIS
+.B openapp Ycode
+.RB [ \-GSFilePath
+.IR path ]
+.SH DESCRIPTION
+.B Ycode
+is a graphical development environment for Xcode projects and workspaces,
+ProjectCenter projects, and directories containing a makefile.
+Use the project navigator to browse files and the editor to change them.
+The build log shows compiler output and diagnostics.
+.PP
+To start a project, choose
+.B File > New Project
+and select a template and project format.
+To work on an existing project, choose
+.B File > Open Project
+and select a project, a directory, or its makefile.
+.SH OPTIONS
+.TP
+.BI \-GSFilePath " path"
+Open a project, workspace, directory, or individual file at launch.
+When opening a file, Ycode first looks for the most specific open project
+that contains it.
+Otherwise it searches the containing directory and its parents for a project
+or makefile.
+If none is found, Ycode opens the containing directory and selects the file.
+.SH BUILDING AND DEBUGGING
+Select a target and build configuration before building.
+On GNUstep, Ycode uses
+.BR buildtool (1)
+for Xcode projects and make for makefile projects.
+Use Run to build and launch the program, or Debug to start it under a debugger.
+Debugging requires an installed debugger such as GDB or LLDB.
+.PP
+For the built-in guide, choose
+.B Info > Help
+on GNUstep.
+.SH FILES
+.TP
+.I .ycode.plist
+Optional project settings, including make targets, the executable to run,
+and debugger settings.
+.TP
+.I buildtool.plist
+Optional configuration read by
+.BR buildtool (1)
+in its working directory.
+.SH EXAMPLES
+Start Ycode without specifying a project.
+.PP
+.RS
+.nf
+openapp Ycode
+.fi
+.RE
+.PP
+From the root of the libs-xcode source tree, open the Xcode project.
+.PP
+.RS
+.nf
+openapp Ycode \-GSFilePath "$PWD/libs-xcode.xcodeproj"
+.fi
+.RE
+.PP
+From the same directory, open the GNUstep manual in the source editor.
+.PP
+.RS
+.nf
+openapp Ycode \-GSFilePath "$PWD/Documentation/XCode.gsdoc"
+.fi
+.RE
+.SH SEE ALSO
+.BR buildtool (1),
+.BR gdb (1),
+.BR make (1),
+.BR openapp (1),
+.BR pc2xc (1),
+.BR pcpg (1)

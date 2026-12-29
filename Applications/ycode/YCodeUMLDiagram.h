@@ -33,6 +33,8 @@
   YCodeUMLCanvas *_canvas;
   NSPopUpButton *_focus;
   NSButton *_members;
+  NSButton *_associations;
+  NSButton *_dependencies;
   NSButton *_export;
   NSTextField *_summary;
   NSMutableDictionary *_types;

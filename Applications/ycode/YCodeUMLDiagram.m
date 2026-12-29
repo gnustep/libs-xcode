@@ -67,6 +67,28 @@ YCAddUnique (NSMutableArray *list, NSString *value)
     [list addObject: value];
 }
 
+/* Collect names before resolving them, since definitions can occur in
+   later files. Only pointer types identify class references here. */
+static void
+YCReferences (NSMutableArray *names, NSString *declaration)
+{
+  if ([declaration rangeOfString: @"*"].location == NSNotFound)
+    return;
+  NSEnumerator *matches =
+      [YCMatches (@"\\b([A-Za-z_]\\w*)(?=\\s*(?:<[^<>]*>\\s*)?\\*)",
+                  declaration) objectEnumerator];
+  NSTextCheckingResult *match;
+  while ((match = [matches nextObject]))
+    YCAddUnique (names, YCPart (declaration, match, 1));
+}
+
+static void
+YCField (NSDictionary *type, NSString *field)
+{
+  YCAddUnique ([type objectForKey: @"fields"], YCCompact (field));
+  YCReferences ([type objectForKey: @"associations"], field);
+}
+
 static void
 YCMembers (NSMutableDictionary *type, NSString *body)
 {
@@ -79,15 +101,14 @@ YCMembers (NSMutableDictionary *type, NSString *body)
           [[fields componentsSeparatedByString: @";"] objectEnumerator];
       NSString *field;
       while ((field = [items nextObject]))
-        YCAddUnique ([type objectForKey: @"fields"], YCCompact (field));
+        YCField (type, field);
     }
   NSEnumerator *props =
       [YCMatches (@"@property\\s*(?:\\([^)]*\\))?\\s*([^;{}]+);", body)
           objectEnumerator];
   NSTextCheckingResult *item;
   while ((item = [props nextObject]))
-    YCAddUnique ([type objectForKey: @"fields"],
-                 YCCompact (YCPart (body, item, 1)));
+    YCField (type, YCPart (body, item, 1));
 
   NSEnumerator *methods = [YCMatches (
       @"(?:^|[;{}\\n])\\s*([-+])\\s*\\(([^()]+)\\)\\s*([A-Za-z_]\\w*[^;{}]*)",
@@ -95,6 +116,13 @@ YCMembers (NSMutableDictionary *type, NSString *body)
   while ((item = [methods nextObject]))
     {
       NSString *signature = YCPart (body, item, 3);
+      NSMutableArray *dependencies = [type objectForKey: @"dependencies"];
+      YCReferences (dependencies, YCPart (body, item, 2));
+      NSEnumerator *arguments =
+          [YCMatches (@":\\s*\\(([^()]*)\\)", signature) objectEnumerator];
+      NSTextCheckingResult *argument;
+      while ((argument = [arguments nextObject]))
+        YCReferences (dependencies, YCPart (signature, argument, 1));
       NSMutableString *selector = [NSMutableString string];
       NSEnumerator *parts =
           [YCMatches (@"\\b([A-Za-z_]\\w*)\\s*:", signature) objectEnumerator];
@@ -157,7 +185,11 @@ YCScan (NSMutableDictionary *types, NSString *source, NSString *path)
               dictionaryWithObjectsAndKeys: [NSMutableArray array], @"methods",
                                            [NSMutableArray array], @"fields",
                                            [NSMutableArray array],
-                                           @"protocols", nil];
+                                           @"protocols",
+                                           [NSMutableArray array],
+                                           @"associations",
+                                           [NSMutableArray array],
+                                           @"dependencies", nil];
           [types setObject: type forKey: key];
         }
       if (![type objectForKey: @"path"]
@@ -194,6 +226,7 @@ YCScan (NSMutableDictionary *types, NSString *source, NSString *path)
   YCodeUMLDiagram *_owner;
   NSMutableDictionary *_frames;
   NSMutableDictionary *_links;
+  NSMutableDictionary *_references;
   NSMutableDictionary *_lines;
   NSSize _size;
   NSPoint _offset;
@@ -201,8 +234,10 @@ YCScan (NSMutableDictionary *types, NSString *source, NSString *path)
 
 - (id) initWithOwner: (YCodeUMLDiagram *)owner;
 - (void) arrange: (NSDictionary *)types
-          focus: (NSString *)focus
-        members: (BOOL)members;
+           focus: (NSString *)focus
+         members: (BOOL)members
+    associations: (BOOL)associations
+    dependencies: (BOOL)dependencies;
 - (void) zoom: (CGFloat)scale;
 - (NSString *) svg;
 @end
@@ -232,6 +267,75 @@ YCXML (NSString *value)
   return [value stringByReplacingOccurrencesOfString: @">" withString: @"&gt;"];
 }
 
+/* Route through the gutters between columns and above the destination
+   row. Opposite directions use different ports on the class boxes. */
+static void
+YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
+{
+  BOOL dashed = [kind isEqual: @"dependency"];
+  BOOL forward
+      = NSMinX (from) < NSMinX (to)
+        || (NSMinX (from) == NSMinX (to) && NSMinY (from) < NSMinY (to));
+  CGFloat side = forward ? 1 : -1;
+  CGFloat entry = NSMinX (from) == NSMinX (to) ? side : -side;
+  CGFloat start = forward ? NSMaxX (from) : NSMinX (from);
+  CGFloat end = entry > 0 ? NSMaxX (to) : NSMinX (to);
+  CGFloat port = (forward ? 9 : 30) + (dashed ? 9 : 0);
+  CGFloat y = NSMinY (from) + port, tip = NSMinY (to) + port;
+  CGFloat lane = NSMinY (to) - (forward ? 7 : 18) - (dashed ? 5 : 0);
+  CGFloat inset = dashed ? 11 : 16;
+  NSPoint points[6];
+  NSUInteger count = 0, i;
+  points[count++] = NSMakePoint (start, y);
+  if (fabs (start - end) > 28.5)
+    {
+      points[count++] = NSMakePoint (start + side * inset, y);
+      points[count++] = NSMakePoint (start + side * inset, lane);
+      points[count++] = NSMakePoint (end + entry * inset, lane);
+      points[count++] = NSMakePoint (end + entry * inset, tip);
+    }
+  else if (y != tip)
+    {
+      CGFloat bend = start + side * inset;
+      points[count++] = NSMakePoint (bend, y);
+      points[count++] = NSMakePoint (bend, tip);
+    }
+  points[count++] = NSMakePoint (end, tip);
+  NSPoint a = NSMakePoint (end + entry * 9, tip - 5);
+  NSPoint b = NSMakePoint (a.x, tip + 5);
+  if (svg)
+    {
+      [svg
+          appendFormat:
+              @"<g class=\"%@\" stroke=\"%@\" fill=\"none\" stroke-width=\"1.5\"><polyline points=\"",
+              kind, dashed ? @"#a35418" : @"#7446a0"];
+      for (i = 0; i < count; i++)
+        [svg appendFormat: @"%g,%g ", points[i].x, points[i].y];
+      [svg appendFormat: @"\"%@/><path d=\"M %g %g L %g %g L %g %g\"/></g>\n",
+                        dashed ? @" stroke-dasharray=\"6 4\"" : @"", a.x, a.y,
+                        end, tip, b.x, b.y];
+      return;
+    }
+  [(dashed ? YCInk (0.64, 0.33, 0.09) : YCInk (0.45, 0.27, 0.63)) setStroke];
+  NSBezierPath *edge = [NSBezierPath bezierPath];
+  [edge setLineWidth: 1.5];
+  [edge moveToPoint: points[0]];
+  for (i = 1; i < count; i++)
+    [edge lineToPoint: points[i]];
+  if (dashed)
+    {
+      CGFloat pattern[] = { 6, 4 };
+      [edge setLineDash: pattern count: 2 phase: 0];
+    }
+  [edge stroke];
+  NSBezierPath *arrow = [NSBezierPath bezierPath];
+  [arrow setLineWidth: 1.5];
+  [arrow moveToPoint: a];
+  [arrow lineToPoint: NSMakePoint (end, tip)];
+  [arrow lineToPoint: b];
+  [arrow stroke];
+}
+
 @implementation YCodeUMLCanvas
 - (id) initWithOwner: (YCodeUMLDiagram *)owner
 {
@@ -239,6 +343,7 @@ YCXML (NSString *value)
     {
       _owner = owner;
       _frames = [NSMutableDictionary new];
+      _references = [NSMutableDictionary new];
       _links = [NSMutableDictionary new];
       _lines = [NSMutableDictionary new];
     }
@@ -249,6 +354,7 @@ YCXML (NSString *value)
 {
   RELEASE (_frames);
   RELEASE (_links);
+  RELEASE (_references);
   RELEASE (_lines);
   [super dealloc];
 }
@@ -282,12 +388,15 @@ YCXML (NSString *value)
 /* Pack separate hierarchies independently so a large project of unrelated
    classes does not become a single very wide row. */
 - (void) arrange: (NSDictionary *)types
-          focus: (NSString *)focus
-        members: (BOOL)members
+           focus: (NSString *)focus
+         members: (BOOL)members
+    associations: (BOOL)associations
+    dependencies: (BOOL)dependencies
 {
   [_frames removeAllObjects];
   [_lines removeAllObjects];
   [_links removeAllObjects];
+  [_references removeAllObjects];
   NSArray *keys =
       [[types allKeys] sortedArrayUsingSelector: @selector (compare:)];
   NSMutableDictionary *neighbors = [NSMutableDictionary dictionary];
@@ -318,7 +427,30 @@ YCXML (NSString *value)
             [lines addObject: target];
         }
       [_links setObject: links forKey: key];
-      NSEnumerator *parents = [links objectEnumerator];
+      /* References affect grouping and focus, never inheritance order.
+         Prefer an association when both kinds connect the same pair. */
+      NSMutableDictionary *references = [NSMutableDictionary dictionary];
+      if (dependencies)
+        {
+          NSEnumerator *uses =
+              [[type objectForKey: @"dependencies"] objectEnumerator];
+          while ((name = [uses nextObject]))
+            if (![name isEqual: key] && [types objectForKey: name])
+              [references setObject: @"dependency" forKey: name];
+        }
+      if (associations)
+        {
+          NSEnumerator *fields =
+              [[type objectForKey: @"associations"] objectEnumerator];
+          while ((name = [fields nextObject]))
+            if (![name isEqual: key] && [types objectForKey: name])
+              [references setObject: @"association" forKey: name];
+        }
+      [_references setObject: references forKey: key];
+      NSArray *other =
+          [[references allKeys] sortedArrayUsingSelector: @selector (compare:)];
+      NSArray *targets = [links arrayByAddingObjectsFromArray: other];
+      NSEnumerator *parents = [targets objectEnumerator];
       while ((name = [parents nextObject]))
         {
           [[neighbors objectForKey: key] addObject: name];
@@ -362,10 +494,13 @@ YCXML (NSString *value)
               }
         }
       NSMutableDictionary *local = [NSMutableDictionary dictionary];
+      BOOL referenced = NO;
       CGFloat width = 252;
       items = [group objectEnumerator];
       while ((key = [items nextObject]))
         {
+          if ([[_references objectForKey: key] count])
+            referenced = YES;
           NSMutableArray *edges =
               [NSMutableArray arrayWithArray: [_links objectForKey: key]];
           if (focus)
@@ -395,6 +530,17 @@ YCXML (NSString *value)
         }
       NSArray *rows
           = YCWaves (group, local) ?: [NSArray arrayWithObject: group];
+      /* Wrap groups of peers without introducing artificial parent links. */
+      if ([rows count] == 1 && [group count] > 3)
+        {
+          NSMutableArray *wrapped = [NSMutableArray array];
+          for (i = 0; i < [group count]; i += 3)
+            {
+              NSRange range = NSMakeRange (i, MIN (3, [group count] - i));
+              [wrapped addObject: [group subarrayWithRange: range]];
+            }
+          rows = wrapped;
+        }
       CGFloat span = 0;
       NSEnumerator *levels = [rows objectEnumerator];
       NSArray *row;
@@ -409,7 +555,10 @@ YCXML (NSString *value)
       levels = [rows objectEnumerator];
       while ((row = [levels nextObject]))
         {
-          CGFloat left = x + (span - ([row count] * (width + 28) - 28)) / 2;
+          CGFloat left
+              = referenced
+                    ? x
+                    : x + (span - ([row count] * (width + 28) - 28)) / 2;
           CGFloat height = 0;
           items = [row objectEnumerator];
           while ((key = [items nextObject]))
@@ -446,6 +595,13 @@ YCXML (NSString *value)
   while ((key = [items nextObject]))
     {
       NSRect child = [[_frames objectForKey: key] rectValue];
+      NSDictionary *references = [_references objectForKey: key];
+      NSEnumerator *targets = [references keyEnumerator];
+      NSString *target;
+      while ((target = [targets nextObject]))
+        if ([_frames objectForKey: target])
+          YCDrawReference (child, [[_frames objectForKey: target] rectValue],
+                           [references objectForKey: target], svg);
       NSEnumerator *parents = [[_links objectForKey: key] objectEnumerator];
       NSString *parent;
       while ((parent = [parents nextObject]))
@@ -611,6 +767,18 @@ YCButton (NSView *content, id owner, NSString *title, SEL action, CGFloat x,
   return button;
 }
 
+static NSButton *
+YCSwitch (NSView *content, id owner, NSString *title, CGFloat x, CGFloat width,
+          BOOL enabled)
+{
+  NSButton *button
+      = YCButton (content, owner, title, @selector (layout:), x, width);
+  [button setFrame: NSMakeRect (x, 545, width, 26)];
+  [button setButtonType: NSSwitchButton];
+  [button setState: enabled ? NSOnState : NSOffState];
+  return button;
+}
+
 @implementation YCodeUMLDiagram
 
 - (id) initWithProject: (YCodeProject *)project
@@ -635,16 +803,15 @@ YCButton (NSView *content, id owner, NSString *title, SEL action, CGFloat x,
       [_panel setContentMinSize: NSMakeSize (840, 330)];
       NSView *content = [_panel contentView];
       _focus = AUTORELEASE ([[NSPopUpButton alloc]
-          initWithFrame: NSMakeRect (14, 578, 259, 28)
+          initWithFrame: NSMakeRect (14, 578, 375, 28)
               pullsDown: NO]);
       [_focus setAutoresizingMask: NSViewMinYMargin];
       [_focus setTarget: self];
       [_focus setAction: @selector (layout:)];
       [content addSubview: _focus];
-      _members = YCButton (content, self, @"Members", @selector (layout:), 286,
-                           111);
-      [_members setButtonType: NSSwitchButton];
-      [_members setState: NSOnState];
+      _members = YCSwitch (content, self, @"Members", 14, 110, YES);
+      _associations = YCSwitch (content, self, @"Associations", 130, 134, YES);
+      _dependencies = YCSwitch (content, self, @"Dependencies", 270, 150, NO);
       [YCButton (content, self, @"-", @selector (changeZoom:), 406, 43)
           setTag: -1];
       YCButton (content, self, @"100%", @selector (changeZoom:), 452, 72);
@@ -654,7 +821,7 @@ YCButton (NSView *content, id owner, NSString *title, SEL action, CGFloat x,
       _export = YCButton (content, self, @"Export SVG...",
                           @selector (exportDiagram:), 704, 128);
       _scroll = AUTORELEASE (
-          [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 40, 926, 526)]);
+          [[NSScrollView alloc] initWithFrame: NSMakeRect (12, 40, 926, 498)]);
       [_scroll setBorderType: NSBezelBorder];
       [_scroll setHasHorizontalScroller: YES];
       [_scroll setHasVerticalScroller: YES];
@@ -697,7 +864,11 @@ YCButton (NSView *content, id owner, NSString *title, SEL action, CGFloat x,
 - (void) layout: (id)sender
 {
   NSString *focus = [[_focus selectedItem] representedObject];
-  [_canvas arrange: _types focus: focus members: [_members state] == NSOnState];
+  [_canvas arrange: _types
+             focus: focus
+           members: [_members state] == NSOnState
+      associations: [_associations state] == NSOnState
+      dependencies: [_dependencies state] == NSOnState];
   [_canvas zoom: _zoom];
   [_canvas scrollPoint: NSZeroPoint];
   [_export setEnabled: [_types count] > 0];
@@ -705,7 +876,7 @@ YCButton (NSView *content, id owner, NSString *title, SEL action, CGFloat x,
       [_types count]
           ? [NSString
                 stringWithFormat:
-                    @"%lu types   •   Solid: inheritance    Dashed: protocol conformance    •   Double-click a type to open its source.",
+                    @"%lu types   •   Triangles: inheritance / conformance    •   Purple: association    Orange: dependency    •   Double-click to open.",
                     (unsigned long)[_types count]]
           : @"No Objective-C classes or protocols found in project sources. Add a .h, .m or .mm file and refresh.";
   if (_unreadable)

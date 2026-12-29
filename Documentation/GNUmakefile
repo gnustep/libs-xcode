@@ -23,19 +23,23 @@
 #  Boston, MA 02110-1301, USA.
 
 PACKAGE_NAME = libs-xcode
+ifeq ($(GNUSTEP_MAKEFILES),)
+ GNUSTEP_MAKEFILES := $(shell gnustep-config --variable=GNUSTEP_MAKEFILES 2>/dev/null)
+endif
 include $(GNUSTEP_MAKEFILES)/common.make
 
 include ../Version
 
 # Manual pages to install
 MAN1_PAGES = \
+	Ycode.1 \
 	buildtool.1 \
 	pcpg.1 \
 	pc2xc.1
 
-GNUSTEP_SYSTEM_DOC_MAN=`gnustep-config --variable=GNUSTEP_SYSTEM_DOC_MAN`
-MAN1DIR = $(GNUSTEP_SYSTEM_DOC_MAN)/man1
-MKDIR_P ?= mkdir -p
+MAN1DIR = $(GNUSTEP_DOC_MAN)/man1
+
+.PHONY: install-man1 uninstall-man1
 
 all::
 
@@ -44,11 +48,11 @@ install:: install-man1
 uninstall:: uninstall-man1
 
 install-man1:
-	$(MKDIR_P) $(MAN1DIR)
-	$(INSTALL_DATA) $(MAN1_PAGES) $(MAN1DIR)
+	$(INSTALL) -d "$(MAN1DIR)"
+	$(INSTALL_DATA) $(MAN1_PAGES) "$(MAN1DIR)/"
 
 uninstall-man1:
-	$(RM) -f $(addprefix $(MAN1DIR)/,$(MAN1_PAGES))
+	$(RM) $(foreach page,$(MAN1_PAGES),"$(MAN1DIR)/$(page)")
 
 # The documents to be generated
 DOCUMENT_NAME = XCodeReference

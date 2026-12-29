@@ -2,6 +2,16 @@
 
 This manual is intended as a guide to using the libs-xcode library along with buildtool, its command line front-end. This library and tool were written for the purpose of allowing the user to easily build Xcode projects on any other platform that GNUstep currently supports.
 
+## Manual pages
+
+Running `make install` from the repository root installs `Ycode(1)`,
+`buildtool(1)`, `pc2xc(1)`, and `pcpg(1)` in the selected GNUstep domain’s
+`man1` directory. Run `make uninstall` to remove them with the project.
+
+To install only the manual pages, run `make -C Documentation install-man1`
+from the repository root. To preview a page before installing it, run
+`man -l Documentation/Ycode.1`.
+
 ## Generating Documentation
 
 The XCode library documentation is generated using autogsdoc. To generate the documentation:

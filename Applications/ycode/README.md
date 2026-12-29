@@ -527,10 +527,18 @@ The diagram is read-only. Use **Refresh** to pick up edits.
 
 ![UML diagram of Shape, Circle, Square and the Drawable protocol](Documentation/UMLDiagram.png)
 
-- Solid arrows point to superclasses and inherited protocols. Dashed arrows
-  point to adopted protocols. External parents and protocols appear inside
-  class boxes when their declarations are outside the project.
-- Choose a class or protocol to see its immediate relationships. Select
+- Solid lines with hollow triangles point to superclasses and inherited
+  protocols. Dashed lines with hollow triangles point to adopted protocols.
+  External parents and protocols appear inside class boxes when their
+  declarations are outside the project.
+- **Associations** starts on. Solid purple lines with open arrows point to
+  project classes referenced by instance variables or properties.
+- **Dependencies** starts off. Dashed orange lines with open arrows point
+  to project classes used as method arguments or return types. When both
+  switches are on, an association takes precedence over a dependency in
+  the same direction.
+- Choose a class or protocol to see its immediate incoming and outgoing
+  relationships for the enabled link types. Select
   **All classes and protocols** to restore the whole diagram.
 - Toggle **Members** to hide or show fields, properties and method selectors.
   Use **-**, **100%** and **+** to zoom. Double-click a box to open its source.

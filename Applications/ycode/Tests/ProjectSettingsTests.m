@@ -422,6 +422,57 @@ testUMLDiagram (NSString *directory)
                                      encoding: NSUTF8StringEncoding
                                         error: NULL] isEqual: declarations],
       @"Diagram refresh uses unsaved source and leaves files intact");
+  [doc
+      setContent:
+          [declarations
+              stringByAppendingString:
+                  @"@interface Drawing : NSObject { Circle *_first; Circle *_second; Drawing *_self; }\n"
+                  @"@property (retain) Legend *legend;\n"
+                  @"- (Square *) render: (Circle *)circle with: (Brush *)brush;\n@end\n"
+                  @"@interface Legend : NSObject { Drawing *_drawing; }\n@end\n"
+                  @"@interface Brush : NSObject\n@end\n"]];
+  [project showUMLDiagram];
+  NSButton *associations = [diagram valueForKey: @"_associations"];
+  NSButton *dependencies = [diagram valueForKey: @"_dependencies"];
+  NSDictionary *references = [canvas valueForKey: @"_references"];
+  svg = [canvas valueForKey: @"svg"];
+  testAssert (
+      [associations state] == NSOnState && [dependencies state] == NSOffState
+          && [frames count] == 4 && [frames objectForKey: @"Drawing"]
+          && ![frames objectForKey: @"Legend"] &&
+          [[svg componentsSeparatedByString: @"class=\"association\""] count]
+              == 2,
+      @"Focus includes incoming associations once and excludes indirect neighbors");
+  [focus selectItemWithTitle: @"Drawing"];
+  [focus sendAction: [focus action] to: [focus target]];
+  [dependencies performClick: nil];
+  [panel display];
+  svg = [canvas valueForKey: @"svg"];
+  parser = AUTORELEASE ([[NSXMLParser alloc]
+      initWithData: [svg dataUsingEncoding: NSUTF8StringEncoding]]);
+  testAssert (
+      [parser parse] && [frames count] == 5 && [frames objectForKey: @"Brush"]
+          && [frames objectForKey: @"Square"] &&
+          [[[references objectForKey: @"Drawing"] objectForKey: @"Circle"]
+              isEqual: @"association"]
+          && [[svg componentsSeparatedByString: @"class=\"association\""] count]
+                 == 4
+          && [[svg componentsSeparatedByString: @"class=\"dependency\""] count]
+                 == 3
+          && [svg rangeOfString: @"stroke-dasharray"].location != NSNotFound,
+      @"Compact SVG shows reciprocal fields, properties and argument and return dependencies");
+  [associations performClick: nil];
+  testAssert (
+      [frames count] == 4 && ![frames objectForKey: @"Legend"] &&
+          [[[references objectForKey: @"Drawing"] objectForKey: @"Circle"]
+              isEqual: @"dependency"],
+      @"Method dependencies are independent of the association switch");
+  [focus selectItemWithTitle: @"Brush"];
+  [focus sendAction: [focus action] to: [focus target]];
+  testAssert ([frames count] == 2 && [frames objectForKey: @"Drawing"],
+              @"Focus includes incoming dependencies");
+  [dependencies performClick: nil];
+  testAssert ([frames count] == 1, @"Disabled links no longer affect focus");
   [doc setModified: NO];
   [project close];
   testAssert (![panel isVisible],

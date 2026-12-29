@@ -39,3 +39,10 @@ check-style:
 
 check-objc1: check-style
 	python3 Tools/check-objc1.py
+
+# Install the command manuals independently of the generated API reference.
+after-install::
+	$(MAKE) -C Documentation install-man1
+
+after-uninstall::
+	$(MAKE) -C Documentation uninstall-man1
