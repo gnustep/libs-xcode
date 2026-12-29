@@ -267,10 +267,65 @@ YCXML (NSString *value)
   return [value stringByReplacingOccurrencesOfString: @">" withString: @"&gt;"];
 }
 
-/* Route through the gutters between columns and above the destination
-   row. Opposite directions use different ports on the class boxes. */
+/* Leave five tracks between boxes, with clearance for arrowheads. */
+enum
+{
+  YCSpacing = 12,
+  YCGutter = 6 * YCSpacing,
+  YCReach = YCGutter - YCSpacing
+};
+
+/* Try well separated tracks first. A track can serve disjoint spans.
+   When every track is occupied, minimize the length drawn over other
+   lines. Store each interval as a pair of coordinates. */
+static CGFloat
+YCTrack (NSMutableDictionary *tracks, CGFloat origin, CGFloat extent,
+         CGFloat a, CGFloat b)
+{
+  CGFloat low = MIN (a, b), high = MAX (a, b);
+  CGFloat best = CGFLOAT_MAX;
+  NSNumber *choice = nil;
+  CGFloat step = extent < 0 ? -YCSpacing : YCSpacing;
+  CGFloat offset;
+  /* Only try halfway between tracks if all full spacings are taken. */
+  int pass;
+  for (pass = 0; pass < 2 && best > 0; pass++)
+    {
+      for (offset = pass ? 1.5 * step : step;
+           fabs (offset) <= fabs (extent) - 10; offset += step)
+        {
+          NSNumber *key = [NSNumber numberWithDouble: origin + offset];
+          NSEnumerator *items = [[tracks objectForKey: key] objectEnumerator];
+          NSValue *value;
+          CGFloat overlap = 0;
+          while ((value = [items nextObject]))
+            {
+              NSPoint span = [value pointValue];
+              overlap += MAX (0, MIN (span.y, high) - MAX (span.x, low));
+            }
+          if (overlap < best)
+            {
+              choice = key;
+              best = overlap;
+              if (best == 0)
+                break;
+            }
+        }
+    }
+  NSMutableArray *spans = [tracks objectForKey: choice];
+  if (!spans)
+    {
+      spans = [NSMutableArray array];
+      [tracks setObject: spans forKey: choice];
+    }
+  [spans addObject: [NSValue valueWithPoint: NSMakePoint (low, high)]];
+  return [choice doubleValue];
+}
+
 static void
-YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
+YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg,
+                 NSMutableDictionary *horizontal,
+                 NSMutableDictionary *vertical)
 {
   BOOL dashed = [kind isEqual: @"dependency"];
   BOOL forward
@@ -280,23 +335,36 @@ YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
   CGFloat entry = NSMinX (from) == NSMinX (to) ? side : -side;
   CGFloat start = forward ? NSMaxX (from) : NSMinX (from);
   CGFloat end = entry > 0 ? NSMaxX (to) : NSMinX (to);
-  CGFloat port = (forward ? 9 : 30) + (dashed ? 9 : 0);
-  CGFloat y = NSMinY (from) + port, tip = NSMinY (to) + port;
-  CGFloat lane = NSMinY (to) - (forward ? 7 : 18) - (dashed ? 5 : 0);
-  CGFloat inset = dashed ? 11 : 16;
+  BOOL distant = fabs (start - end) > YCGutter + 0.5;
+  BOOL straight = !distant && NSMinY (from) == NSMinY (to);
+  CGFloat available
+      = straight ? MIN (NSHeight (from), NSHeight (to)) : NSHeight (from);
+  CGFloat y = YCTrack (horizontal, NSMinY (from), available, start,
+                       straight ? end : start + side * YCReach);
+  CGFloat tip = straight ? y
+                         : YCTrack (horizontal, NSMinY (to), NSHeight (to),
+                                    end, end + entry * YCReach);
+  CGFloat first = side > 0 ? start : start - YCGutter;
+  CGFloat last = entry > 0 ? end : end - YCGutter;
   NSPoint points[6];
   NSUInteger count = 0, i;
   points[count++] = NSMakePoint (start, y);
-  if (fabs (start - end) > 28.5)
+  if (distant)
     {
-      points[count++] = NSMakePoint (start + side * inset, y);
-      points[count++] = NSMakePoint (start + side * inset, lane);
-      points[count++] = NSMakePoint (end + entry * inset, lane);
-      points[count++] = NSMakePoint (end + entry * inset, tip);
+      /* Reserve through the outermost possible bends in both gutters. */
+      CGFloat lane = YCTrack (horizontal, NSMinY (to), -YCGutter,
+                              MIN (first, last) + YCSpacing,
+                              MAX (first, last) + YCReach);
+      CGFloat out = YCTrack (vertical, first, YCGutter, y, lane);
+      CGFloat inX = YCTrack (vertical, last, YCGutter, lane, tip);
+      points[count++] = NSMakePoint (out, y);
+      points[count++] = NSMakePoint (out, lane);
+      points[count++] = NSMakePoint (inX, lane);
+      points[count++] = NSMakePoint (inX, tip);
     }
-  else if (y != tip)
+  else if (!straight)
     {
-      CGFloat bend = start + side * inset;
+      CGFloat bend = YCTrack (vertical, first, YCGutter, y, tip);
       points[count++] = NSMakePoint (bend, y);
       points[count++] = NSMakePoint (bend, tip);
     }
@@ -334,6 +402,105 @@ YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
   [arrow lineToPoint: NSMakePoint (end, tip)];
   [arrow lineToPoint: b];
   [arrow stroke];
+}
+
+/* Exchanging adjacent boxes reverses only the order of their own links.
+   Count inversions at the other end of each pair connecting the same two
+   rows. Shared endpoints do not cross. Break ties by shortening references
+   within the row, where a longer span requires a detour around more boxes. */
+static BOOL
+YCShouldSwap (NSString *left, NSString *right, NSDictionary *neighbors,
+              NSDictionary *positions)
+{
+  NSPoint here = [[positions objectForKey: left] pointValue];
+  NSArray *a = [neighbors objectForKey: left];
+  NSArray *b = [neighbors objectForKey: right];
+  NSInteger crossings = 0, shorter = 0;
+  NSUInteger i, j;
+  for (i = 0; i < [a count]; i++)
+    {
+      NSValue *value = [positions objectForKey: [a objectAtIndex: i]];
+      if (!value)
+        continue; /* Outside the focused diagram. */
+      NSPoint p = [value pointValue];
+      if (p.y == here.y)
+        {
+          if (p.x != here.x + 1)
+            shorter += p.x > here.x ? 1 : -1;
+          continue;
+        }
+      for (j = 0; j < [b count]; j++)
+        {
+          NSValue *other = [positions objectForKey: [b objectAtIndex: j]];
+          if (other)
+            {
+              NSPoint q = [other pointValue];
+              if (p.y == q.y && p.x != q.x)
+                crossings += p.x > q.x ? 1 : -1;
+            }
+        }
+    }
+  if (crossings)
+    return crossings > 0;
+  for (j = 0; j < [b count]; j++)
+    {
+      NSValue *value = [positions objectForKey: [b objectAtIndex: j]];
+      if (value)
+        {
+          NSPoint q = [value pointValue];
+          if (q.y == here.y && q.x != here.x)
+            shorter += q.x < here.x ? 1 : -1;
+        }
+    }
+  return shorter > 0;
+}
+
+static NSArray *
+YCOrderRows (NSArray *rows, NSDictionary *neighbors)
+{
+  NSMutableDictionary *positions = [NSMutableDictionary dictionary];
+  NSMutableArray *ordered = [NSMutableArray array];
+  NSUInteger i, j, pass;
+  for (i = 0; i < [rows count]; i++)
+    {
+      NSArray *row = [rows objectAtIndex: i];
+      [ordered addObject: [NSMutableArray arrayWithArray: row]];
+      for (j = 0; j < [row count]; j++)
+        [positions setObject: [NSValue valueWithPoint: NSMakePoint (j, i)]
+                      forKey: [row objectAtIndex: j]];
+    }
+
+  /* Alternate directions so boxes can travel either way in one sweep.
+     Bound the work on wide hierarchies during interactive refreshes. */
+  for (pass = 0; pass < 16; pass++)
+    {
+      BOOL changed = NO;
+      for (i = 0; i < [ordered count]; i++)
+        {
+          NSMutableArray *row =
+              [ordered objectAtIndex: pass % 2 ? [ordered count] - i - 1 : i];
+          for (j = 1; j < [row count]; j++)
+            {
+              NSUInteger index = pass % 2 ? [row count] - j : j;
+              NSString *left = [row objectAtIndex: index - 1];
+              NSString *right = [row objectAtIndex: index];
+              if (YCShouldSwap (left, right, neighbors, positions))
+                {
+                  NSValue *position = RETAIN ([positions objectForKey: left]);
+                  [positions setObject: [positions objectForKey: right]
+                                forKey: left];
+                  [positions setObject: position forKey: right];
+                  RELEASE (position);
+                  [row exchangeObjectAtIndex: index - 1
+                           withObjectAtIndex: index];
+                  changed = YES;
+                }
+            }
+        }
+      if (!changed)
+        break;
+    }
+  return ordered;
 }
 
 @implementation YCodeUMLCanvas
@@ -541,40 +708,51 @@ YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
             }
           rows = wrapped;
         }
+      rows = YCOrderRows (rows, neighbors);
+      CGFloat gap = referenced ? YCGutter : 28;
+      CGFloat rowGap = referenced ? YCGutter : 68;
+      /* Outer columns and the first row can also carry detours. */
+      CGFloat padding = referenced ? YCReach - 10 : 0;
       CGFloat span = 0;
       NSEnumerator *levels = [rows objectEnumerator];
       NSArray *row;
       while ((row = [levels nextObject]))
-        span = MAX (span, [row count] * (width + 28) - 28);
-      if (x > 28 && x + span > 940)
+        span = MAX (span, [row count] * (width + gap) - gap);
+      if (x > 28 && x + span + 2 * padding > 940)
         {
           y = bottom + 32;
           x = 28;
         }
-      CGFloat top = y;
+      x += padding;
+      CGFloat top = y + padding;
       levels = [rows objectEnumerator];
       while ((row = [levels nextObject]))
         {
           CGFloat left
               = referenced
                     ? x
-                    : x + (span - ([row count] * (width + 28) - 28)) / 2;
+                    : x + (span - ([row count] * (width + gap) - gap)) / 2;
           CGFloat height = 0;
           items = [row objectEnumerator];
           while ((key = [items nextObject]))
             {
               CGFloat h = 46 + 18 * [[_lines objectForKey: key] count];
+              if (referenced)
+                h = MAX (
+                    h,
+                    YCSpacing * MIN (6, [[neighbors objectForKey: key] count])
+                        + 10);
               [_frames setObject: [NSValue valueWithRect: NSMakeRect (left, top,
                                                                     width, h)]
                           forKey: key];
               height = MAX (height, h);
-              left += width + 28;
+              left += width + gap;
             }
-          top += height + 68;
+          top += height + rowGap;
         }
-      bottom = MAX (bottom, top - 68);
-      right = MAX (right, x + span);
-      x += span + 32;
+      bottom = MAX (bottom, top - rowGap);
+      right = MAX (right, x + span + padding);
+      x += span + padding + 32;
     }
   _offset = NSZeroPoint;
   _size = NSMakeSize (right + 28, bottom + 28);
@@ -590,18 +768,23 @@ YCDrawReference (NSRect from, NSRect to, NSString *kind, NSMutableString *svg)
   NSColor *ink = YCInk (0.12, 0.20, 0.31);
   NSColor *blue = YCInk (0.19, 0.38, 0.61);
   NSColor *teal = YCInk (0.04, 0.43, 0.39);
-  NSEnumerator *items = [_frames keyEnumerator];
+  NSMutableDictionary *horizontal = [NSMutableDictionary dictionary];
+  NSMutableDictionary *vertical = [NSMutableDictionary dictionary];
+  NSEnumerator *items = [[[_frames allKeys]
+      sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
   NSString *key;
   while ((key = [items nextObject]))
     {
       NSRect child = [[_frames objectForKey: key] rectValue];
       NSDictionary *references = [_references objectForKey: key];
-      NSEnumerator *targets = [references keyEnumerator];
+      NSEnumerator *targets = [[[references allKeys]
+          sortedArrayUsingSelector: @selector (compare:)] objectEnumerator];
       NSString *target;
       while ((target = [targets nextObject]))
         if ([_frames objectForKey: target])
           YCDrawReference (child, [[_frames objectForKey: target] rectValue],
-                           [references objectForKey: target], svg);
+                           [references objectForKey: target], svg, horizontal,
+                           vertical);
       NSEnumerator *parents = [[_links objectForKey: key] objectEnumerator];
       NSString *parent;
       while ((parent = [parents nextObject]))

@@ -323,6 +323,52 @@ testWorkspaceGraph (NSString *directory)
 #endif
 }
 
+/* Require 12 points between parallel SVG segments, allowing crossings and
+   shared endpoints. */
+static BOOL
+YCSeparateReferences (NSString *svg, NSUInteger expected)
+{
+  NSArray *paths = [svg componentsSeparatedByString: @"<polyline points=\""];
+  NSMutableArray *rows = [NSMutableArray array];
+  NSMutableArray *columns = [NSMutableArray array];
+  NSUInteger i;
+  if ([paths count] != expected + 1)
+    return NO;
+  for (i = 1; i < [paths count]; i++)
+    {
+      NSScanner *scanner =
+          [NSScanner scannerWithString: [paths objectAtIndex: i]];
+      double x, y;
+      NSPoint last = NSZeroPoint;
+      NSUInteger count = 0;
+      while ([scanner scanDouble: &x] &&
+             [scanner scanString: @"," intoString: NULL] &&
+             [scanner scanDouble: &y])
+        {
+          if (count++)
+            {
+              BOOL horizontal = last.y == y;
+              if (!horizontal && last.x != x)
+                return NO;
+              NSMutableArray *segments = horizontal ? rows : columns;
+              NSRect line = NSMakeRect (MIN (last.x, x), MIN (last.y, y),
+                                        horizontal ? fabs (last.x - x) : 12,
+                                        horizontal ? 12 : fabs (last.y - y));
+              NSEnumerator *items = [segments objectEnumerator];
+              NSValue *value;
+              while ((value = [items nextObject]))
+                if (NSIntersectsRect (line, [value rectValue]))
+                  return NO;
+              [segments addObject: [NSValue valueWithRect: line]];
+            }
+          last = NSMakePoint (x, y);
+        }
+      if (count < 2)
+        return NO;
+    }
+  return YES;
+}
+
 void
 testUMLDiagram (NSString *directory)
 {
@@ -461,6 +507,8 @@ testUMLDiagram (NSString *directory)
                  == 3
           && [svg rangeOfString: @"stroke-dasharray"].location != NSNotFound,
       @"Compact SVG shows reciprocal fields, properties and argument and return dependencies");
+  testAssert (YCSeparateReferences (svg, 5),
+              @"Reciprocal fields and dependencies use separate segments");
   [associations performClick: nil];
   testAssert (
       [frames count] == 4 && ![frames objectForKey: @"Legend"] &&
@@ -473,6 +521,41 @@ testUMLDiagram (NSString *directory)
               @"Focus includes incoming dependencies");
   [dependencies performClick: nil];
   testAssert ([frames count] == 1, @"Disabled links no longer affect focus");
+  [focus selectItemAtIndex: 0];
+  [associations performClick: nil];
+  [doc setContent:
+           @"@protocol Common\n@end\n@protocol Printable\n@end\n"
+           @"@interface Alpha : NSObject <Common, Printable>\n@end\n"
+           @"@interface Beta : NSObject <Common>\n@end\n"
+           @"@interface Hub : NSObject { Left *_left; Right *_right; }\n@end\n"
+           @"@interface Left : NSObject\n@end\n"
+           @"@interface Right : NSObject\n@end\n"];
+  [project showUMLDiagram];
+  [panel display];
+  CGFloat common = NSMidX ([[frames objectForKey: @"<Common>"] rectValue]);
+  CGFloat protocolX
+      = NSMidX ([[frames objectForKey: @"<Printable>"] rectValue]);
+  CGFloat alpha = NSMidX ([[frames objectForKey: @"Alpha"] rectValue]);
+  CGFloat beta = NSMidX ([[frames objectForKey: @"Beta"] rectValue]);
+  testAssert ((common - protocolX) * (beta - alpha) > 0,
+              @"Beta's protocol line avoids Alpha's protocol line");
+  CGFloat hub = NSMidX ([[frames objectForKey: @"Hub"] rectValue]);
+  CGFloat left = NSMidX ([[frames objectForKey: @"Left"] rectValue]);
+  CGFloat right = NSMidX ([[frames objectForKey: @"Right"] rectValue]);
+  testAssert (MIN (left, right) < hub && hub < MAX (left, right),
+              @"Same-row associations leave opposite sides of their source");
+  [doc
+      setContent:
+          @"@interface Center : NSObject { A *a; B *b; C *c; D *d; E *e; F *f; }\n@end\n"
+          @"@interface A : NSObject\n@end\n@interface B : NSObject\n@end\n"
+          @"@interface C : NSObject\n@end\n@interface D : NSObject\n@end\n"
+          @"@interface E : NSObject\n@end\n@interface F : NSObject\n@end\n"];
+  [project showUMLDiagram];
+  [panel display];
+  svg = [canvas valueForKey: @"svg"];
+  testAssert (
+      YCSeparateReferences (svg, 6),
+      @"References fanning out across rows stay at least 12 points apart");
   [doc setModified: NO];
   [project close];
   testAssert (![panel isVisible],
