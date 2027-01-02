@@ -1849,6 +1849,11 @@ YCGitUnmerged (NSString *status)
           }
       }
   ASSIGN (_commitMessage, message);
+  /* GNUstep reselects the subject after Return if the panel still has
+     focus. That selection can block on the selection pasteboard while
+     Git needs the main run loop to process its output. */
+  if (sender == _message || [_message currentEditor])
+    [_panel makeFirstResponder: _body];
   [self runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
                                                @"-z", @"--untracked-files=all",
                                                nil]

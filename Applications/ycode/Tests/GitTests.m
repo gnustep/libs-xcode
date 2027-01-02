@@ -927,8 +927,11 @@ testGitCommitAndPush (NSString *temporaryDirectory)
   [git show];
   waitForWorkflowGit (git);
   NSTextField *message = [git valueForKey: @"_message"];
-  [message setStringValue: @"Initial all-files commit"];
-  [git commit: nil];
+  [message selectText: nil];
+  [[message currentEditor] insertText: @"Initial all-files commit"];
+  [[message currentEditor] insertNewline: nil];
+  testAssert ([git isBusy] && [message currentEditor] == nil,
+              @"Return starts the commit without reselecting the subject");
   waitForWorkflowGit (git);
   testAssert (
       [[git valueForKeyPath: @"_repository._entries"] count] == 0
@@ -955,8 +958,16 @@ testGitCommitAndPush (NSString *temporaryDirectory)
        atomically: YES
          encoding: NSUTF8StringEncoding
             error: NULL];
-  [message setStringValue: @"All changes $(literal)"];
-  [git commit: nil];
+  [message selectText: nil];
+  [[message currentEditor] insertText: @"All changes $(literal)"];
+  NSEnumerator *buttons = [[git valueForKey: @"_buttons"] objectEnumerator];
+  NSButton *button;
+  while ((button = [buttons nextObject]))
+    if (sel_isEqual ([button action], @selector (commit:)))
+      break;
+  [button performClick: nil];
+  testAssert (button != nil && [message currentEditor] == nil,
+              @"Commit All Changes ends subject editing before refreshing");
   waitForWorkflowGit (git);
   testAssert (
       [workflowGit (
