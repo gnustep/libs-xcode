@@ -108,15 +108,49 @@
           setInformativeText:
               [NSString
                   stringWithFormat:
-                      @"Create a local Git repository in %@. Then review the files and .gitignore, commit your changes, and choose Share on GitHub again.",
+                      @"Create a local Git repository in %@. Review files and .gitignore before committing. You will confirm the upload separately.",
                       [_owner directory]]];
       [alert addButtonWithTitle: @"Cancel"];
       [alert addButtonWithTitle: @"Initialize Git"];
       if ([alert runModal] == NSAlertSecondButtonReturn)
         [_owner runArguments: [NSArray arrayWithObject: @"init"]
-                   operation: @"initialize repository"];
+                   operation: @"initialize for sharing"];
       return;
     }
+  [_owner runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
+                                                 @"-z",
+                                                 @"--untracked-files=all", nil]
+             operation: @"share status"];
+}
+
+- (BOOL) confirmPushTo: (NSString *)url branch: (NSString *)branch
+{
+  NSString *lower = [url lowercaseString];
+  if (![lower hasPrefix: @"git@github.com:"]
+      && ![lower hasPrefix: @"https://github.com/"]
+      && ![lower hasPrefix: @"ssh://git@github.com/"])
+    {
+      [self showCreateDialog];
+      return NO;
+    }
+  NSAlert *alert = AUTORELEASE ([NSAlert new]);
+  [alert setMessageText: @"Push to the selected GitHub repository?"];
+  [alert
+      setInformativeText:
+          [NSString
+              stringWithFormat: @"Upload committed history to %@ on branch %@.",
+                               url, branch]];
+  [alert addButtonWithTitle: @"Cancel"];
+  [alert addButtonWithTitle: @"Push"];
+  [alert addButtonWithTitle: @"Create Another…"];
+  NSInteger result = [alert runModal];
+  if (result == NSAlertThirdButtonReturn)
+    [self showCreateDialog];
+  return result == NSAlertSecondButtonReturn;
+}
+
+- (void) showCreateDialog
+{
   NSPanel *dialog = AUTORELEASE ([[NSPanel alloc]
       initWithContentRect: NSMakeRect (0, 0, 520, 330)
                 styleMask: NSTitledWindowMask
@@ -169,6 +203,7 @@
       [button setAction: @selector (finishGitHubDialog:)];
       [content addSubview: button];
     }
+  [dialog setInitialFirstResponder: visibility];
   [dialog center];
   NSInteger result = [NSApp runModalForWindow: dialog];
   [dialog orderOut: nil];

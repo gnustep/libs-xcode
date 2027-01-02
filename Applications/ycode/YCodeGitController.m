@@ -165,6 +165,7 @@ YCGitUnmerged (NSString *status)
 @interface YCodeGitController (Internal)
 - (void) setDetailsOutput: (NSString *)output;
 - (BOOL) readHistoryCount;
+- (void) preparePushForSharing: (BOOL)sharing;
 - (BOOL) usesProgressTerminal;
 - (void) showProgressTerminal;
 - (NSArray *) repositoryDocuments;
@@ -562,6 +563,7 @@ YCGitUnmerged (NSString *status)
 
 - (void) stopGit
 {
+  _continueSharing = NO;
   _closed = YES;
   [NSObject cancelPreviousPerformRequestsWithTarget: self];
   [_command stop];
@@ -594,7 +596,12 @@ YCGitUnmerged (NSString *status)
                          || sel_isEqual (action, @selector (refresh:))
                          || sel_isEqual (action, @selector (shareOnGitHub:)));
       if (sel_isEqual (action, @selector (cancel:)))
-        enabled = [_command isBusy];
+        enabled = [_command isBusy] || _continueSharing;
+      if (sel_isEqual (action, @selector (commit:)))
+        [button setTitle: _continueSharing ? @"Commit All and Continue…"
+                                          : @"Commit All Changes"];
+      if (_continueSharing && sel_isEqual (action, @selector (shareOnGitHub:)))
+        enabled = NO;
       if (sel_isEqual (action, @selector (stage:))
           || sel_isEqual (action, @selector (unstage:))
           || sel_isEqual (action, @selector (openFile:))
@@ -1072,12 +1079,11 @@ YCGitUnmerged (NSString *status)
       [self refresh: nil];
       return YES;
     }
-  if ([operation isEqual: @"initialize repository"])
+  if ([operation isEqual: @"initialize for sharing"])
     {
-      [self
-          setDetailsOutput:
-              @"Git initialized. Review files and .gitignore, enter a commit message and Commit All Changes, then choose Share on GitHub again."];
-      [self refresh: nil];
+      [self runArguments: [NSArray arrayWithObjects: @"rev-parse",
+                                                   @"--show-toplevel", nil]
+               operation: @"share repository"];
       return YES;
     }
   if ([operation isEqual: @"check clean"])
@@ -1093,11 +1099,32 @@ YCGitUnmerged (NSString *status)
       [self runArguments: _nextArguments operation: _nextOperation];
       return YES;
     }
-  if ([operation isEqual: @"push destination"])
+  if ([operation isEqual: @"push destination"] ||
+      [operation isEqual: @"share destination"])
     {
       [_repository setPushURL: output];
       [self updateSummary];
       NSString *ref = [[_nextArguments lastObject] substringFromIndex: 5];
+      if ([operation isEqual: @"share destination"])
+        {
+          NSString *url = [_repository pushURL];
+          if ([_command truncated] || ![url length] ||
+              [url
+                  rangeOfCharacterFromSet: [NSCharacterSet newlineCharacterSet]]
+                      .location
+                  != NSNotFound)
+            {
+              [_status
+                  setStringValue:
+                      @"Select a remote with a single push URL before sharing."];
+              return YES;
+            }
+          [_status setStringValue: @"Ready to share committed history."];
+          if (![_github confirmPushTo: url
+                               branch: [ref substringFromIndex: [@"refs/heads/"
+                                                                  length]]])
+            return YES;
+        }
       [self
           runArguments: [NSArray arrayWithObjects: @"check-ref-format", ref, nil]
              operation: @"validate push branch"];
@@ -1285,7 +1312,7 @@ YCGitUnmerged (NSString *status)
   ASSIGN (_operation, operation);
   _streamOutput
       = ![operation isEqual: @"repository"] && ![operation isEqual: @"status"]
-        && ![operation isEqual: @"history"]
+        && ![operation hasPrefix: @"share "] && ![operation isEqual: @"history"]
         && ![operation isEqual: @"check commit status"]
         && ![operation isEqual: @"github clean"]
         && ![operation isEqual: @"github HEAD"]
@@ -1335,6 +1362,11 @@ YCGitUnmerged (NSString *status)
                                            encoding: NSUTF8StringEncoding]);
   if (!output)
     output = @"Git output could not be decoded as UTF-8.";
+  BOOL failed =
+      [_command exitStatus] != 0
+      && !([operation isEqual: @"new file diff"] && [_command exitStatus] == 1);
+  if ([_command cancelled] || failed)
+    _continueSharing = NO;
   [self updateControls];
   if (_closed)
     return;
@@ -1377,8 +1409,7 @@ YCGitUnmerged (NSString *status)
                                       : @"[Stage absent or unavailable]"];
       return;
     }
-  if ([_command exitStatus] != 0
-      && !([operation isEqual: @"new file diff"] && [_command exitStatus] == 1))
+  if (failed)
     {
       [self setDetailsOutput: output];
       [_status
@@ -1445,7 +1476,8 @@ YCGitUnmerged (NSString *status)
                operation: @"commit"];
       return;
     }
-  if ([operation isEqual: @"repository"])
+  if ([operation isEqual: @"repository"] ||
+      [operation isEqual: @"share repository"])
     {
       if ([_command truncated] || ![output hasSuffix: @"\n"])
         {
@@ -1459,10 +1491,12 @@ YCGitUnmerged (NSString *status)
           runArguments: [NSArray arrayWithObjects: @"status", @"--porcelain=v1",
                                                  @"-z",
                                                  @"--untracked-files=all", nil]
-             operation: @"status"];
+             operation: [operation isEqual: @"share repository"]
+                           ? @"share status"
+                           : @"status"];
       return;
     }
-  if ([operation isEqual: @"status"])
+  if ([operation isEqual: @"status"] || [operation isEqual: @"share status"])
     {
       NSArray *entries =
           [_command truncated]
@@ -1484,6 +1518,27 @@ YCGitUnmerged (NSString *status)
                       (unsigned long)[entries count]]];
       [_table deselectAll: nil];
       [_table reloadData];
+      if ([operation isEqual: @"share status"])
+        {
+          if ([entries count] || ![self editorsAreSaved])
+            {
+              _continueSharing = YES;
+              [_historyView selectItemAtIndex: 0];
+              [self historyViewChanged: nil];
+              [_status
+                  setStringValue:
+                      @"Review all changes and .gitignore, enter a commit message, then Commit All and Continue. You will confirm the upload separately. Cancel ends sharing."];
+            }
+          else if ([[_repository remotes]
+                       containsObject: [_remote stringValue]])
+            [self preparePushForSharing: YES];
+          else
+            {
+              [_status setStringValue: @"Ready to share committed history."];
+              [_github showCreateDialog];
+            }
+          return;
+        }
       [_status
           setStringValue:
               [NSString
@@ -1541,6 +1596,13 @@ YCGitUnmerged (NSString *status)
         {
           [_message setStringValue: @""];
           [_body setString: @""];
+          if (_continueSharing)
+            {
+              _continueSharing = NO;
+              [self updateControls];
+              [_github shareOnGitHub: nil];
+              return;
+            }
         }
       [self refresh: nil];
     }
@@ -1871,10 +1933,16 @@ YCGitUnmerged (NSString *status)
 
 - (IBAction) shareOnGitHub: (id)sender
 {
-  [_github shareOnGitHub: sender];
+  if (!_continueSharing)
+    [_github shareOnGitHub: sender];
 }
 
 - (IBAction) push: (id)sender
+{
+  [self preparePushForSharing: NO];
+}
+
+- (void) preparePushForSharing: (BOOL)sharing
 {
   if ([_command isBusy] || _closed || ![_repository root])
     return;
@@ -1900,10 +1968,14 @@ YCGitUnmerged (NSString *status)
                                      @"--", [_remote stringValue],
                                      [@"HEAD:" stringByAppendingString: ref],
                                      nil]));
-  [self
-      runArguments: [NSArray arrayWithObjects: @"remote", @"get-url", @"--push",
-                                             @"--", [_remote stringValue], nil]
-         operation: @"push destination"];
+  NSMutableArray *args =
+      [NSMutableArray arrayWithObjects: @"remote", @"get-url", @"--push", nil];
+  if (sharing)
+    [args addObject: @"--all"];
+  [args addObject: @"--"];
+  [args addObject: [_remote stringValue]];
+  [self runArguments: args
+           operation: sharing ? @"share destination" : @"push destination"];
 }
 
 - (IBAction) openFile: (id)sender
@@ -1933,6 +2005,12 @@ YCGitUnmerged (NSString *status)
 
 - (IBAction) cancel: (id)sender
 {
+  if (_continueSharing)
+    {
+      _continueSharing = NO;
+      [self updateControls];
+      [_status setStringValue: @"GitHub sharing cancelled."];
+    }
   [_command cancel: sender];
 }
 

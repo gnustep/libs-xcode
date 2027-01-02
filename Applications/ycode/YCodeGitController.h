@@ -71,6 +71,7 @@
   NSString *_operation;
   NSArray *_pendingPaths;
   NSString *_commitMessage;
+  BOOL _continueSharing;
   BOOL _closed;
 }
 
@@ -151,7 +152,7 @@
 - (IBAction) commit: (id)sender;
 
 /**
- * Creates a GitHub repository and uploads committed history using gh.
+ * Offers to push to GitHub or create a repository after reviewing changes.
  * Offers Git initialization for projects that do not yet have a repository.
  */
 - (IBAction) shareOnGitHub: (id)sender;

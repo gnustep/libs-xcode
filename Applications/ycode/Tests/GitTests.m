@@ -764,11 +764,23 @@ testGitHubSharing (NSString *temporaryDirectory)
   [window setProject: project];
   YCodeGitController *git =
       [[YCodeGitController alloc] initWithWindowController: window];
-  [git runArguments: [NSArray arrayWithObject: @"init"]
-          operation: @"initialize repository"];
+  NSString *file = [root stringByAppendingPathComponent: @"hello.txt"];
+  [@"hello" writeToFile: file
+             atomically: YES
+               encoding: NSUTF8StringEncoding
+                  error: NULL];
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  [git shareOnGitHub: nil];
   waitForWorkflowGit (git);
-  testAssert ([[git valueForKeyPath: @"_repository._root"] isEqual: root],
-              @"Sharing can initialize a project repository");
+  testAssert (
+      [[git valueForKeyPath: @"_repository._root"] isEqual: root] &&
+          [[git valueForKey: @"_continueSharing"] boolValue] &&
+          [[git valueForKeyPath: @"_repository._entries"] count] == 1,
+      @"Initialization continues to file review without another Share click");
+  [git cancel: nil];
+  testAssert (![[git valueForKey: @"_continueSharing"] boolValue]
+                  && ![manager fileExistsAtPath: log],
+              @"Cancelling review clears the pending upload");
   [git beginGitHubPublishWithName: @"example" remote: @"origin" private: YES];
   waitForWorkflowGit (git);
   testAssert (![manager fileExistsAtPath: log],
@@ -781,14 +793,16 @@ testGitHubSharing (NSString *temporaryDirectory)
                                                @"false", nil]);
   workflowGit (root, [NSArray arrayWithObjects: @"config", @"core.hooksPath",
                                                @"/dev/null", nil]);
-  NSString *file = [root stringByAppendingPathComponent: @"hello.txt"];
-  [@"hello" writeToFile: file
-             atomically: YES
-               encoding: NSUTF8StringEncoding
-                  error: NULL];
-  workflowGit (root, [NSArray arrayWithObjects: @"add", @".", nil]);
-  workflowGit (root,
-               [NSArray arrayWithObjects: @"commit", @"-m", @"Initial", nil]);
+  [git shareOnGitHub: nil];
+  waitForWorkflowGit (git);
+  [[git valueForKey: @"_message"] setStringValue: @"Initial"];
+  answerCloseAlert (0);
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (![[git valueForKey: @"_continueSharing"] boolValue]
+                  && ![manager fileExistsAtPath: log]
+                  && ![[git valueForKeyPath: @"_repository._entries"] count],
+              @"Cancelling creation after committing leaves the commit local");
   [@"changed" writeToFile: file
                atomically: YES
                  encoding: NSUTF8StringEncoding
@@ -797,23 +811,22 @@ testGitHubSharing (NSString *temporaryDirectory)
   waitForWorkflowGit (git);
   testAssert (![manager fileExistsAtPath: log],
               @"Uncommitted files prevent GitHub creation");
-  workflowGit (
-      root, [NSArray arrayWithObjects: @"checkout", @"--", @"hello.txt", nil]);
+
   testAssert (![git beginGitHubPublishWithName: @"--public"
                                         remote: @"origin"
                                        private: YES],
               @"GitHub names cannot inject command options");
-  answerCloseAlert (0);
-  [git shareOnGitHub: nil];
-  testAssert (![git isBusy] && ![manager fileExistsAtPath: log],
-              @"Cancelling the GitHub dialog does not contact GitHub");
   [info setValue: @"1" inEnvironment: @"YCODE_FAKE_GH_FAIL_AUTH"];
-  answerCloseAlert (1);
   [git shareOnGitHub: nil];
-  testAssert ([[git valueForKeyPath: @"_github._githubArguments"]
-                  containsObject: @"--private"],
-              @"The GitHub dialog defaults to private visibility");
   waitForWorkflowGit (git);
+  [[git valueForKey: @"_message"] setStringValue: @"Changed"];
+  answerCloseAlert (1);
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [[git valueForKeyPath: @"_github._githubArguments"]
+          containsObject: @"--private"],
+      @"Commit continues to the GitHub dialog with private visibility");
   NSString *record = [NSString stringWithContentsOfFile: log
                                                encoding: NSUTF8StringEncoding
                                                   error: NULL];
@@ -843,6 +856,43 @@ testGitHubSharing (NSString *temporaryDirectory)
                                                              @"HEAD", nil])],
       @"GitHub CLI receives private visibility and a literal source path, and uploads commits");
   NSUInteger length = [record length];
+  /* Simulate GitHub discovery only. All pushes still go to the local bare repository. */
+  NSString *wrapper = [bin stringByAppendingPathComponent: @"git"];
+  [@"#!/bin/sh\ncase \" $* \" in *' remote get-url --push --all -- origin '*) echo git@github.com:owner/example.git; exit 0;; esac\nPATH=${PATH#*:} exec git \"$@\"\n"
+      writeToFile: wrapper
+       atomically: YES
+         encoding: NSUTF8StringEncoding
+            error: NULL];
+  [manager setAttributes: [NSDictionary
+                             dictionaryWithObject: [NSNumber numberWithInt: 0755]
+                                           forKey: NSFilePosixPermissions]
+            ofItemAtPath: wrapper
+                   error: NULL];
+  [@"update" writeToFile: file
+              atomically: YES
+                encoding: NSUTF8StringEncoding
+                   error: NULL];
+  [git shareOnGitHub: nil];
+  waitForWorkflowGit (git);
+  [[git valueForKey: @"_message"] setStringValue: @"Update"];
+  answerCloseAlert (NSAlertSecondButtonReturn);
+  [git commit: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      [workflowGit (bare, [NSArray arrayWithObjects: @"show", @"HEAD:hello.txt",
+                                                    nil]) isEqual: @"update"],
+      @"Sharing with a selected GitHub remote offers Push after commit");
+  workflowGit (root, [NSArray arrayWithObjects: @"commit", @"--allow-empty",
+                                               @"-m", @"Local only", nil]);
+  answerCloseAlert (NSAlertFirstButtonReturn);
+  [git shareOnGitHub: nil];
+  waitForWorkflowGit (git);
+  testAssert (
+      ![workflowGit (bare,
+                     [NSArray arrayWithObjects: @"rev-parse", @"HEAD", nil])
+          isEqual: workflowGit (root, [NSArray arrayWithObjects: @"rev-parse",
+                                                               @"HEAD", nil])],
+      @"Cancelling the push leaves unpublished commits local");
   [git beginGitHubPublishWithName: @"other" remote: @"origin" private: NO];
   waitForWorkflowGit (git);
   testAssert (

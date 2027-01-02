@@ -38,6 +38,8 @@
 - (BOOL) beginGitHubPublishWithName: (NSString *)name
                             remote: (NSString *)remote
                            private: (BOOL)isPrivate;
+- (BOOL) confirmPushTo: (NSString *)url branch: (NSString *)branch;
+- (void) showCreateDialog;
 - (void) finishGitHubDialog: (id)sender;
 - (IBAction) shareOnGitHub: (id)sender;
 - (NSArray *) arguments;
